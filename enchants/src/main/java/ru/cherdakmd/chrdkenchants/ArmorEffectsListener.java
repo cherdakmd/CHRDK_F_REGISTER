@@ -29,10 +29,19 @@ public final class ArmorEffectsListener implements Listener {
     private final EnchantsPlugin plugin;
     private final Map<UUID, Long> cooldowns = new HashMap<>();
     private final java.util.Set<UUID> processing = new java.util.HashSet<>();
+    private final ru.cherdakmd.chrdkregister.api.DeferredPvpRetaliation pvpRetaliation;
 
     public ArmorEffectsListener(EnchantsPlugin plugin) {
-        this.plugin = plugin;
+        this(plugin, new ru.cherdakmd.chrdkregister.api.DeferredPvpRetaliation(
+                action -> Bukkit.getScheduler().runTask(plugin, action)));
     }
+
+    ArmorEffectsListener(EnchantsPlugin plugin, ru.cherdakmd.chrdkregister.api.DeferredPvpRetaliation gate) {
+        this.plugin = plugin;
+        this.pvpRetaliation = gate;
+    }
+
+    ru.cherdakmd.chrdkregister.api.DeferredPvpRetaliation pvpRetaliation() { return pvpRetaliation; }
 
     /* ------------------------------- крепость/спасители ------------------------------- */
 
@@ -94,11 +103,34 @@ public final class ArmorEffectsListener implements Listener {
         if (!(event.getDamager() instanceof LivingEntity attacker) || attacker == victim) return;
         if (processing.contains(victim.getUniqueId())) return;
         Map<String, Integer> enchants = bestArmorEnchants(victim);
-        retaliate(event, victim, attacker, enchants);
+        confirmedRetaliation(event, victim, attacker, enchants);
+    }
+
+    void confirmedRetaliation(EntityDamageByEntityEvent event, Player victim, LivingEntity attacker,
+                              Map<String, Integer> enchants) {
+        if (enchants.getOrDefault("retribution", 0) <= 0 && enchants.getOrDefault("iceward", 0) <= 0) return;
+        if (attacker instanceof Player target) {
+            long generation = plugin.sourceGeneration();
+            int chunkX = target.getLocation().getBlockX() >> 4, chunkZ = target.getLocation().getBlockZ() >> 4;
+            Map<String, Integer> captured = Map.copyOf(enchants);
+            pvpRetaliation.submit(event, victim, target,
+                    () -> generation == plugin.sourceGeneration() && plugin.coreApi() != null
+                            && plugin.coreApi().isAuthenticated(victim) && plugin.coreApi().isAuthenticated(target),
+                    () -> retaliate(event, victim, target, captured,
+                            (target.getLocation().getBlockX() >> 4) == chunkX
+                                    && (target.getLocation().getBlockZ() >> 4) == chunkZ));
+            return;
+        }
+        retaliate(event, victim, attacker, enchants, true);
     }
 
     void retaliate(EntityDamageByEntityEvent event, Player victim, LivingEntity attacker,
                    Map<String, Integer> enchants) {
+        retaliate(event, victim, attacker, enchants, true);
+    }
+
+    private void retaliate(EntityDamageByEntityEvent event, Player victim, LivingEntity attacker,
+                           Map<String, Integer> enchants, boolean allowControl) {
         int retribution = enchants.getOrDefault("retribution", 0);
         // возмездие только ближнему бою
         if (retribution > 0 && event.getDamager() instanceof Entity damager
@@ -123,7 +155,7 @@ public final class ArmorEffectsListener implements Listener {
         }
 
         int iceward = enchants.getOrDefault("iceward", 0);
-        if (iceward > 0 && !(event.getDamager() instanceof org.bukkit.entity.Projectile)) {
+        if (allowControl && iceward > 0 && !(event.getDamager() instanceof org.bukkit.entity.Projectile)) {
             int ticks = EnchantParams.seconds("iceward", iceward) * 20;
             attacker.setFreezeTicks(Math.min(attacker.getMaxFreezeTicks(),
                     attacker.getFreezeTicks() + ticks));

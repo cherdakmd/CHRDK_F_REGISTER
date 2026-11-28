@@ -21,6 +21,35 @@ class PvpRetaliationTest {
         verifyNoInteractions(plugin); verify(source,never()).damage(anyDouble(),any(org.bukkit.entity.Entity.class));
     }
 
+    @Test void cloakPvpResponseWaitsAndRejectsLateCancellation() {
+        var tasks=new java.util.ArrayList<Runnable>(); var gate=new ru.cherdakmd.chrdkregister.api.DeferredPvpRetaliation(tasks::add);
+        var plugin=mock(ArtifactsPlugin.class); var config=mock(ArtifactsConfig.class); when(plugin.config()).thenReturn(config);
+        var defender=mock(Player.class); var attacker=mock(Player.class); var world=mock(org.bukkit.World.class);
+        var event=mock(EntityDamageByEntityEvent.class);
+        when(defender.getUniqueId()).thenReturn(UUID.randomUUID()); when(attacker.getUniqueId()).thenReturn(UUID.randomUUID());
+        when(world.getUID()).thenReturn(UUID.randomUUID()); when(world.getPVP()).thenReturn(true);
+        when(defender.getWorld()).thenReturn(world); when(attacker.getWorld()).thenReturn(world);
+        when(defender.isOnline()).thenReturn(true); when(attacker.isOnline()).thenReturn(true);
+        when(attacker.getGameMode()).thenReturn(org.bukkit.GameMode.SURVIVAL);
+        when(event.getEntity()).thenReturn(defender); when(event.getDamager()).thenReturn(attacker); when(event.getFinalDamage()).thenReturn(3.0);
+        var listener=new ArtifactEventListener(plugin,gate);
+        listener.confirmedRetaliation(event,defender,attacker);
+        org.junit.jupiter.api.Assertions.assertEquals(1,tasks.size()); when(event.isCancelled()).thenReturn(true); tasks.removeFirst().run();
+        verify(attacker,never()).damage(anyDouble(),any(org.bukkit.entity.Entity.class));
+        when(event.isCancelled()).thenReturn(false); listener.confirmedRetaliation(event,defender,attacker); tasks.removeFirst().run();
+        verify(attacker).damage(eq(ArtifactEventListener.RETALIATE_DAMAGE),eq(defender));
+    }
+
+    @Test void pveRetaliationRemainsSynchronous() {
+        var plugin=mock(ArtifactsPlugin.class); var defender=mock(Player.class); var mob=mock(org.bukkit.entity.LivingEntity.class);
+        when(mob.getUniqueId()).thenReturn(UUID.randomUUID());
+        var tasks=new java.util.ArrayList<Runnable>();
+        var listener=new ArtifactEventListener(plugin,new ru.cherdakmd.chrdkregister.api.DeferredPvpRetaliation(tasks::add));
+        listener.confirmedRetaliation(mock(EntityDamageByEntityEvent.class),defender,mob);
+        verify(mob).damage(eq(ArtifactEventListener.RETALIATE_DAMAGE),eq(defender));
+        org.junit.jupiter.api.Assertions.assertTrue(tasks.isEmpty());
+    }
+
     @Test void cloakSendsAttributedDamageInRetaliationScope() {
         var plugin=mock(ArtifactsPlugin.class); var listener=new ArtifactEventListener(plugin);
         var source=mock(Player.class); var target=mock(Player.class);

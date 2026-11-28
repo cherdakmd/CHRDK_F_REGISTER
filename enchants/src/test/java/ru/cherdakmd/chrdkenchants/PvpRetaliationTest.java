@@ -19,6 +19,29 @@ class PvpRetaliationTest {
         verify(target,never()).damage(anyDouble(),any(org.bukkit.entity.Entity.class));
     }
 
+    @Test void pvpArmorRetaliationWaitsForFinalDamageAndCancellation() {
+        var tasks=new java.util.ArrayList<Runnable>(); var gate=new ru.cherdakmd.chrdkregister.api.DeferredPvpRetaliation(tasks::add);
+        var plugin=mock(EnchantsPlugin.class); var api=mock(ru.cherdakmd.chrdkregister.api.ChrdkRegisterApi.class);
+        var defender=mock(Player.class); var attacker=mock(Player.class); var world=mock(org.bukkit.World.class);
+        var location=mock(org.bukkit.Location.class); var event=mock(EntityDamageByEntityEvent.class);
+        when(defender.getUniqueId()).thenReturn(UUID.randomUUID()); when(attacker.getUniqueId()).thenReturn(UUID.randomUUID());
+        when(world.getUID()).thenReturn(UUID.randomUUID()); when(world.getPVP()).thenReturn(true);
+        when(defender.getWorld()).thenReturn(world); when(attacker.getWorld()).thenReturn(world);
+        when(defender.isOnline()).thenReturn(true); when(attacker.isOnline()).thenReturn(true);
+        when(attacker.getGameMode()).thenReturn(org.bukkit.GameMode.SURVIVAL);
+        when(attacker.getLocation()).thenReturn(location); when(location.add(anyDouble(),anyDouble(),anyDouble())).thenReturn(location);
+        when(plugin.coreApi()).thenReturn(api); when(api.isAuthenticated(defender)).thenReturn(true); when(api.isAuthenticated(attacker)).thenReturn(true);
+        when(event.getEntity()).thenReturn(defender); when(event.getDamager()).thenReturn(attacker); when(event.getFinalDamage()).thenReturn(10.0);
+        var listener=new ArmorEffectsListener(plugin,gate);
+        listener.confirmedRetaliation(event,defender,attacker,java.util.Map.of("retribution",1));
+        org.junit.jupiter.api.Assertions.assertEquals(1,tasks.size()); when(event.isCancelled()).thenReturn(true); tasks.removeFirst().run();
+        verify(attacker,never()).damage(anyDouble(),any(org.bukkit.entity.Entity.class));
+        when(event.isCancelled()).thenReturn(false);
+        listener.confirmedRetaliation(event,defender,attacker,java.util.Map.of("retribution",1));
+        when(event.getFinalDamage()).thenReturn(20.0); tasks.removeFirst().run();
+        verify(attacker).damage(eq(1.6),eq(defender));
+    }
+
     @Test void retributionSendsNormalAttributedDamageWithinScopedMarker() {
         var plugin=mock(EnchantsPlugin.class); var defender=mock(Player.class); var attacker=mock(Player.class);
         var world=mock(org.bukkit.World.class); var location=mock(org.bukkit.Location.class);

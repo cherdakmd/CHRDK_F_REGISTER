@@ -113,7 +113,9 @@ public final class EnchantsPlugin extends JavaPlugin {
         Bukkit.getPluginManager().registerEvents(arrowExplosionGuard, this);
         this.bowEffects = new BowEffectsListener(this, arrowExplosionGuard);
         Bukkit.getPluginManager().registerEvents(bowEffects, this);
-        Bukkit.getPluginManager().registerEvents(new ArmorEffectsListener(this), this);
+        var armorEffects = new ArmorEffectsListener(this);
+        Bukkit.getPluginManager().registerEvents(armorEffects, this);
+        Bukkit.getPluginManager().registerEvents(armorEffects.pvpRetaliation(), this);
         MiningOrigin origin = new MiningOrigin(this);
         Bukkit.getPluginManager().registerEvents(origin, this);
         this.tools = new ToolEffectsListener(this, origin);

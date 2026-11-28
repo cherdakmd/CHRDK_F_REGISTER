@@ -39,6 +39,8 @@ public final class ArtifactsPlugin extends JavaPlugin {
     /** 1.4.166: мост для других аддонов (клады выдают настоящие артефакты). */
     private ArtifactsApiBridge apiBridge;
     private BukkitTask saveTask;
+    private long sourceGeneration;
+    long sourceGeneration() { return sourceGeneration; }
 
     private ru.cherdakmd.chrdkregister.api.MilestoneAwards awards;
     public ru.cherdakmd.chrdkregister.api.MilestoneAwards awards() { return awards; }
@@ -80,7 +82,9 @@ public final class ArtifactsPlugin extends JavaPlugin {
         Bukkit.getPluginManager().registerEvents(lifecycle, this);
         Bukkit.getPluginManager().registerEvents(new ActiveEffectsListener(this), this);
         Bukkit.getPluginManager().registerEvents(new ArtifactLootListener(this), this);
-        Bukkit.getPluginManager().registerEvents(new ArtifactEventListener(this), this);
+        var combatEffects = new ArtifactEventListener(this);
+        Bukkit.getPluginManager().registerEvents(combatEffects, this);
+        Bukkit.getPluginManager().registerEvents(combatEffects.pvpRetaliation(), this);
         Bukkit.getPluginManager().registerEvents(new CollectionListener(this), this);
         Bukkit.getPluginManager().registerEvents(collectionGui, this);
         // Периодическая запись состояния (5 сек): кулдауны и коллекция.
@@ -117,6 +121,7 @@ public final class ArtifactsPlugin extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        sourceGeneration++;
         if (awards != null) awards.close();
         if (money != null) money.close();
         if (apiBridge != null) {
@@ -169,6 +174,7 @@ public final class ArtifactsPlugin extends JavaPlugin {
 
     /** Перечитывает config.yml/messages.yml и перезапускает пульс. */
     public void reloadArtifactsConfig() {
+        sourceGeneration++;
         reloadConfig();
         this.messages = Messages.load(this, getConfig().getString("general.locale", "ru"), getLogger());
         this.coreApi = Bukkit.getServicesManager().load(ChrdkRegisterApi.class);

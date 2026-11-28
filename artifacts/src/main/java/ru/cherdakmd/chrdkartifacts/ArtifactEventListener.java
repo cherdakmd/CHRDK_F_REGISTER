@@ -43,10 +43,19 @@ public final class ArtifactEventListener implements Listener {
      * каждый ответ запускает новое событие, и оба умирают одновременно.
      */
     private final Set<UUID> retaliating = new HashSet<>();
+    private final ru.cherdakmd.chrdkregister.api.DeferredPvpRetaliation pvpRetaliation;
 
     public ArtifactEventListener(ArtifactsPlugin plugin) {
-        this.plugin = plugin;
+        this(plugin, new ru.cherdakmd.chrdkregister.api.DeferredPvpRetaliation(
+                action -> org.bukkit.Bukkit.getScheduler().runTask(plugin, action)));
     }
+
+    ArtifactEventListener(ArtifactsPlugin plugin, ru.cherdakmd.chrdkregister.api.DeferredPvpRetaliation gate) {
+        this.plugin = plugin;
+        this.pvpRetaliation = gate;
+    }
+
+    ru.cherdakmd.chrdkregister.api.DeferredPvpRetaliation pvpRetaliation() { return pvpRetaliation; }
 
     /**
      * Перо Феникса: смертельный урон → крылья пламени и половина здоровья.
@@ -122,6 +131,19 @@ public final class ArtifactEventListener implements Listener {
         if (damager instanceof Player attacker
                 && (attacker.getGameMode() == GameMode.CREATIVE
                 || attacker.getGameMode() == GameMode.SPECTATOR)) {
+            return;
+        }
+        confirmedRetaliation(event, victim, damager);
+    }
+
+    void confirmedRetaliation(EntityDamageByEntityEvent event, Player victim, LivingEntity damager) {
+        if (damager instanceof Player target) {
+            long generation = plugin.sourceGeneration();
+            pvpRetaliation.submit(event, victim, target,
+                    () -> generation == plugin.sourceGeneration() && plugin.config() != null
+                            && (!plugin.config().requiresAuth() || (plugin.coreApi() != null
+                            && plugin.coreApi().isAuthenticated(victim) && plugin.coreApi().isAuthenticated(target))),
+                    () -> retaliate(victim, target));
             return;
         }
         retaliate(victim, damager);
