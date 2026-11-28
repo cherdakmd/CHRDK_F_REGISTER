@@ -1,0 +1,13 @@
+name: CHRDK_PvpProbe
+version: 0.1.0
+main: ru.cherdakmd.pvpprobe.PvpProbePlugin
+api-version: '26.3'
+description: Isolated-server damage cooldown diagnostic; never install on a live server.
+commands:
+  pvpprobe:
+    description: One-shot consent and isolated damage cooldown measurement
+    usage: /pvpprobe accept-8-4 or /pvpprobe run <attacker> <target>
+permissions:
+  chrdk.pvpprobe.run:
+    description: Start a test after both participants consent
+    default: op

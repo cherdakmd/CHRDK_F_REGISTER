@@ -1,0 +1,39 @@
+name: Isolated PvP probe (test-only)
+on:
+  push:
+    branches: ['arena/**']
+    paths: ['tools/pvp-probe/**', '.github/workflows/pvp-probe-check.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Compile and test the isolated probe (no server or release)
+        run: ./gradlew --no-daemon --no-configuration-cache -p tools/pvp-probe clean test jar
+      - name: Surface test failures
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          for path in Path('tools/pvp-probe/build/test-results/test').glob('TEST-*.xml'):
+              for case in ET.parse(path).getroot().findall('testcase'):
+                  for failure in case.findall('failure') + case.findall('error'):
+                      message = (failure.text or failure.get('message', 'failure'))[:10000]
+                      message = message.replace('%', '%25').replace('\n', '%0A').replace('\r', '%0D')
+                      print(f'::error title={case.get("classname")}.{case.get("name")}::{message}')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chrdk-pvp-probe-test-only
+          path: tools/pvp-probe/build/libs/chrdk-pvp-probe-0.1.0.jar
+          if-no-files-found: error
+          retention-days: 3
