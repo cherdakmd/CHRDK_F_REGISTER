@@ -297,7 +297,11 @@ jobs:
             ! -path './fishing/*' ! -path './vk/*' ! -path './tools/pvp-probe/*' \
             ! -name '*-sources.jar' ! -name '*-javadoc.jar' ! -name '*-dev.jar' \
             -exec cp -t candidate/plugins '{}' +
-          printf 'Закрытая проверка; не стабильный релиз.\n' > candidate/plugins/ОБНОВЛЕНИЕ.txt
+          cat > candidate/plugins/ОБНОВЛЕНИЕ.txt <<'TEXT'
+          ЭКСПЕРИМЕНТАЛЬНЫЙ PvP + FISHING RC.63. ТОЛЬКО ИЗОЛИРОВАННЫЙ ТЕСТ; НЕ УСТАНАВЛИВАТЬ НА РАБОЧИЙ СЕРВЕР.
+          PvP не проверен на реальном Purpur. Дополнительный урон может поглощаться временной неуязвимостью; полная сила PvE в PvP не подтверждена.
+          Устанавливать только согласованный комплект, не смешивать JAR разных RC. До любых изменений остановить сервер и сохранить согласованную копию всех данных, включая банк и журналы Fishing.
+          TEXT
           python3 .github/scripts/verify_release.py candidate/plugins 2.0.26-rc.63
           cp vk/build/libs/chrdk-vk-2.0.26-rc.63.jar candidate/plugins/
           python3 .github/scripts/verify_release.py --standalone \
