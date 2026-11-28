@@ -186,6 +186,7 @@ public final class SkillsPlugin extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (listener != null) listener.invalidatePvpLifesteal();
         Bukkit.getServicesManager().unregisterAll(this);
         if (gui != null) {
             Bukkit.getServicesManager().unregister(SkillsMenuApi.class, gui);

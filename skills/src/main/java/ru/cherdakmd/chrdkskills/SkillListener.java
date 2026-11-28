@@ -73,7 +73,12 @@ public final class SkillListener implements Listener {
     private final SkillService service;
     private PlacedBlocks placedBlocks;
     private final Random random = new Random();
-    private final Map<EntityDamageByEntityEvent, Double> pvpLifesteal = new java.util.WeakHashMap<>();
+    private record PvpLifesteal(double fraction, UUID attacker, UUID session, UUID world, long generation) { }
+    private final Map<EntityDamageByEntityEvent, PvpLifesteal> pvpLifesteal = new java.util.WeakHashMap<>();
+    private final Map<UUID, UUID> pvpSessions = new java.util.HashMap<>();
+    private static final int MAX_PENDING_PVP_LIFESTEAL = 2048;
+    private int pendingPvpLifesteal;
+    private long pvpGeneration;
     private record PendingBlockReward(SkillType skill, Material material) { }
     private final Map<BlockBreakEvent, PendingBlockReward> pendingBlockRewards = new java.util.WeakHashMap<>();
     /** Кто открыл варочную стойку: ключ блока → uuid и время. */
@@ -89,6 +94,7 @@ public final class SkillListener implements Listener {
 
     /** Пересоздаёт антинакрутку после reload: TTL и лимит берутся из конфига. */
     public void reloadAntiCheat() {
+        invalidatePvpLifesteal();
         this.placedBlocks = new PlacedBlocks(
                 plugin.config().placedBlockTtlSeconds() * 1000L,
                 plugin.config().placedBlockMaxEntries());
@@ -293,7 +299,12 @@ public final class SkillListener implements Listener {
         double lifesteal = perks.value(SkillPerk.Kind.LIFESTEAL);
         if (pvp) {
             // Побочное лечение — только после завершения всех обработчиков защиты.
-            if (lifesteal > 0.0) pvpLifesteal.put(event, lifesteal);
+            if (Double.isFinite(lifesteal) && lifesteal > 0.0) {
+                UUID attacker = player.getUniqueId();
+                UUID session = pvpSessions.computeIfAbsent(attacker, ignored -> UUID.randomUUID());
+                pvpLifesteal.put(event, new PvpLifesteal(lifesteal, attacker, session,
+                        player.getWorld().getUID(), pvpGeneration));
+            }
         } else {
             long units = Math.min(MAX_COMBAT_UNITS, Math.max(1L, (long) Math.ceil(event.getFinalDamage())));
             if (!ru.cherdakmd.chrdkregister.api.MobRewardPolicy.temporary(victim)) service.award(player, SkillType.COMBAT, units);
@@ -346,13 +357,38 @@ public final class SkillListener implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onPvpLifesteal(EntityDamageByEntityEvent event) {
-        Double fraction = pvpLifesteal.remove(event);
-        if (fraction == null || event.isCancelled() || !(event.getDamager() instanceof Player player)) return;
-        plugin.getServer().getScheduler().runTask(plugin, () -> {
-            double damage = event.getFinalDamage();
-            if (!event.isCancelled() && Double.isFinite(damage) && damage > 0.0
-                    && player.isOnline() && !player.isDead()) heal(player, damage * fraction);
-        });
+        PvpLifesteal pending = pvpLifesteal.remove(event);
+        if (pending == null || event.isCancelled() || !(event.getDamager() instanceof Player player)
+                || pendingPvpLifesteal >= MAX_PENDING_PVP_LIFESTEAL) return;
+        pendingPvpLifesteal++;
+        boolean[] finished = {false};
+        try {
+            plugin.getServer().getScheduler().runTask(plugin, () -> {
+                if (finished[0]) return;
+                finished[0] = true;
+                pendingPvpLifesteal--;
+                double damage = event.getFinalDamage();
+                double amount = damage * pending.fraction();
+                if (!event.isCancelled() && Double.isFinite(damage) && damage > 0.0
+                        && Double.isFinite(amount) && pending.generation() == pvpGeneration
+                        && pending.attacker().equals(player.getUniqueId())
+                        && pending.session().equals(pvpSessions.get(pending.attacker()))
+                        && player.isOnline() && !player.isDead() && honest(player)
+                        && pending.world().equals(player.getWorld().getUID()) && player.getWorld().getPVP()) {
+                    heal(player, amount);
+                }
+            });
+        } catch (RuntimeException | LinkageError error) {
+            if (!finished[0]) { finished[0] = true; pendingPvpLifesteal--; }
+        }
+    }
+
+    void invalidatePvpSession(Player player) { pvpSessions.remove(player.getUniqueId()); }
+
+    void invalidatePvpLifesteal() {
+        pvpGeneration++;
+        pvpLifesteal.clear();
+        pvpSessions.clear();
     }
 
     /** Тир моба из метки CHRDK_Mobs ({@code tier-v1}); без метки — первый тир. */
@@ -585,6 +621,7 @@ public final class SkillListener implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onJoin(PlayerJoinEvent event) {
+        invalidatePvpSession(event.getPlayer());
         service.rememberName(event.getPlayer());
         plugin.effects().apply(event.getPlayer());
     }
@@ -597,16 +634,28 @@ public final class SkillListener implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onQuit(PlayerQuitEvent event) {
+        invalidatePvpSession(event.getPlayer());
         ru.cherdakmd.chrdkregister.api.CropReplanting.cancelPlayer(event.getPlayer().getUniqueId());
         plugin.effects().clear(event.getPlayer());
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void replantTeleport(org.bukkit.event.player.PlayerTeleportEvent event) {
+        invalidatePvpSession(event.getPlayer());
         ru.cherdakmd.chrdkregister.api.CropReplanting.cancelPlayer(event.getPlayer().getUniqueId());
     }
     @EventHandler public void replantDeath(org.bukkit.event.entity.PlayerDeathEvent event) {
+        invalidatePvpSession(event.getEntity());
         ru.cherdakmd.chrdkregister.api.CropReplanting.cancelPlayer(event.getEntity().getUniqueId());
+    }
+    @EventHandler public void onPvpRespawn(org.bukkit.event.player.PlayerRespawnEvent event) {
+        invalidatePvpSession(event.getPlayer());
+    }
+    @EventHandler public void onPvpModeChange(org.bukkit.event.player.PlayerGameModeChangeEvent event) {
+        invalidatePvpSession(event.getPlayer());
+    }
+    @EventHandler public void onPvpWorldChange(org.bukkit.event.player.PlayerChangedWorldEvent event) {
+        invalidatePvpSession(event.getPlayer());
     }
 
     /**
@@ -641,7 +690,7 @@ public final class SkillListener implements Listener {
                 || (mode != GameMode.CREATIVE && mode != GameMode.SPECTATOR);
     }
 
-    private void heal(Player player, double amount) {
+    void heal(Player player, double amount) {
         AttributeInstance health = player.getAttribute(Attribute.MAX_HEALTH);
         double max = health != null ? health.getValue() : 20.0;
         if (player.getHealth() >= max || amount <= 0.0) {

@@ -34,6 +34,8 @@ class PvpSkillDamageTest {
             when(plugin.getServer()).thenReturn(server);
             when(server.getScheduler()).thenReturn(scheduler);
             when(world.getPVP()).thenReturn(true);
+            when(world.getUID()).thenReturn(UUID.randomUUID());
+            when(attacker.getWorld()).thenReturn(world); when(attacker.isOnline()).thenReturn(true);
             when(attacker.getUniqueId()).thenReturn(UUID.randomUUID());
             when(victim.getUniqueId()).thenReturn(UUID.randomUUID());
             when(victim.getWorld()).thenReturn(world);
@@ -109,6 +111,38 @@ class PvpSkillDamageTest {
         f.listener.onMelee(f.event);
         assertEquals(10 * 1.2 * (1 + .08 * 1.5) * .85 * 1.2 * 1.1, f.damage.get(), 1e-9);
         verify(f.service).award(f.attacker, SkillType.COMBAT, 10L);
+    }
+
+    @Test void allowedPvpLifestealUsesFinalDamageAndExistingFraction() {
+        var f = new Fixture(); when(f.event.getDamager()).thenReturn(f.attacker); when(f.event.getFinalDamage()).thenReturn(15.0);
+        var listener=spy(f.listener); doNothing().when(listener).heal(eq(f.attacker), anyDouble());
+        AtomicReference<Runnable> task = new AtomicReference<>();
+        doAnswer(i -> { task.set(i.getArgument(1)); return null; }).when(f.scheduler).runTask(eq(f.plugin), any(Runnable.class));
+        listener.onMelee(f.event); listener.onPvpLifesteal(f.event); assertNotNull(task.get());
+        verify(listener,never()).heal(eq(f.attacker),anyDouble()); task.get().run();
+        verify(listener).heal(f.attacker,1.5);
+    }
+
+    @Test void delayedLifestealIsInvalidatedByRespawnAndConfigReload() {
+        var f = new Fixture(); when(f.event.getDamager()).thenReturn(f.attacker); when(f.event.getFinalDamage()).thenReturn(10.0);
+        AtomicReference<Runnable> task = new AtomicReference<>();
+        doAnswer(i -> { task.set(i.getArgument(1)); return null; }).when(f.scheduler).runTask(eq(f.plugin), any(Runnable.class));
+        f.listener.onMelee(f.event); f.listener.onPvpLifesteal(f.event); assertNotNull(task.get());
+        var respawn=mock(org.bukkit.event.player.PlayerRespawnEvent.class); when(respawn.getPlayer()).thenReturn(f.attacker);
+        f.listener.onPvpRespawn(respawn); task.get().run(); verify(f.attacker,never()).setHealth(anyDouble());
+        f.listener.onMelee(f.event); f.listener.onPvpLifesteal(f.event);
+        f.listener.invalidatePvpLifesteal(); task.get().run(); verify(f.attacker,never()).setHealth(anyDouble());
+    }
+
+    @Test void delayedLifestealRejectsWorldChangeAndSchedulerFailure() {
+        var f = new Fixture(); when(f.event.getDamager()).thenReturn(f.attacker); when(f.event.getFinalDamage()).thenReturn(10.0);
+        AtomicReference<Runnable> task = new AtomicReference<>();
+        doAnswer(i -> { task.set(i.getArgument(1)); return null; }).when(f.scheduler).runTask(eq(f.plugin), any(Runnable.class));
+        f.listener.onMelee(f.event); f.listener.onPvpLifesteal(f.event); assertNotNull(task.get());
+        when(f.world.getPVP()).thenReturn(false); task.get().run(); verify(f.attacker,never()).setHealth(anyDouble());
+        when(f.world.getPVP()).thenReturn(true);
+        doThrow(new IllegalStateException()).when(f.scheduler).runTask(eq(f.plugin), any(Runnable.class));
+        f.listener.onMelee(f.event); assertDoesNotThrow(() -> f.listener.onPvpLifesteal(f.event));
     }
 
     @Test void cancelledHitDoesNotScheduleLifestealAndLateCancellationStopsIt() {
