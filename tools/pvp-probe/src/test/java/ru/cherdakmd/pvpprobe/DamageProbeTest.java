@@ -56,6 +56,23 @@ class DamageProbeTest {
         var quit=mock(PlayerQuitEvent.class); when(quit.getPlayer()).thenReturn(f.target); f.probe.quit(quit);
         f.tasks.removeFirst().run(); verify(f.target,never()).damage(4.0,f.attacker);
     }
+    @Test void missingPrimaryEventAndSchedulerFailureNeverCauseSecondDamage() {
+        var f=new Fixture(); f.grant();
+        doNothing().when(f.target).damage(8.0,f.attacker);
+        assertTrue(f.probe.start(f.attacker,f.target).contains("not accepted"));
+        assertTrue(f.tasks.isEmpty()); verify(f.target,never()).damage(4.0,f.attacker);
+
+        var failing=new DamageProbe(f.consent,task->{throw new IllegalStateException();},f.log::add,()->1000L);
+        doAnswer(call->{
+            var event=mock(EntityDamageByEntityEvent.class); when(event.getDamager()).thenReturn(f.attacker);
+            when(event.getEntity()).thenReturn(f.target); when(event.getDamage()).thenReturn(8.0); when(event.getFinalDamage()).thenReturn(8.0);
+            failing.observe(event); return null;
+        }).when(f.target).damage(8.0,f.attacker);
+        f.grant(); assertTrue(failing.start(f.attacker,f.target).contains("stopped"));
+        verify(f.target,never()).damage(4.0,f.attacker);
+        assertTrue(f.log.stream().anyMatch(s->s.contains("Probe stopped after exception")));
+    }
+
     @Test void refusesNonTestWorldAndLowHealthWithoutConsumingConsent() {
         var f=new Fixture(); f.grant(); when(f.world.getName()).thenReturn("world");
         assertTrue(f.probe.start(f.attacker,f.target).contains("pvp_probe_"));
