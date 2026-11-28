@@ -1,0 +1,170 @@
+name: Publish verified experimental PvP Fishing RC.63
+
+# One user-approved prerelease of the exact verified candidate. No stable release or overwrite.
+on:
+  push:
+    branches: ['arena/a18c6cc7-chrdk-f-register']
+    paths: ['.github/workflows/publish-pvp-fishing-rc63.yml']
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    if: github.repository == 'cherdakmd/CHRDK_F_REGISTER'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_SHA: a1200d054ed24ddcf99692737b2872bd76c1b616
+      VERSION: 2.0.26-rc.63
+      TAG: fishing-horizons-2.0.26-rc.63
+      RUN_ID: '46184157224'
+    steps:
+      - uses: actions/checkout@v5
+      - name: Require the exact passing candidate and unused tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh run view "$RUN_ID" --json conclusion,headSha,headBranch,workflowName \
+            --jq '[.conclusion, .headSha, .headBranch, .workflowName] | @tsv' > run.txt
+          IFS=$'\t' read -r outcome source branch workflow < run.txt
+          [[ "$outcome" == success && "$source" == "$SOURCE_SHA" && "$branch" == 'arena/a18c6cc7-chrdk-f-register' && "$workflow" == 'PvP and Fishing experimental candidate RC.63' ]]
+          git fetch --no-tags --depth=1 origin "$SOURCE_SHA"
+          git show "$SOURCE_SHA:docs/releases/fishing-horizons-2.0.26-rc.63.md" > candidate-notes.md
+          cmp candidate-notes.md docs/releases/fishing-horizons-2.0.26-rc.63.md
+          gh api graphql -f query='query($owner:String!, $repo:String!, $tag:String!, $ref:String!) { repository(owner:$owner, name:$repo) { ref(qualifiedName:$ref) { id } release(tagName:$tag) { id } } }' \
+            -f owner=cherdakmd -f repo=CHRDK_F_REGISTER -f tag="$TAG" -f ref="refs/tags/$TAG" \
+            --jq '.data.repository | (.ref == null and .release == null)' | grep -Fx true
+      - name: Download the verified candidate archive
+        uses: actions/download-artifact@v4
+        with:
+          name: chrdk-closed-server-2.0.26-rc.63-a1200d054ed24ddcf99692737b2872bd76c1b616
+          run-id: 46184157224
+          github-token: ${{ github.token }}
+          path: candidate-download
+      - name: Verify archive safety, all checksums and coordinated plugin contents
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd candidate-download && sha256sum -c "chrdk-closed-server-$VERSION.zip.sha256")
+          python3 - <<'PY'
+          import os, stat, zipfile
+          from pathlib import Path
+          source = Path('candidate-download') / f"chrdk-closed-server-{os.environ['VERSION']}.zip"
+          with zipfile.ZipFile(source) as z:
+              entries = z.infolist()
+              names = [i.filename for i in entries]
+              if not entries or len(names) != len(set(names)) or z.testzip() is not None:
+                  raise SystemExit('duplicate or corrupt candidate archive')
+              if len(entries) > 10000 or sum(i.file_size for i in entries) > 256 * 1024 * 1024:
+                  raise SystemExit('candidate too large')
+              for i in entries:
+                  n = i.filename
+                  if (not n or n.startswith('/') or '\\' in n or
+                      any(p in ('', '.', '..') for p in n.rstrip('/').split('/')) or
+                      stat.S_ISLNK(i.external_attr >> 16) or i.file_size > 64 * 1024 * 1024):
+                      raise SystemExit(f'unsafe candidate entry: {n}')
+              z.extractall('candidate')
+          root = Path('candidate')
+          recorded = []
+          for line in (root / 'SHA256SUMS.txt').read_text(encoding='utf-8').splitlines():
+              digest, separator, name = line.partition('  ')
+              if separator != '  ' or len(digest) != 64 or any(c not in '0123456789abcdef' for c in digest):
+                  raise SystemExit('invalid checksum line')
+              recorded.append(name)
+          actual = {p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file()} - {'SHA256SUMS.txt'}
+          if len(recorded) != len(set(recorded)) or set(recorded) != actual:
+              raise SystemExit('candidate checksums do not cover exactly all files')
+          if any('pvp-probe' in name.lower() for name in actual):
+              raise SystemExit('test-only probe must not be in the release')
+          for name in ('PVP-DAMAGE-WORK-IN-PROGRESS.md', 'PVP-INTEGRATION-CHECKLIST.md'):
+              if name not in actual: raise SystemExit(f'missing PvP documentation: {name}')
+          readme = (root / 'README.txt').read_text(encoding='utf-8')
+          memo = (root / 'plugins/ОБНОВЛЕНИЕ.txt').read_text(encoding='utf-8')
+          if os.environ['SOURCE_SHA'] not in readme or 'ТОЛЬКО ИЗОЛИРОВАННЫЙ ТЕСТ' not in readme or 'ТОЛЬКО ИЗОЛИРОВАННЫЙ ТЕСТ' not in memo:
+              raise SystemExit('missing provenance or experimental warning')
+          PY
+          (cd candidate && sha256sum -c SHA256SUMS.txt)
+          python3 -m unittest discover -s .github/scripts -p 'test_verify_combined_pack.py' -v
+          python3 .github/scripts/verify_combined_pack.py candidate/extras/chrdk-custom-items-prototype.zip \
+            --jar "candidate/plugins/chrdk-custom-items-$VERSION.jar"
+          python3 .github/scripts/verify_fishing_bundle.py candidate/plugins "$VERSION"
+          python3 - <<'PY'
+          import os, sys
+          from pathlib import Path
+          from zipfile import ZipFile
+          sys.path.insert(0, '.github/scripts')
+          from verify_release import expected_plugins, verify
+          root = Path.cwd(); plugins = root / 'candidate/plugins'; version = os.environ['VERSION']
+          expected = expected_plugins(root) | {'CHRDK_Fishing', 'CHRDK_VK'}
+          verify(plugins, version, expected)
+          required = {
+              'chrdk-core': ['ru/cherdakmd/chrdkregister/api/AreaPvpGate.class', 'ru/cherdakmd/chrdkregister/api/AreaDamageContext.class', 'ru/cherdakmd/chrdkregister/api/RetaliationDamageContext.class', 'ru/cherdakmd/chrdkregister/api/DeferredPvpRetaliation.class'],
+              'chrdk-claims': ['ru/cherdakmd/chrdkclaims/ClaimProtectionListener.class'],
+              'chrdk-guilds': ['ru/cherdakmd/chrdkguilds/GuildPeaceListener.class', 'ru/cherdakmd/chrdkguilds/AdventureGroupController.class'],
+              'chrdk-skills': ['ru/cherdakmd/chrdkskills/SkillListener.class', 'ru/cherdakmd/chrdkskills/BranchAbilities.class'],
+              'chrdk-enchants': ['ru/cherdakmd/chrdkenchants/MeleeEffectsListener.class', 'ru/cherdakmd/chrdkenchants/BowEffectsListener.class', 'ru/cherdakmd/chrdkenchants/ArrowExplosionGuard.class'],
+              'chrdk-artifacts': ['ru/cherdakmd/chrdkartifacts/ArtifactEventListener.class'],
+              'chrdk-battlepass': ['ru/cherdakmd/chrdkbp/BattlePassPlugin.class'],
+              'chrdk-common-goals': ['ru/cherdakmd/chrdkgoals/GoalListeners.class'],
+          }
+          for archive, classes in required.items():
+              with ZipFile(plugins / f'{archive}-{version}.jar') as jar:
+                  missing = set(classes) - set(jar.namelist())
+                  if missing: raise SystemExit(f'{archive}: missing PvP classes: {sorted(missing)}')
+          archive = root / f'candidate/chrdk-all-{version}.zip'
+          paths = list(plugins.glob('*.jar')) + [plugins / 'ОБНОВЛЕНИЕ.txt']
+          with ZipFile(archive) as z:
+              names = z.namelist()
+              if len(names) != len(set(names)) or set(names) != {p.name for p in paths} or z.testzip() is not None:
+                  raise SystemExit('plugin ZIP contents mismatch')
+              for p in paths:
+                  if z.read(p.name) != p.read_bytes(): raise SystemExit(f'plugin ZIP differs: {p.name}')
+          PY
+          mkdir -p release-assets
+          cp "candidate-download/chrdk-closed-server-$VERSION.zip" release-assets/
+          cp candidate/extras/chrdk-custom-items-prototype.zip "release-assets/chrdk-resource-pack-$VERSION.zip"
+          (cd release-assets && sha1sum "chrdk-resource-pack-$VERSION.zip" > "chrdk-resource-pack-$VERSION.sha1")
+          (cd release-assets && sha256sum "chrdk-closed-server-$VERSION.zip" "chrdk-resource-pack-$VERSION.zip" "chrdk-resource-pack-$VERSION.sha1" > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt && sha1sum -c "chrdk-resource-pack-$VERSION.sha1")
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          notes = Path('candidate-notes.md').read_text(encoding='utf-8')
+          if notes.count('%SOURCE_SHA%') != 1 or notes.count('%RUN_URL%') != 1:
+              raise SystemExit('unexpected release note placeholders')
+          notes = notes.replace('%SOURCE_SHA%', os.environ['SOURCE_SHA']).replace('%RUN_URL%', f"https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/{os.environ['RUN_ID']}")
+          Path('release-notes.md').write_text(notes, encoding='utf-8')
+          PY
+      - name: Create draft prerelease, check uploaded bytes, then publish
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" --target "$SOURCE_SHA" --draft --prerelease --latest=false \
+            --title 'CHRDK PvP + Fishing 2.0.26-rc.63 — экспериментальный пререлиз' \
+            --notes-file release-notes.md \
+            "release-assets/chrdk-closed-server-$VERSION.zip" \
+            "release-assets/chrdk-resource-pack-$VERSION.zip" \
+            "release-assets/chrdk-resource-pack-$VERSION.sha1" \
+            release-assets/SHA256SUMS.txt
+          gh api "repos/cherdakmd/CHRDK_F_REGISTER/releases/tags/$TAG" > uploaded.json
+          gh api "repos/cherdakmd/CHRDK_F_REGISTER/git/ref/tags/$TAG" > tag.json
+          python3 - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          release = json.loads(Path('uploaded.json').read_text())
+          ref = json.loads(Path('tag.json').read_text())['object']
+          if not release['draft'] or not release['prerelease'] or ref.get('sha') != os.environ['SOURCE_SHA'] or ref.get('type') != 'commit':
+              raise SystemExit('draft, prerelease or tag provenance mismatch')
+          expected = {p.name: p for p in Path('release-assets').iterdir() if p.is_file()}
+          assets = release['assets']
+          if len(assets) != len(expected) or {a['name'] for a in assets} != set(expected):
+              raise SystemExit('uploaded asset set mismatch')
+          for asset in assets:
+              path = expected[asset['name']]
+              digest = 'sha256:' + hashlib.sha256(path.read_bytes()).hexdigest()
+              if asset['size'] != path.stat().st_size or asset.get('digest') != digest:
+                  raise SystemExit(f'uploaded bytes mismatch: {path.name}')
+          PY
+          gh release edit "$TAG" --draft=false --prerelease --latest=false
+          gh release view "$TAG" --json url,isDraft,isPrerelease,tagName
