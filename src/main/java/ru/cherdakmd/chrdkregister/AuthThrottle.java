@@ -5,9 +5,9 @@ import java.util.function.Supplier;
 /**
  * Brute-force protection for password and 2FA entry.
  *
- * <p>Counters live in {@link RegistrationStore}, so they survive reconnects and server restarts, and a
- * password can no longer be brute-forced by simply rejoining. Two independent limits are enforced: per
- * account and per connecting IP (the latter also covers attacks that walk through many nicknames).</p>
+ * <p>Counters live in {@link RegistrationStore} and survive reconnects. They are
+ * subject to the store's save policy: pending or failed writes can be lost on crash.
+ * Two independent limits are tracked: per account and per connecting IP.</p>
  */
 public final class AuthThrottle {
     /** Outcome of a throttle check. */
@@ -39,62 +39,71 @@ public final class AuthThrottle {
         this.configSupplier = configSupplier;
     }
 
+    // Multi-step counter operations use the store monitor, shared even across
+    // throttle instances. This does not make check + verification + update atomic,
+    // nor does it make the store's deferred writes durable.
     /** Checks the current state before verifying a password or a 2FA code. */
     public Result check(String playerName, String ipAddress, long nowMillis) {
         PluginConfig config = configSupplier.get();
-        RegistrationStore.AttemptRecord account = store.getAttempt(playerName, RegistrationStore.AttemptKind.ACCOUNT)
-                .orElse(null);
-        if (account != null && account.blockedUntil > nowMillis) {
-            return new Result(Decision.BLOCK, 0, account.blockedUntil, false,
-                    "аккаунт временно заблокирован после нескольких неудачных попыток");
-        }
-        if (ipAddress != null && !ipAddress.isBlank()) {
-            RegistrationStore.AttemptRecord ip = store.getAttempt(ipAddress, RegistrationStore.AttemptKind.IP)
+        synchronized (store) {
+            RegistrationStore.AttemptRecord account = store.getAttempt(playerName, RegistrationStore.AttemptKind.ACCOUNT)
                     .orElse(null);
-            if (ip != null && ip.blockedUntil > nowMillis) {
-                return new Result(Decision.BLOCK, 0, ip.blockedUntil, true,
-                        "слишком много неудачных попыток с этого IP");
+            if (account != null && account.blockedUntil > nowMillis) {
+                return new Result(Decision.BLOCK, 0, account.blockedUntil, false,
+                        "аккаунт временно заблокирован после нескольких неудачных попыток");
             }
+            if (ipAddress != null && !ipAddress.isBlank()) {
+                RegistrationStore.AttemptRecord ip = store.getAttempt(ipAddress, RegistrationStore.AttemptKind.IP)
+                        .orElse(null);
+                if (ip != null && ip.blockedUntil > nowMillis) {
+                    return new Result(Decision.BLOCK, 0, ip.blockedUntil, true,
+                            "слишком много неудачных попыток с этого IP");
+                }
+            }
+            int failures = account == null ? 0 : account.count;
+            int delay = config.backoffForAttempt(failures + 1);
+            if (failures > 0 && delay > 0) {
+                return new Result(Decision.DELAY, delay, 0, false, "задержка после неудачных попыток");
+            }
+            return Result.allow();
         }
-        int failures = account == null ? 0 : account.count;
-        int delay = config.backoffForAttempt(failures + 1);
-        if (failures > 0 && delay > 0) {
-            return new Result(Decision.DELAY, delay, 0, false, "задержка после неудачных попыток");
-        }
-        return Result.allow();
     }
 
     /** Records one failed attempt and returns the resulting verdict for the player. */
     public Result registerFailure(String playerName, String ipAddress, long nowMillis) {
         PluginConfig config = configSupplier.get();
-        Result accountResult = bump(RegistrationStore.AttemptKind.ACCOUNT, playerName, ipAddress, nowMillis,
-                config.accountMaxAttempts(), config.accountWindowMinutes(), 0,
-                "аккаунт временно заблокирован после нескольких неудачных попыток");
-        if (ipAddress == null || ipAddress.isBlank()) {
+        synchronized (store) {
+            Result accountResult = bump(RegistrationStore.AttemptKind.ACCOUNT, playerName, ipAddress, nowMillis,
+                    config, config.accountMaxAttempts(), config.accountWindowMinutes(), 0,
+                    "аккаунт временно заблокирован после нескольких неудачных попыток");
+            if (ipAddress == null || ipAddress.isBlank()) {
+                return accountResult;
+            }
+            Result ipResult = bump(RegistrationStore.AttemptKind.IP, ipAddress, playerName, nowMillis,
+                    config, config.perIpMaxAttempts(), config.perIpWindowMinutes(), config.tempIpBanMinutes(),
+                    "слишком много неудачных попыток с этого IP");
+            if (accountResult.blocked()) return accountResult;
+            if (ipResult.blocked()) return ipResult;
+            if (ipResult.decision() == Decision.DELAY) return ipResult;
             return accountResult;
         }
-        Result ipResult = bump(RegistrationStore.AttemptKind.IP, ipAddress, playerName, nowMillis,
-                config.perIpMaxAttempts(), config.perIpWindowMinutes(), config.tempIpBanMinutes(),
-                "слишком много неудачных попыток с этого IP");
-        if (accountResult.blocked()) return accountResult;
-        if (ipResult.blocked()) return ipResult;
-        if (ipResult.decision() == Decision.DELAY) return ipResult;
-        return accountResult;
     }
 
     /** Clears counters after a successful password or 2FA verification. */
     public void registerSuccess(String playerName, String ipAddress) {
-        store.removeAttempt(playerName, RegistrationStore.AttemptKind.ACCOUNT);
-        if (ipAddress != null && !ipAddress.isBlank()) {
-            RegistrationStore.AttemptRecord ip = store
-                    .getAttempt(ipAddress, RegistrationStore.AttemptKind.IP)
-                    .orElse(null);
-            if (ip != null) {
-                // Keep the historical failure counter but reset the active window and block.
-                ip.count = 0;
-                ip.windowStart = System.currentTimeMillis();
-                ip.blockedUntil = 0;
-                store.saveAttempt(ipAddress, RegistrationStore.AttemptKind.IP, ip);
+        synchronized (store) {
+            store.removeAttempt(playerName, RegistrationStore.AttemptKind.ACCOUNT);
+            if (ipAddress != null && !ipAddress.isBlank()) {
+                RegistrationStore.AttemptRecord ip = store
+                        .getAttempt(ipAddress, RegistrationStore.AttemptKind.IP)
+                        .orElse(null);
+                if (ip != null) {
+                    // Keep the historical failure counter but reset the active window and block.
+                    ip.count = 0;
+                    ip.windowStart = System.currentTimeMillis();
+                    ip.blockedUntil = 0;
+                    store.saveAttempt(ipAddress, RegistrationStore.AttemptKind.IP, ip);
+                }
             }
         }
     }
@@ -111,12 +120,12 @@ public final class AuthThrottle {
             String key,
             String peer,
             long nowMillis,
+            PluginConfig config,
             int maxAttempts,
             int windowMinutes,
             int blockMinutes,
             String blockReason
     ) {
-        PluginConfig config = configSupplier.get();
         RegistrationStore.AttemptRecord record = store.getAttempt(key, kind)
                 .orElseGet(RegistrationStore.AttemptRecord::new);
         long windowMillis = windowMinutes * 60_000L;

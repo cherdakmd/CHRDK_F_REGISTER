@@ -4,6 +4,9 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.logging.Logger;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -34,6 +37,51 @@ class WebThrottleCompatibilityTest {
         webProbe.registerSuccess("Alice","192.0.2.1");
         assertEquals(0,game.totalFailures("Alice"));
         assertFalse(game.check("Bob","192.0.2.1",NOW+3).blocked());
+    }
+    @Test void concurrentGameAndWebStyleFailuresDoNotLoseCounters() throws Exception {
+        var store=new RegistrationStore(root,Logger.getAnonymousLogger(), task -> { });
+        var config=config(100,List.of());
+        var game=new AuthThrottle(store,() -> config);
+        var webProbe=new AuthThrottle(store,() -> config);
+        var start=new CountDownLatch(1);
+        try (var executor=Executors.newFixedThreadPool(12)) {
+            var futures=new ArrayList<java.util.concurrent.Future<?>>();
+            for (int i=0; i<64; i++) {
+                var throttle=i%2 == 0 ? game : webProbe;
+                futures.add(executor.submit(() -> { start.await(); throttle.registerFailure("Alice","192.0.2.1",NOW); return null; }));
+            }
+            start.countDown();
+            for (var future : futures) future.get(10,TimeUnit.SECONDS);
+        }
+        var account=store.getAttempt("ALICE",RegistrationStore.AttemptKind.ACCOUNT).orElseThrow();
+        var ip=store.getAttempt("192.0.2.1",RegistrationStore.AttemptKind.IP).orElseThrow();
+        assertEquals(64,account.count); assertEquals(64,account.totalFailures);
+        assertEquals(64,ip.count); assertEquals(64,ip.totalFailures);
+    }
+    @Test void failuresAndSuccessesAreSerializedAcrossThrottleInstances() throws Exception {
+        var store=new RegistrationStore(root,Logger.getAnonymousLogger(), task -> { });
+        var config=config(100,List.of());
+        var game=new AuthThrottle(store,() -> config);
+        var webProbe=new AuthThrottle(store,() -> config);
+        long now=System.currentTimeMillis();
+        var start=new CountDownLatch(1);
+        try (var executor=Executors.newFixedThreadPool(12)) {
+            var futures=new ArrayList<java.util.concurrent.Future<?>>();
+            for (int i=0; i<120; i++) {
+                final boolean success=i%5 == 0;
+                futures.add(executor.submit(() -> {
+                    start.await();
+                    if (success) game.registerSuccess("Alice","192.0.2.1");
+                    else webProbe.registerFailure("Alice","192.0.2.1",now);
+                    return null;
+                }));
+            }
+            start.countDown();
+            for (var future : futures) future.get(10,TimeUnit.SECONDS);
+        }
+        int account=store.getAttempt("Alice",RegistrationStore.AttemptKind.ACCOUNT).map(record -> record.count).orElse(0);
+        int ip=store.getAttempt("192.0.2.1",RegistrationStore.AttemptKind.IP).map(record -> record.count).orElse(0);
+        assertEquals(account,ip);
     }
     @Test void deferredSnapshotCanLoseFailuresOnAbruptRestart() {
         var scheduled=new ArrayList<Runnable>();
