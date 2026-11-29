@@ -28,6 +28,33 @@ test('stable news uses text nodes and ignores prereleases and unsafe links', asy
  assert.match(feed.querySelector('a').href, /^https:\/\/github\.com\//);
  dom.window.close();
 });
+test('news reports stale snapshots without hiding valid releases', async () => {
+ const dom=await setup(async url=>({ok:true,json:async()=>url==='/api/news' ? {status:'stale', releases:[
+  {title:'Стабильный',url:'https://github.com/cherdakmd/CHRDK_F_REGISTER/releases/tag/v1',prerelease:false}
+ ]} : {available:false}}));
+ assert.match(dom.window.document.querySelector('#news-status').textContent,/могут устареть/);
+ assert.equal(dom.window.document.querySelectorAll('#news-feed .news-card').length,1);
+ dom.window.close();
+});
+test('news distinguishes disabled, loading, empty, unavailable and stale-empty states', async () => {
+ for (const [status,text] of [['disabled',/отключены/],['loading',/загружаются/],['ready',/Нет подходящих релизов/],['unavailable',/временно недоступны/],['stale',/Нет сохранённых релизов/]]) {
+  const dom=await setup(async url=>({ok:true,json:async()=>url==='/api/news'? {status,releases:[]} : {available:false}}));
+  assert.match(dom.window.document.querySelector('#news-feed').textContent,text,status);
+  if(status==='stale') assert.match(dom.window.document.querySelector('#news-status').textContent,/могут устареть/);
+  dom.window.close();
+ }
+});
+test('news rejects deceptive URLs before applying the card limit', async () => {
+ const dom=await setup(async url=>({ok:true,json:async()=>url==='/api/news'? {status:'ready',releases:[
+  {title:'port',url:'https://github.com:444/cherdakmd/CHRDK_F_REGISTER/releases/tag/v1',prerelease:false},
+  {title:'userinfo',url:'https://name@github.com/cherdakmd/CHRDK_F_REGISTER/releases/tag/v1',prerelease:false},
+  {title:'query',url:'https://github.com/cherdakmd/CHRDK_F_REGISTER/releases/tag/v1?x=1',prerelease:false},
+  {title:'good',url:'https://github.com/cherdakmd/CHRDK_F_REGISTER/releases/tag/v1',prerelease:false}
+ ]} : {available:false}}));
+ const cards=dom.window.document.querySelectorAll('#news-feed .news-card');
+ assert.equal(cards.length,1); assert.equal(cards[0].querySelector('h3').textContent,'good');
+ dom.window.close();
+});
 test('without news backend, it does not invent content; unavailable features explain state', async () => {
  const dom=await setup(async()=>{ throw new Error('offline'); });
  assert.match(dom.window.document.querySelector('#news-feed').textContent, /временно недоступны/);

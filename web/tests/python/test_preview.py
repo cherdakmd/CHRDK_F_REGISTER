@@ -14,6 +14,27 @@ class Response:
     def read(self, limit): return self.body[:limit]
 
 class PreviewFeedTests(unittest.TestCase):
+    def setUp(self):
+        preview.latest=b'{"releases":[],"status":"loading"}'
+
+    def test_failure_and_recovery_keep_last_complete_snapshot(self):
+        class Offline:
+            def open(self, request, timeout): raise OSError('offline')
+        class Online:
+            def open(self, request, timeout):
+                return Response([{'tag_name':'v1','draft':False,'prerelease':False}])
+        preview.refresh_once(Offline())
+        self.assertEqual(json.loads(preview.latest)['status'],'unavailable')
+        preview.refresh_once(Online())
+        ready=json.loads(preview.latest)
+        self.assertEqual(ready['status'],'ready')
+        preview.refresh_once(Offline())
+        stale=json.loads(preview.latest)
+        self.assertEqual(stale['status'],'stale')
+        self.assertEqual(stale['releases'],ready['releases'])
+        preview.refresh_once(Online())
+        self.assertEqual(json.loads(preview.latest)['status'],'ready')
+
     def test_searches_further_pages_and_filters_prereleases(self):
         class Opener:
             calls=0

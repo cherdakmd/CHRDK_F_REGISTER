@@ -63,9 +63,10 @@ public final class WebPlugin extends JavaPlugin {
             } else server=new ReadOnlyHttpServer(InetAddress.getByName(host),port,this::route);
             server.start();
             if (getConfig().getBoolean("news.github-enabled", true)) {
+                releases.enable();
                 news = Executors.newSingleThreadScheduledExecutor(r -> ReadOnlyHttpServer.daemon(r,"chrdk-web-news"));
                 news.scheduleWithFixedDelay(releases::refresh, 0, 10, TimeUnit.MINUTES);
-            }
+            } else releases.disable();
             getLogger().warning("CHRDK_Web read-only started on "+host+":"+port+" ("+(useTls?"HTTPS":"HTTP")+"). No login or posting. Monitor server resources.");
         } catch (Exception error) {
             closeResources();
@@ -83,6 +84,7 @@ public final class WebPlugin extends JavaPlugin {
     private static ReadOnlyHttpServer.Response json(String value) { return new ReadOnlyHttpServer.Response(200,"application/json; charset=utf-8",value.getBytes(StandardCharsets.UTF_8)); }
     @Override public void onDisable() { closeResources(); }
     private void closeResources() {
+        releases.disable();
         if (server != null) { server.close(); server = null; }
         if (news != null) { news.shutdownNow(); news = null; }
         if (community != null) { try { community.close(); } catch (IOException e) { getLogger().warning("Could not close community storage"); } community = null; }

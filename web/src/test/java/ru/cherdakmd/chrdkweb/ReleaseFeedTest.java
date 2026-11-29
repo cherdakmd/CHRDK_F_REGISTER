@@ -36,6 +36,54 @@ class ReleaseFeedTest {
         assertEquals(3, result.size());
         assertEquals("https://github.com/cherdakmd/CHRDK_F_REGISTER/releases/tag/v1", result.get(0).url());
     }
+    @Test void statusDistinguishesLoadingFailureStaleAndRecovery() {
+        var feed=new ReleaseFeed();
+        assertEquals("loading",payload(feed).get("status").getAsString());
+        feed.refresh(page -> { throw new java.io.IOException("offline"); });
+        assertEquals("unavailable",payload(feed).get("status").getAsString());
+        feed.refresh(page -> "[{\"tag_name\":\"v1\",\"draft\":false,\"prerelease\":false}]");
+        assertEquals("ready",payload(feed).get("status").getAsString());
+        assertEquals(1,payload(feed).getAsJsonArray("releases").size());
+        String fullPage="[" + "{\"tag_name\":\"rc\",\"draft\":false,\"prerelease\":true},".repeat(9)
+                + "{\"tag_name\":\"v2\",\"draft\":false,\"prerelease\":false}]";
+        feed.refresh(page -> { if (page == 1) return fullPage; throw new java.io.IOException("second page"); });
+        assertEquals("stale",payload(feed).get("status").getAsString());
+        assertTrue(payload(feed).getAsJsonArray("releases").get(0).getAsJsonObject().get("url").getAsString().endsWith("/v1"));
+        feed.refresh(page -> "[]");
+        assertEquals("ready",payload(feed).get("status").getAsString());
+        assertEquals(0,payload(feed).getAsJsonArray("releases").size());
+        feed.refresh(page -> { throw new java.io.IOException("offline"); });
+        assertEquals("stale",payload(feed).get("status").getAsString()); // Empty can be a successful snapshot.
+    }
+    @Test void disablingDuringFetchDiscardsTheOldResult() throws Exception {
+        var feed=new ReleaseFeed();
+        var started=new java.util.concurrent.CountDownLatch(1);
+        var release=new java.util.concurrent.CountDownLatch(1);
+        try (var executor=java.util.concurrent.Executors.newSingleThreadExecutor()) {
+            var pending=executor.submit(() -> feed.refresh(page -> {
+                started.countDown();
+                if (!release.await(5,java.util.concurrent.TimeUnit.SECONDS)) throw new IllegalStateException("timeout");
+                return "[{\"tag_name\":\"v1\",\"draft\":false,\"prerelease\":false}]";
+            }));
+            try {
+                assertTrue(started.await(5,java.util.concurrent.TimeUnit.SECONDS));
+                feed.disable();
+                assertEquals("disabled",payload(feed).get("status").getAsString());
+                feed.enable();
+                assertEquals("loading",payload(feed).get("status").getAsString());
+            } finally { release.countDown(); }
+            pending.get(5,java.util.concurrent.TimeUnit.SECONDS);
+            assertEquals("loading",payload(feed).get("status").getAsString());
+            feed.refresh(page -> "[]");
+            assertEquals("ready",payload(feed).get("status").getAsString());
+            feed.disable();
+            feed.refresh(page -> { throw new AssertionError("disabled source fetched"); });
+            assertEquals("disabled",payload(feed).get("status").getAsString());
+        }
+    }
+    private static com.google.gson.JsonObject payload(ReleaseFeed feed) {
+        return JsonParser.parseString(feed.json()).getAsJsonObject();
+    }
     @Test void invalidResponseIsNotMistakenForAnEmptyFeed() {
         assertThrows(IllegalArgumentException.class, () -> ReleaseFeed.parse("{}"));
     }

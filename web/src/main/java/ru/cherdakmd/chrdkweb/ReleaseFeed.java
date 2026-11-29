@@ -19,21 +19,42 @@ final class ReleaseFeed {
     private static final String TAG_PREFIX = "https://github.com/cherdakmd/CHRDK_F_REGISTER/releases/tag/";
     private static final Pattern TAG = Pattern.compile("[A-Za-z0-9._-]{1,100}");
     private static final Gson GSON = new Gson();
-    private volatile String snapshot = "{\"releases\":[]}";
+    private volatile Payload snapshot = new Payload(List.of(), "loading");
+    private long generation;
 
-    String json() { return snapshot; }
+    String json() { return GSON.toJson(snapshot); }
 
-    void refresh() {
+    synchronized void disable() { generation++; snapshot = new Payload(List.of(), "disabled"); }
+    synchronized void enable() { generation++; snapshot = new Payload(List.of(), "loading"); }
+    void refresh() { refresh(ReleaseFeed::fetchPage); }
+    @FunctionalInterface interface PageFetcher { String fetch(int page) throws Exception; }
+
+    // Injection only for deterministic tests; the running plugin uses the fixed GitHub URL.
+    void refresh(PageFetcher fetcher) {
+        final long started;
+        synchronized (this) {
+            if ("disabled".equals(snapshot.status())) return;
+            started = generation;
+        }
         List<Release> releases = new ArrayList<>();
+        boolean success = false;
         try {
             // Limit work and network requests even if a repository has many prereleases.
             for (int page = 1; page <= MAX_PAGES && releases.size() < 3; page++) {
-                String response = fetchPage(page);
+                String response = fetcher.fetch(page);
                 if (addPage(response, releases) < 10) break;
             }
-            snapshot = GSON.toJson(new Payload(releases));
+            success = true;
         } catch (Exception ignored) {
             // A failed later page must not replace a complete last-known-good snapshot.
+        }
+        synchronized (this) {
+            if (started != generation) return; // Disabled/re-enabled while the request was in flight.
+            if (success) snapshot = new Payload(List.copyOf(releases), "ready");
+            else {
+                boolean hadSuccess = "ready".equals(snapshot.status()) || "stale".equals(snapshot.status());
+                snapshot = new Payload(snapshot.releases(), hadSuccess ? "stale" : "unavailable");
+            }
         }
     }
 
@@ -57,7 +78,7 @@ final class ReleaseFeed {
     static String parse(String input) {
         List<Release> releases = new ArrayList<>();
         addPage(input, releases);
-        return GSON.toJson(new Payload(releases));
+        return GSON.toJson(new Payload(List.copyOf(releases), "ready"));
     }
 
     // Returns the number of entries on the page, not just the number accepted.
@@ -94,5 +115,5 @@ final class ReleaseFeed {
         catch (RuntimeException e) { return false; }
     }
     record Release(String title, String url, String publishedAt, boolean prerelease) { }
-    record Payload(List<Release> releases) { }
+    record Payload(List<Release> releases, String status) { }
 }

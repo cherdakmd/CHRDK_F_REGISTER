@@ -11,6 +11,7 @@ document.getElementById('copy-ip').addEventListener('click', async () => {
   catch { document.getElementById('copy-status').textContent = 'Адрес сервера: chrdk.ru-mc.ru'; }
 });
 const feed = document.getElementById('news-feed');
+const newsStatus = document.getElementById('news-status');
 function message(title, description) {
   feed.replaceChildren(); const box = document.createElement('div'); box.className = 'empty-news';
   const symbol = document.createElement('span'); symbol.className = 'empty-icon'; symbol.textContent = '✳';
@@ -22,11 +23,23 @@ async function loadNews() {
     const res = await fetch('/api/news', {headers: {'Accept':'application/json'}});
     if (!res.ok) throw new Error('news unavailable');
     const data = await res.json();
-    if (!Array.isArray(data.releases) || data.releases.length === 0) { message('Пока нет загруженных новостей', 'Релизы появятся здесь после подключения источника.'); return; }
+    if (!data || !Array.isArray(data.releases)) throw new Error('invalid news response');
+    newsStatus.textContent = data.status === 'stale' ? 'Источник GitHub временно недоступен. Показаны последние успешно загруженные данные; они могут устареть.' : '';
+    if (data.releases.length === 0) {
+      if (data.status === 'loading') message('Новости загружаются', 'Проверяем последние публикации GitHub.');
+      else if (data.status === 'disabled') message('Новости GitHub отключены', 'Источник отключён в настройках сайта.');
+      else if (data.status === 'unavailable') message('Новости временно недоступны', 'Не удалось получить данные GitHub.');
+      else if (data.status === 'stale') message('Нет сохранённых релизов', 'Последняя успешная проверка не нашла подходящих выпусков.');
+      else if (data.status === 'ready') message('Нет подходящих релизов', 'Среди последних проверенных выпусков нет стабильных.');
+      else message('Пока нет загруженных новостей', 'Релизы появятся здесь после подключения источника.');
+      return;
+    }
     feed.replaceChildren();
-    for (const release of data.releases.filter(item => item && item.prerelease === false).slice(0, 3)) {
+    for (const release of data.releases) {
+      if (feed.childElementCount >= 3) break;
+      if (!release || release.prerelease !== false || typeof release.title !== 'string') continue;
       let link; try { link = new URL(release.url); } catch { continue; }
-      if (link.protocol !== 'https:' || link.hostname !== 'github.com' || !link.pathname.startsWith('/cherdakmd/CHRDK_F_REGISTER/releases/tag/')) continue;
+      if (link.origin !== 'https://github.com' || link.username || link.password || link.search || link.hash || !/^\/cherdakmd\/CHRDK_F_REGISTER\/releases\/tag\/[A-Za-z0-9._-]{1,100}$/.test(link.pathname)) continue;
       const card = document.createElement('article'); card.className = 'news-card';
       const head = document.createElement('div'); head.className = 'card-top';
       const badge = document.createElement('span'); badge.className = 'badge'; badge.textContent = 'РЕЛИЗ';
@@ -38,7 +51,7 @@ async function loadNews() {
       card.append(head,h,desc,anchor); feed.append(card);
     }
     if (!feed.childElementCount) message('Нет доступных публикаций', 'Откройте страницу релизов напрямую.');
-  } catch { message('Новости временно недоступны', 'Источник пока не подключён или недоступен.'); }
+  } catch { newsStatus.textContent = ''; message('Новости временно недоступны', 'Источник пока не подключён или недоступен.'); }
 }
 loadNews();
 

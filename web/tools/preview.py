@@ -13,7 +13,7 @@ SITE = Path(__file__).resolve().parents[1] / 'src/main/resources/site'
 URL = 'https://api.github.com/repos/cherdakmd/CHRDK_F_REGISTER/releases?per_page=10&page='
 PREFIX = 'https://github.com/cherdakmd/CHRDK_F_REGISTER/releases/tag/'
 FILES = {'/': ('index.html', 'text/html; charset=utf-8'), '/index.html': ('index.html', 'text/html; charset=utf-8'), '/style.css': ('style.css', 'text/css; charset=utf-8'), '/app.js': ('app.js', 'text/javascript; charset=utf-8'), '/hero.png': ('hero.png', 'image/png')}
-latest = b'{"releases":[]}'
+latest = b'{"releases":[],"status":"loading"}'
 
 def read_releases(opener):
     result=[]
@@ -34,16 +34,22 @@ def read_releases(opener):
             result.append({'title':title,'url':PREFIX+tag,'publishedAt':date,'prerelease':False})
             if len(result)==3: break
         if len(result)==3 or len(entries)<10: break
-    return json.dumps({'releases':result},ensure_ascii=False).encode()
+    return json.dumps({'releases':result,'status':'ready'},ensure_ascii=False).encode()
+
+def refresh_once(opener):
+    global latest
+    try: latest = read_releases(opener)
+    except Exception:
+        previous=json.loads(latest)
+        state='stale' if previous.get('status') in ('ready','stale') else 'unavailable'
+        latest=json.dumps({'releases':previous['releases'],'status':state},ensure_ascii=False).encode()
 
 def refresh():
-    global latest
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, req, fp, code, msg, headers, newurl): return None
     opener=urllib.request.build_opener(NoRedirect)
     while True:
-        try: latest = read_releases(opener)
-        except Exception: pass  # Retain the last complete snapshot.
+        refresh_once(opener)
         time.sleep(600)
 
 class Handler(http.server.BaseHTTPRequestHandler):
