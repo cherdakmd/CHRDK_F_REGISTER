@@ -7,6 +7,8 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.function.LongSupplier;
 import java.util.regex.Pattern;
 
@@ -14,7 +16,9 @@ import java.util.regex.Pattern;
  * Additional, in-memory admission guard for future web credential verification.
  * It counts ALL admitted attempts, not just failures. It is not a replacement for
  * Core's persistent account/IP throttle, CAPTCHA or factor checks, and is not
- * wired to any HTTP route. Callers must close the permit in a finally block.
+ * wired to any HTTP route. Only one web attempt per account can be in flight;
+ * this does not serialize attempts from the game. Callers must close the permit
+ * in a finally block after all checks and bookkeeping, not just after hashing.
  */
 final class LoginAdmission implements AutoCloseable {
     private static final Pattern NAME = Pattern.compile("[A-Za-z0-9_]{1,16}");
@@ -22,6 +26,7 @@ final class LoginAdmission implements AutoCloseable {
     private final long window;
     private final LongSupplier clock;
     private final Map<String, Counter> accounts = new HashMap<>(), peers = new HashMap<>();
+    private final Set<String> activeAccounts = new HashSet<>();
     private Counter global;
     private int inFlight;
     private boolean closed;
@@ -53,6 +58,7 @@ final class LoginAdmission implements AutoCloseable {
         if (global == null || expired(global, now)) global = new Counter(now);
         if (inFlight >= concurrentLimit || global.count >= globalLimit) return null;
         String account = playerName.toLowerCase(Locale.ROOT);
+        if (activeAccounts.contains(account)) return null;
         String address = Base64.getEncoder().encodeToString(peer.getAddress());
         Counter a = current(accounts, account, now), p = current(peers, address, now);
         if ((a != null && a.count >= accountLimit) || (p != null && p.count >= ipLimit)) return null;
@@ -61,8 +67,8 @@ final class LoginAdmission implements AutoCloseable {
         if ((a == null && accounts.size() >= maxKeys) || (p == null && peers.size() >= maxKeys)) return null;
         if (a == null) { a = new Counter(now); accounts.put(account, a); }
         if (p == null) { p = new Counter(now); peers.put(address, p); }
-        a.count++; p.count++; global.count++; inFlight++;
-        return new Permit(this);
+        a.count++; p.count++; global.count++; inFlight++; activeAccounts.add(account);
+        return new Permit(this, account);
     }
     private Counter current(Map<String, Counter> counters, String key, long now) {
         Counter counter = counters.get(key);
@@ -71,15 +77,20 @@ final class LoginAdmission implements AutoCloseable {
     }
     private void purge(Map<String, Counter> counters, long now) { counters.values().removeIf(counter -> expired(counter, now)); }
     private boolean expired(Counter counter, long now) { return now - counter.started >= window; }
-    private synchronized void release() { inFlight--; }
+    private synchronized void release(String account) {
+        if (!activeAccounts.remove(account)) throw new IllegalStateException("Unknown admission permit");
+        inFlight--;
+    }
     @Override public synchronized void close() { closed = true; accounts.clear(); peers.clear(); global = null; }
 
     static final class Permit implements AutoCloseable {
         private final LoginAdmission owner;
+        private final String account;
         private boolean released;
-        private Permit(LoginAdmission owner) { this.owner = owner; }
+        private Permit(LoginAdmission owner, String account) { this.owner = owner; this.account = account; }
         @Override public synchronized void close() {
-            if (!released) { released = true; owner.release(); }
+            if (!released) { released = true; owner.release(account); }
         }
+        @Override public String toString() { return "Permit[redacted]"; }
     }
 }

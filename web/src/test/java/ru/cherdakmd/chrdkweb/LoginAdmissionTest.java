@@ -62,6 +62,33 @@ class LoginAdmissionTest {
             assertEquals(2, permits.size()); permits.forEach(LoginAdmission.Permit::close);
         }
     }
+    @Test void sameAccountCannotRunInParallelEvenAcrossIpsAndWindowExpiry() throws Exception {
+        try (var admission = admission(4, 20, 10, 10, 20)) {
+            var first=admission.acquire("Alice",ip(1)); assertNotNull(first);
+            assertFalse(first.toString().contains("alice"));
+            assertNull(admission.acquire("ALICE",ip(2)));
+            clock.set(Duration.ofSeconds(10).toNanos());
+            assertNull(admission.acquire("alice",ip(3)));
+            try (var other=admission.acquire("Bob",ip(2))) { assertNotNull(other); }
+            first.close(); first.close();
+            try (var replacement=admission.acquire("aLiCe",ip(4))) { assertNotNull(replacement); }
+        }
+    }
+    @Test void concurrentSameAccountHasOneWinner() throws Exception {
+        try (var admission=admission(8,30,30,30,30); var executor=Executors.newFixedThreadPool(8)) {
+            var start=new CountDownLatch(1);
+            var futures=new ArrayList<java.util.concurrent.Future<LoginAdmission.Permit>>();
+            for (int i=0; i<8; i++) { final int n=i; futures.add(executor.submit(() -> {
+                start.await(); return admission.acquire(n%2 == 0 ? "Alice" : "ALICE",ip(n));
+            })); }
+            start.countDown();
+            var permits=new ArrayList<LoginAdmission.Permit>();
+            for (var f : futures) { var p=f.get(5,TimeUnit.SECONDS); if (p != null) permits.add(p); }
+            assertEquals(1,permits.size());
+            permits.get(0).close();
+            try (var next=admission.acquire("Alice",ip(9))) { assertNotNull(next); }
+        }
+    }
     @Test void closeRejectsFutureWorkAndAllowsInflightRelease() throws Exception {
         var admission = admission(1, 2, 2, 2, 2);
         var permit = admission.acquire("Alice", ip(1)); assertNotNull(permit);
