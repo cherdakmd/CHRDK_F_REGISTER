@@ -50,3 +50,6 @@ config/chrdk_f_register-data.json
 # Локальные журналы bounded CI build wrapper
 /build.log
 /build-attempt-*.log
+
+# Release artifacts
+dist/
