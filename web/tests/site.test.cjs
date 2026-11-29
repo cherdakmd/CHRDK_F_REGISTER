@@ -7,9 +7,30 @@ const path = require('node:path');
 const dir = path.join(__dirname, '../src/main/resources/site');
 const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
 const js = fs.readFileSync(path.join(dir, 'app.js'), 'utf8');
-async function setup(fetch) {
+function forumPage(data,url) {
+ if (!data || data.available === false || !Array.isArray(data.topics)) return data;
+ const params=new URL(url,'https://preview.example').searchParams, q=(params.get('q')||'').trim().toLowerCase(), category=params.get('category')||'', sort=params.get('sort')||'recent';
+ const topics=data.topics.slice().reverse().filter(t=>t && (!category || t.category===category) && (!q || [t.title,t.body,t.author,...(t.replies||[]).flatMap(r=>r ? [r.author,r.body] : [])].some(v=>typeof v==='string' && v.toLowerCase().includes(q))));
+ topics.sort((a,b)=> {
+  const pin=Number(!!b.pinned)-Number(!!a.pinned); if(pin) return pin;
+  const ad=Date.parse(a.createdAt)||0, bd=Date.parse(b.createdAt)||0;
+  if(sort==='replies') return (b.replies||[]).length-(a.replies||[]).length || bd-ad;
+  return sort==='oldest'?ad-bd:bd-ad;
+ });
+ const pages=Math.max(1,Math.ceil(topics.length/10)), page=Math.min(Number(params.get('page')||1),pages);
+ return {topics:topics.slice((page-1)*10,page*10),demo:data.demo,totalTopics:data.topics.length,totalMatches:topics.length,pages,page,pageSize:10};
+}
+async function setup(fetch, rawForum=false) {
  const dom = new JSDOM(html, {url:'https://preview.example/', runScripts:'outside-only'});
- dom.window.fetch = fetch;
+ dom.window.fetch = async (url, options) => {
+  if (!rawForum && url.startsWith('/api/forum?')) {
+   const result=await fetch('/api/forum',options);
+   if(!result.ok) return result;
+   const data=await result.json();
+   return {ok:true,json:async()=>forumPage(data,url)};
+  }
+  return fetch(url,options);
+ };
  dom.window.eval(js);
  await new Promise(r => setTimeout(r, 30));
  return dom;
@@ -65,85 +86,75 @@ test('without news backend, it does not invent content; unavailable features exp
  dom.window.close();
 });
 
+const waitForForum = () => new Promise(resolve => setTimeout(resolve, 310));
 test('forum is read only and renders user content as text, not markup', async () => {
  const dom=await setup(async url => ({ok:true,json:async()=>url==='/api/forum' ? {topics:[{title:'<img src=x>',body:'<script>alert(1)</script>',author:'Alice',createdAt:'2026-01-01T00:00:00Z',replies:[{author:'Bob',body:'<b>hello</b>'}]}]} : {releases:[]}}));
  const forum=dom.window.document.querySelector('#forum-feed');
  assert.equal(forum.querySelectorAll('.topic-card').length,1);
- assert.equal(forum.querySelector('h3').textContent,'<img src=x>');
- assert.equal(forum.querySelector('h3 img'),null);
- assert.equal(forum.querySelector('.topic-body').textContent,'<script>alert(1)</script>');
- assert.equal(forum.querySelector('.topic-body script'),null);
- assert.equal(forum.querySelector('.topic-reply p').textContent,'<b>hello</b>');
- assert.equal(forum.querySelector('.topic-reply p b'),null);
- assert.equal(dom.window.document.querySelectorAll('input[type=password]').length,0);
- dom.window.close();
+ assert.equal(forum.querySelector('h3').textContent,'<img src=x>'); assert.equal(forum.querySelector('h3 img'),null);
+ assert.equal(forum.querySelector('.topic-body').textContent,'<script>alert(1)</script>'); assert.equal(forum.querySelector('.topic-body script'),null);
+ assert.equal(forum.querySelector('.topic-reply p').textContent,'<b>hello</b>'); assert.equal(forum.querySelector('.topic-reply p b'),null);
+ assert.equal(dom.window.document.querySelectorAll('input[type=password]').length,0); dom.window.close();
 });
 
-
-test('forum search filters loaded text and displays category flags safely', async () => {
- const dom=await setup(async url => ({ok:true,json:async()=>url==='/api/forum' ? {topics:[
-  {title:'Домик',body:'forest',author:'Alice',category:'BUILDS',pinned:true,closed:true,replies:[]},
-  {title:'Идея',body:'another',author:'Bob',category:'IDEAS',replies:[]}
- ]} : {releases:[]}}));
- const cards=dom.window.document.querySelectorAll('.topic-card');
- assert.match(cards[0].textContent,/Постройки/); assert.match(cards[0].textContent,/Закреплено/); assert.match(cards[0].textContent,/Закрыто/);
- const search=dom.window.document.querySelector('#forum-search'); search.value='alice'; search.dispatchEvent(new dom.window.Event('input'));
- assert.equal(cards[0].hidden,false); assert.equal(cards[1].hidden,true);
- search.value=''; search.dispatchEvent(new dom.window.Event('input')); assert.equal(cards[1].hidden,false);
- dom.window.close();
+test('forum sends filters to server and renders results returned', async () => {
+ const topics=[{title:'Домик',body:'forest',author:'Alice',category:'BUILDS',pinned:true,closed:true,replies:[]},
+ {title:'Идея',body:'another',author:'Bob',category:'IDEAS',replies:[]}];
+ const dom=await setup(async url=>({ok:true,json:async()=>url==='/api/forum'?{topics}:{releases:[]}}));
+ const doc=dom.window.document;
+ assert.match(doc.querySelector('.topic-card').textContent,/Закреплено/); assert.match(doc.querySelector('.topic-card').textContent,/Закрыто/);
+ const search=doc.querySelector('#forum-search'); search.value='alice'; search.dispatchEvent(new dom.window.Event('input')); await waitForForum();
+ assert.equal(doc.querySelectorAll('.topic-card').length,1); assert.match(doc.querySelector('.topic-card').textContent,/Домик/);
+ const category=doc.querySelector('#forum-category'); category.value='IDEAS'; category.dispatchEvent(new dom.window.Event('change')); await waitForForum();
+ assert.equal(doc.querySelectorAll('.topic-card').length,0); assert.match(doc.querySelector('#forum-feed').textContent,/Ничего не найдено/);
+ search.value=''; search.dispatchEvent(new dom.window.Event('input')); await waitForForum();
+ assert.equal(doc.querySelectorAll('.topic-card').length,1); assert.match(doc.querySelector('.topic-card').textContent,/Идея/);
+ assert.match(doc.querySelector('#forum-filter-status').textContent,/1 из 2/); dom.window.close();
 });
 
-
-test('forum categories combine with search and announce an empty result', async () => {
- const dom=await setup(async url => ({ok:true,json:async()=>url==='/api/forum' ? {topics:[
-  {title:'Постройка Алисы',body:'Дерево',author:'Alice',category:'BUILDS',replies:[]},
-  {title:'Вопрос',body:'Дерево',author:'Bob',category:'QUESTIONS',replies:[]},
-  {title:'Жалоба',body:'Честная игра',author:'Carol',category:'COMPLAINTS',replies:[]}
- ]} : {releases:[]}}));
- const document=dom.window.document, cards=document.querySelectorAll('.topic-card');
- const select=document.querySelector('#forum-category'), search=document.querySelector('#forum-search'), status=document.querySelector('#forum-filter-status');
- select.value='QUESTIONS'; select.dispatchEvent(new dom.window.Event('change'));
- assert.equal(cards[0].hidden,true); assert.equal(cards[1].hidden,false); assert.equal(cards[2].hidden,true);
- assert.match(status.textContent,/1 из 3/);
- search.value='несуществующее'; search.dispatchEvent(new dom.window.Event('input'));
- assert.equal(cards[1].hidden,true); assert.match(status.textContent,/ничего не найдено/);
- search.value='ДЕРЕВО'; search.dispatchEvent(new dom.window.Event('input'));
- assert.equal(cards[1].hidden,false); assert.equal(cards[0].hidden,true);
- select.value=''; select.dispatchEvent(new dom.window.Event('change')); assert.equal(cards[0].hidden,false);
- dom.window.close();
-});
-
-test('forum sorts and paginates loaded topics and explains truncation', async () => {
- const topics=Array.from({length:23},(_,i)=>({title:`Тема ${i}`,body:'Текст',author:'Alice',category:i%2?'IDEAS':'BUILDS',
+test('forum pages and searches beyond the former 50-topic limit', async () => {
+ const topics=Array.from({length:63},(_,i)=>({title:`Тема ${i}`,body:'Текст',author:'Alice',category:i%2?'IDEAS':'BUILDS',
   pinned:i===0,createdAt:new Date(Date.UTC(2026,0,1,0,0,i)).toISOString(),replies:i===1?[{author:'Bob',body:'особый ответ'}]:[]}));
- const dom=await setup(async url=>({ok:true,json:async()=>url==='/api/forum'?{topics,totalTopics:80}:{releases:[]}}));
- const doc=dom.window.document, cards=()=>[...doc.querySelectorAll('#forum-feed .topic-card')], visible=()=>cards().filter(card=>!card.hidden);
- assert.equal(visible().length,10); assert.match(visible()[0].textContent,/Тема 0/); assert.match(visible()[1].textContent,/Тема 22/);
- assert.match(doc.querySelector('#forum-filter-status').textContent,/Загружено 23 из 80/);
+ const dom=await setup(async url=>({ok:true,json:async()=>url==='/api/forum'?{topics}:{releases:[]}}));
+ const doc=dom.window.document, cards=()=>[...doc.querySelectorAll('#forum-feed .topic-card')];
+ assert.equal(cards().length,10); assert.match(cards()[0].textContent,/Тема 0/); assert.match(cards()[1].textContent,/Тема 62/);
+ assert.match(doc.querySelector('#forum-filter-status').textContent,/63 из 63/);
  assert.equal(doc.querySelector('#forum-pages').hidden,false); assert.equal(doc.querySelector('#forum-prev').disabled,true);
- doc.querySelector('#forum-next').click(); assert.match(doc.querySelector('#forum-page-label').textContent,/Страница 2 из 3/);
- assert.equal(visible().length,10); doc.querySelector('#forum-next').click(); assert.equal(visible().length,3);
- assert.equal(doc.querySelector('#forum-next').disabled,true);
- const sort=doc.querySelector('#forum-sort'); sort.value='oldest'; sort.dispatchEvent(new dom.window.Event('change'));
- assert.match(doc.querySelector('#forum-page-label').textContent,/Страница 1 из 3/);
- assert.match(visible()[0].textContent,/Тема 0/); assert.match(visible()[1].textContent,/Тема 1/);
- sort.value='replies'; sort.dispatchEvent(new dom.window.Event('change'));
- assert.match(visible()[0].textContent,/Тема 0/); assert.match(visible()[1].textContent,/Тема 1/);
- const search=doc.querySelector('#forum-search'); search.value='особый ответ'; search.dispatchEvent(new dom.window.Event('input'));
- assert.equal(visible().length,1); assert.match(visible()[0].textContent,/Тема 1/);
- assert.equal(doc.querySelector('#forum-pages').hidden,true);
- doc.querySelector('#forum-category').value='BUILDS'; doc.querySelector('#forum-category').dispatchEvent(new dom.window.Event('change'));
- assert.equal(visible().length,0); assert.match(doc.querySelector('#forum-filter-status').textContent,/ничего не найдено/);
- dom.window.close();
+ doc.querySelector('#forum-next').click(); await waitForForum(); assert.match(doc.querySelector('#forum-page-label').textContent,/Страница 2 из 7/);
+ const sort=doc.querySelector('#forum-sort'); sort.value='oldest'; sort.dispatchEvent(new dom.window.Event('change')); await waitForForum();
+ assert.match(doc.querySelector('#forum-page-label').textContent,/Страница 1 из 7/);
+ assert.match(cards()[0].textContent,/Тема 0/); assert.match(cards()[1].textContent,/Тема 1/);
+ sort.value='replies'; sort.dispatchEvent(new dom.window.Event('change')); await waitForForum();
+ assert.match(cards()[0].textContent,/Тема 0/); assert.match(cards()[1].textContent,/Тема 1/);
+ const search=doc.querySelector('#forum-search'); search.value='особый ответ'; search.dispatchEvent(new dom.window.Event('input')); await waitForForum();
+ assert.equal(cards().length,1); assert.match(cards()[0].textContent,/Тема 1/); assert.equal(doc.querySelector('#forum-pages').hidden,true);
+ doc.querySelector('#forum-category').value='BUILDS'; doc.querySelector('#forum-category').dispatchEvent(new dom.window.Event('change')); await waitForForum();
+ assert.equal(cards().length,0); assert.match(doc.querySelector('#forum-feed').textContent,/Ничего не найдено/); dom.window.close();
 });
 
 test('fictional preview forum is clearly labelled and normal forum is not', async () => {
  const topic={title:'Демонстрационная тема',body:'Пример',author:'Demo',replies:[]};
  for (const demo of [true,false]) {
   const dom=await setup(async url=>({ok:true,json:async()=>url==='/api/forum'?{topics:[topic],demo}:{releases:[]}}));
-  const banner=dom.window.document.querySelector('#forum-demo');
-  assert.equal(banner.hidden,!demo);
-  if (demo) assert.match(banner.textContent,/не настоящие публикации/);
-  dom.window.close();
+  const banner=dom.window.document.querySelector('#forum-demo'); assert.equal(banner.hidden,!demo);
+  if (demo) assert.match(banner.textContent,/не настоящие публикации/); dom.window.close();
  }
+});
+
+test('late search response cannot overwrite a newer filter', async () => {
+ let resolveOld;
+ const page=(title)=>({topics:[{title,body:'текст',author:'Alice',replies:[]}],totalTopics:1,totalMatches:1,pages:1,page:1});
+ const fetch=async url=>{
+  if (!url.startsWith('/api/forum?')) return {ok:true,json:async()=>({releases:[]})};
+  const query=new URL(url,'https://preview.example').searchParams.get('q');
+  if(query==='старый') return new Promise(resolve=>{resolveOld=()=>resolve({ok:true,json:async()=>page('Старый')});});
+  return {ok:true,json:async()=>page(query==='новый'?'Новый':'Начало')};
+ };
+ const dom=await setup(fetch,true); const search=dom.window.document.querySelector('#forum-search');
+ search.value='старый'; search.dispatchEvent(new dom.window.Event('input')); await waitForForum();
+ assert.equal(typeof resolveOld,'function');
+ search.value='новый'; search.dispatchEvent(new dom.window.Event('input')); await waitForForum();
+ assert.match(dom.window.document.querySelector('#forum-feed').textContent,/Новый/);
+ resolveOld(); await waitForForum();
+ assert.match(dom.window.document.querySelector('#forum-feed').textContent,/Новый/); dom.window.close();
 });

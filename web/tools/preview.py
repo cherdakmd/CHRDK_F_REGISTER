@@ -7,6 +7,7 @@ import socketserver
 import threading
 import time
 import urllib.request
+from urllib.parse import parse_qsl
 from pathlib import Path
 
 SITE = Path(__file__).resolve().parents[1] / 'src/main/resources/site'
@@ -26,6 +27,31 @@ def demo_forum():
                        'createdAt':f'2026-01-{index:02d}T12:00:00Z',
                        'replies':[{'author':'Demo','body':'Пример ответа, не настоящее сообщение.'}] if index == 2 else []})
     return json.dumps({'available':True,'demo':True,'totalTopics':len(topics),'topics':topics},ensure_ascii=False).encode()
+
+def demo_forum_page(raw_query):
+    if len(raw_query)>1200 or re.search(r'%(?![0-9A-Fa-f]{2})',raw_query): raise ValueError('bad query')
+    pairs=parse_qsl(raw_query,keep_blank_values=True,strict_parsing=True,encoding='utf-8',errors='strict')
+    values={}
+    for key,value in pairs:
+        if key not in ('q','category','sort','page') or key in values: raise ValueError('bad parameter')
+        values[key]=value
+    search=values.get('q','')
+    if len(search.encode('utf-16-le'))//2 > 120 or any(ord(c)<32 or 0x7f<=ord(c)<=0x9f for c in search): raise ValueError('bad search')
+    category=values.get('category',''); sort=values.get('sort','recent'); page=values.get('page','1')
+    if category not in ('','DISCUSSION','QUESTIONS','IDEAS','BUILDS','COMPLAINTS') or sort not in ('recent','oldest','replies') or not re.fullmatch(r'[1-9][0-9]{0,2}',page) or int(page)>200: raise ValueError('bad query')
+    topics=json.loads(demo_forum())['topics']; needle=search.strip().lower()
+    def matches(topic):
+        texts=[topic['title'],topic['body'],topic['author']]
+        for reply in topic['replies']: texts.extend((reply['author'],reply['body']))
+        return (not category or topic['category']==category) and (not needle or any(needle in text.lower() for text in texts))
+    matches=[topic for topic in topics if matches(topic)]
+    matches.reverse()
+    matches.sort(key=lambda topic:topic['createdAt'],reverse=sort!='oldest')
+    if sort=='replies': matches.sort(key=lambda topic:len(topic['replies']),reverse=True)
+    matches.sort(key=lambda topic:topic['pinned'],reverse=True)
+    pages=max(1,(len(matches)+9)//10); page=min(int(page),pages)
+    return json.dumps({'available':True,'demo':True,'topics':matches[(page-1)*10:page*10],
+                       'totalTopics':len(topics),'totalMatches':len(matches),'page':page,'pages':pages,'pageSize':10},ensure_ascii=False).encode()
 
 def read_releases(opener):
     result=[]
@@ -68,7 +94,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         path=self.path.split('?',1)[0]
         if path == '/api/news': body,mime=latest,'application/json; charset=utf-8'
-        elif path == '/api/forum': body,mime=forum_data, 'application/json; charset=utf-8'
+        elif path == '/api/forum':
+            try:
+                body=demo_forum_page(self.path.split('?',1)[1]) if json.loads(forum_data).get('demo') and '?' in self.path else forum_data
+            except (ValueError,UnicodeError): self.send_error(400); return
+            mime='application/json; charset=utf-8'
         elif path in FILES:
             name,mime=FILES[path]; body=(SITE/name).read_bytes()
         else: self.send_error(404);return
@@ -80,6 +110,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header('Cache-Control','no-store')
         self.end_headers();self.wfile.write(body)
     def do_POST(self): self.send_error(405)
+    def log_message(self, format, *args):
+        pass  # Search terms can be sensitive; do not log request targets in the preview.
 
 if __name__ == '__main__':
     import argparse

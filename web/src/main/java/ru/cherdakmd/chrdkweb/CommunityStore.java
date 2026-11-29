@@ -53,6 +53,7 @@ final class CommunityStore implements Closeable {
     record PublicReply(String id, String author, String body, String createdAt) { }
     record PublicTopic(String id, String author, String title, String body, String createdAt, List<PublicReply> replies, Category category, boolean closed, boolean pinned) { }
     record PublicForum(List<PublicTopic> topics, int totalTopics) { }
+    record PublicForumPage(List<PublicTopic> topics, int totalTopics, int totalMatches, int page, int pages, int pageSize) { }
 
     CommunityStore(Path directory) throws IOException {
         this.directory = directory.toAbsolutePath().normalize();
@@ -88,6 +89,42 @@ final class CommunityStore implements Closeable {
             result.add(new PublicTopic(t.id(), t.author(), t.title(), t.body(), t.createdAt(), replies, t.category(), t.closed(), t.pinned()));
         }
         return GSON.toJson(new PublicForum(result, state.topics().size()));
+    }
+    /** Public-only, bounded page. Querying cannot read private feedback or account IDs. */
+    synchronized String publicJson(ForumQuery query) throws IOException {
+        ensureOpen(); java.util.Objects.requireNonNull(query);
+        String needle=query.search().toLowerCase(java.util.Locale.ROOT);
+        var matches=new ArrayList<Topic>();
+        for (Topic topic : state.topics()) {
+            if (query.category() != null && query.category() != topic.category()) continue;
+            if (!matchesSearch(topic,needle)) continue;
+            matches.add(topic);
+        }
+        // Stable tie-breaker: newest insertion first, independent of duplicate timestamps.
+        java.util.Collections.reverse(matches);
+        java.util.Comparator<Topic> byDate=java.util.Comparator.comparing(t -> Instant.parse(t.createdAt()));
+        java.util.Comparator<Topic> order=switch (query.sort()) {
+            case RECENT -> byDate.reversed();
+            case OLDEST -> byDate;
+            case REPLIES -> java.util.Comparator.<Topic>comparingInt(t -> t.replies().size()).reversed().thenComparing(byDate.reversed());
+        };
+        matches.sort(java.util.Comparator.comparing(Topic::pinned).reversed().thenComparing(order));
+        int pages=Math.max(1,(matches.size()+ForumQuery.PAGE_SIZE-1)/ForumQuery.PAGE_SIZE);
+        int page=Math.min(query.page(),pages), from=(page-1)*ForumQuery.PAGE_SIZE;
+        var result=new ArrayList<PublicTopic>();
+        for (Topic topic : matches.subList(from,Math.min(from+ForumQuery.PAGE_SIZE,matches.size()))) {
+            List<PublicReply> replies=topic.replies().stream().map(r -> new PublicReply(r.id(),r.author(),r.body(),r.createdAt())).toList();
+            result.add(new PublicTopic(topic.id(),topic.author(),topic.title(),topic.body(),topic.createdAt(),replies,topic.category(),topic.closed(),topic.pinned()));
+        }
+        return GSON.toJson(new PublicForumPage(result,state.topics().size(),matches.size(),page,pages,ForumQuery.PAGE_SIZE));
+    }
+    private static boolean matchesSearch(Topic topic, String needle) {
+        if (needle.isEmpty() || containsIgnoreCase(topic.title(),needle) || containsIgnoreCase(topic.body(),needle)
+                || containsIgnoreCase(topic.author(),needle)) return true;
+        return topic.replies().stream().anyMatch(r -> containsIgnoreCase(r.author(),needle) || containsIgnoreCase(r.body(),needle));
+    }
+    private static boolean containsIgnoreCase(String text, String lowerNeedle) {
+        return text.toLowerCase(java.util.Locale.ROOT).contains(lowerNeedle);
     }
     synchronized String createTopic(Identity actor, String title, String body) throws IOException {
         return createTopic(actor, Category.DISCUSSION, title, body);

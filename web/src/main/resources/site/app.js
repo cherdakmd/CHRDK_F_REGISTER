@@ -64,66 +64,60 @@ const forumFilterStatus = document.getElementById('forum-filter-status');
 const forumPages = document.getElementById('forum-pages');
 const forumPrev = document.getElementById('forum-prev'), forumNext = document.getElementById('forum-next');
 const forumPageLabel = document.getElementById('forum-page-label');
-const FORUM_PAGE_SIZE = 10;
-let forumPage = 1, forumTotal = null;
+let forumPage = 1, forumPageCount = 1, forumRequest = 0, forumTimer;
 const categoryNames = {DISCUSSION:'Обсуждения', QUESTIONS:'Вопросы', IDEAS:'Идеи', BUILDS:'Постройки', COMPLAINTS:'Жалобы'};
-function filterForum() {
-  const query = forumSearch.value.trim().toLocaleLowerCase('ru');
-  const category = forumCategory.value;
-  const cards = [...forumFeed.querySelectorAll('.topic-card')];
-  cards.sort((a,b) => {
-    const pinned = Number(b.dataset.pinned) - Number(a.dataset.pinned);
-    if (pinned) return pinned;
-    const aTime = Number(a.dataset.time), bTime = Number(b.dataset.time);
-    let order = forumSort.value === 'oldest' ? aTime - bTime : bTime - aTime;
-    if (forumSort.value === 'replies') order = Number(b.dataset.replies) - Number(a.dataset.replies) || bTime - aTime;
-    return order || Number(a.dataset.order) - Number(b.dataset.order);
-  });
-  const matches = cards.filter(card => (category === '' || card.dataset.category === category) && card.textContent.toLocaleLowerCase('ru').includes(query));
-  const pages = Math.max(1, Math.ceil(matches.length / FORUM_PAGE_SIZE));
-  forumPage = Math.min(Math.max(1, forumPage), pages);
-  const pageCards = new Set(matches.slice((forumPage - 1) * FORUM_PAGE_SIZE, forumPage * FORUM_PAGE_SIZE));
-  for (const card of cards) { card.hidden = !pageCards.has(card); forumFeed.append(card); }
-  const truncated = Number.isSafeInteger(forumTotal) && forumTotal > cards.length ? ` Загружено ${cards.length} из ${forumTotal} тем; поиск и сортировка работают только по загруженным.` : '';
-  forumFilterStatus.textContent = !cards.length ? '' : matches.length ? `Совпадений: ${matches.length} из ${cards.length}.` + truncated : 'По выбранным условиям среди загруженных тем ничего не найдено.' + truncated;
-  forumPages.hidden = pages <= 1;
-  forumPrev.disabled = forumPage <= 1; forumNext.disabled = forumPage >= pages;
-  forumPageLabel.textContent = `Страница ${forumPage} из ${pages}`;
+function reloadForumAfterFilter() {
+  clearTimeout(forumTimer); forumRequest++; forumPage = 1;
+  forumFilterStatus.textContent = 'Ищем темы…';
+  forumPrev.disabled = true; forumNext.disabled = true;
+  forumTimer = setTimeout(() => loadForum(1), 250);
 }
-function resetForumPage() { forumPage = 1; filterForum(); }
-forumSearch.addEventListener('input', resetForumPage);
-forumCategory.addEventListener('change', resetForumPage);
-forumSort.addEventListener('change', resetForumPage);
-forumPrev.addEventListener('click', () => { forumPage--; filterForum(); });
-forumNext.addEventListener('click', () => { forumPage++; filterForum(); });
+forumSearch.addEventListener('input', reloadForumAfterFilter);
+forumCategory.addEventListener('change', reloadForumAfterFilter);
+forumSort.addEventListener('change', reloadForumAfterFilter);
+forumPrev.addEventListener('click', () => { if (forumPage > 1) loadForum(forumPage - 1); });
+forumNext.addEventListener('click', () => { if (forumPage < forumPageCount) loadForum(forumPage + 1); });
 function forumMessage(title, detail) {
-  forumFilterStatus.textContent = ''; forumPages.hidden = true; forumDemo.hidden = true; forumTotal = null; forumPage = 1;
-  forumFeed.replaceChildren(); const box = document.createElement('div'); box.className = 'empty-news';
+  forumFeed.replaceChildren();
+  const box = document.createElement('div'); box.className = 'empty-news';
   const symbol = document.createElement('span'); symbol.className = 'empty-icon'; symbol.textContent = '◇';
   const info = document.createElement('div'), h = document.createElement('strong'), p = document.createElement('p');
   h.textContent = title; p.textContent = detail; info.append(h,p); box.append(symbol,info); forumFeed.append(box);
 }
-async function loadForum() {
+async function loadForum(page = 1) {
+  clearTimeout(forumTimer);
+  const request = ++forumRequest;
+  forumPrev.disabled = true; forumNext.disabled = true;
+  const params = new URLSearchParams({page: String(page), sort: forumSort.value, category: forumCategory.value, q: forumSearch.value.trim()});
   try {
-    const res = await fetch('/api/forum', {headers:{'Accept':'application/json'}});
+    const res = await fetch('/api/forum?' + params.toString(), {headers:{'Accept':'application/json'}});
     if (!res.ok) throw new Error('forum unavailable');
     const data = await res.json();
-    if (data.available === false) { forumMessage('Форум ещё не подключён', 'Раздел появится после запуска серверной части.'); return; }
-    if (!Array.isArray(data.topics)) throw new Error('unexpected response');
-    if (!data.topics.length) { forumMessage('Пока нет тем', 'Создание тем откроется после подключения авторизации.'); return; }
-    forumFeed.replaceChildren();
+    if (request !== forumRequest) return;
+    if (data.available === false) {
+      forumDemo.hidden = true; forumPages.hidden = true; forumFilterStatus.textContent = '';
+      forumMessage('Форум ещё не подключён', 'Раздел появится после запуска серверной части.'); return;
+    }
+    if (!Array.isArray(data.topics) || data.topics.length > 10 || !Number.isSafeInteger(data.totalTopics) || data.totalTopics < 0 || data.totalTopics > 2000
+        || !Number.isSafeInteger(data.totalMatches) || data.totalMatches < 0 || data.totalMatches > data.totalTopics
+        || !Number.isSafeInteger(data.pages) || data.pages !== Math.max(1, Math.ceil(data.totalMatches / 10))
+        || !Number.isSafeInteger(data.page) || data.page < 1 || data.page > data.pages) throw new Error('invalid forum response');
+    forumPage = data.page; forumPageCount = data.pages;
     forumDemo.hidden = data.demo !== true;
-    forumTotal = Number.isSafeInteger(data.totalTopics) && data.totalTopics >= data.topics.length && data.totalTopics <= 2000 ? data.totalTopics : null;
-    forumPage = 1;
-    for (const topic of data.topics.slice(0,50)) {
+    forumFilterStatus.textContent = `Совпадений: ${data.totalMatches} из ${data.totalTopics}.`;
+    forumPages.hidden = data.pages <= 1;
+    forumPrev.disabled = data.page <= 1; forumNext.disabled = data.page >= data.pages;
+    forumPageLabel.textContent = `Страница ${data.page} из ${data.pages}`;
+    if (!data.topics.length) {
+      if (data.totalTopics === 0) forumMessage('Пока нет тем', 'Создание тем откроется после подключения авторизации.');
+      else forumMessage('Ничего не найдено', 'Попробуйте изменить поиск или раздел.');
+      return;
+    }
+    forumFeed.replaceChildren();
+    for (const topic of data.topics) {
       if (!topic || typeof topic.title !== 'string' || typeof topic.body !== 'string' || typeof topic.author !== 'string') continue;
       const card = document.createElement('article'); card.className = 'topic-card';
       card.dataset.category = Object.hasOwn(categoryNames, topic.category) ? topic.category : 'DISCUSSION';
-      card.dataset.order = forumFeed.childElementCount;
-      card.dataset.pinned = topic.pinned === true ? '1' : '0';
-      const stamp = Date.parse(topic.createdAt);
-      card.dataset.time = Number.isFinite(stamp) ? stamp : 0;
-      card.dataset.replies = Array.isArray(topic.replies) ? Math.min(topic.replies.length, 100) : 0;
       const meta = document.createElement('div'); meta.className = 'topic-meta';
       const author = document.createElement('span'); author.textContent = topic.author;
       const time = document.createElement('time'), date = new Date(topic.createdAt);
@@ -149,7 +143,6 @@ async function loadForum() {
       forumFeed.append(card);
     }
     if (!forumFeed.childElementCount) forumMessage('Темы недоступны', 'Ответ сервера не содержит подходящих записей.');
-    else filterForum();
-  } catch { forumMessage('Форум временно недоступен', 'Проверить подключение можно позже.'); }
+  } catch { if (request === forumRequest) { forumDemo.hidden = true; forumPages.hidden = true; forumFilterStatus.textContent = ''; forumMessage('Форум временно недоступен', 'Проверить подключение можно позже.'); } }
 }
 loadForum();

@@ -73,12 +73,11 @@ public final class WebPlugin extends JavaPlugin {
             getLogger().severe("CHRDK_Web did not start: " + error.getMessage());
         }
     }
-    private ReadOnlyHttpServer.Response route(String path) {
+    private ReadOnlyHttpServer.Response route(String target) {
+        var forum=ForumHttp.route(community,target);
+        if (forum != null) return forum;
+        String path=target.split("\\?",2)[0];
         if ("/api/news".equals(path)) return json(releases.json());
-        if ("/api/forum".equals(path)) {
-            try { return json(community.publicJson()); }
-            catch (IOException error) { return new ReadOnlyHttpServer.Response(503,"text/plain; charset=utf-8","Forum unavailable".getBytes(StandardCharsets.UTF_8)); }
-        }
         return assets.get(path);
     }
     private static ReadOnlyHttpServer.Response json(String value) { return new ReadOnlyHttpServer.Response(200,"application/json; charset=utf-8",value.getBytes(StandardCharsets.UTF_8)); }

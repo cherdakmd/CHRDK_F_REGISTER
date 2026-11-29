@@ -25,6 +25,20 @@ class PreviewFeedTests(unittest.TestCase):
         self.assertTrue(all('Демонстрационная тема' in item['title'] for item in demo['topics']))
         self.assertGreater(len(demo['topics']),10)
 
+    def test_demo_page_search_sort_and_bounds(self):
+        first=json.loads(preview.demo_forum_page('page=1&sort=recent&category=&q='))
+        self.assertEqual(first['totalTopics'],13)
+        self.assertEqual(len(first['topics']),10)
+        self.assertEqual(first['pages'],2)
+        self.assertTrue(first['topics'][0]['pinned'])
+        second=json.loads(preview.demo_forum_page('page=2&sort=recent&category=&q='))
+        self.assertEqual(len(second['topics']),3)
+        found=json.loads(preview.demo_forum_page('page=1&q=%D0%BE%D1%82%D0%B2%D0%B5%D1%82'))
+        self.assertEqual(found['totalMatches'],1)
+        self.assertIn('2',found['topics'][0]['title'])
+        for query in ('page=0','page=201','page=1&page=2','q=%zz','category=BOGUS'):
+            with self.assertRaises(ValueError): preview.demo_forum_page(query)
+
     def test_failure_and_recovery_keep_last_complete_snapshot(self):
         class Offline:
             def open(self, request, timeout): raise OSError('offline')

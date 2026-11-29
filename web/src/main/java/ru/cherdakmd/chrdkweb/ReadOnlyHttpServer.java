@@ -88,7 +88,7 @@ final class ReadOnlyHttpServer implements AutoCloseable {
             if (header == null) { write(socket, error(400,"Bad request")); return; }
             String[] lines=header.split("\r\n",-1);
             String[] request=lines[0].split(" ",-1);
-            if (request.length!=3 || !request[2].equals("HTTP/1.1") && !request[2].equals("HTTP/1.0") || !request[1].startsWith("/") || request[1].startsWith("//") || request[1].length()>2048) { write(socket,error(400,"Bad request")); return; }
+            if (request.length!=3 || !request[2].equals("HTTP/1.1") && !request[2].equals("HTTP/1.0") || !request[1].startsWith("/") || request[1].startsWith("//") || request[1].indexOf('#')>=0 || request[1].length()>2048) { write(socket,error(400,"Bad request")); return; }
             if (!request[0].equals("GET")) { write(socket,error(405,"Method not allowed")); return; }
             boolean host=false;
             for (int i=1;i<lines.length;i++) {
@@ -101,8 +101,8 @@ final class ReadOnlyHttpServer implements AutoCloseable {
                 if (key.equals("transfer-encoding") || key.equals("content-length") && !line.substring(colon+1).trim().equals("0")) { write(socket,error(400,"Request body not allowed")); return; }
             }
             if (request[2].equals("HTTP/1.1") && !host) { write(socket,error(400,"Host required")); return; }
-            String path=request[1].split("\\?",2)[0];
-            Response response=router.apply(path);
+            // Preserve the raw query for the router; the endpoint validates it strictly.
+            Response response=router.apply(request[1]);
             write(socket,response == null ? error(404,"Not found") : response);
         } catch (IOException | RuntimeException ignored) { /* client failure; no sensitive request logging */ }
     }
