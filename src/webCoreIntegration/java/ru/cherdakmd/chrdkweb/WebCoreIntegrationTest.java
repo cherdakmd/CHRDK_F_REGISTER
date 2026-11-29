@@ -31,15 +31,20 @@ class WebCoreIntegrationTest {
     @Test void freezeEvenIfRevertedAndCoreRestartInvalidateOldSession() throws Exception {
         UUID id=UUID.randomUUID(); var sessions=new WebSessions(10,3);
         try (sessions) {
-            WebSessions.Issued issued;
+            WebSessions.Issued beforeRestart;
             try (var first=new WebCoreTestBridge(root,id)) {
-                issued=sessions.issue(principal(first.login("secret")),Duration.ofHours(1));
+                var beforeFreeze=sessions.issue(principal(first.login("secret")),Duration.ofHours(1));
                 first.freeze(true); first.freeze(false);
-                assertNull(sessions.authenticate(issued.sessionToken(),p -> check(first,p)));
+                assertNull(sessions.authenticate(beforeFreeze.sessionToken(),p -> check(first,p)));
+                beforeRestart=sessions.issue(principal(first.login("secret")),Duration.ofHours(1));
+                assertNotNull(sessions.authenticate(beforeRestart.sessionToken(),p -> check(first,p)));
             }
             try (var second=new WebCoreTestBridge(root,id)) {
-                assertNull(sessions.authenticate(issued.sessionToken(),p -> check(second,p)));
-                var newSession=sessions.issue(principal(second.login("secret")),Duration.ofHours(1));
+                var reloaded=second.login("secret");
+                assertNotNull(reloaded);
+                assertEquals(id,reloaded.id());
+                assertNull(sessions.authenticate(beforeRestart.sessionToken(),p -> check(second,p)));
+                var newSession=sessions.issue(principal(reloaded),Duration.ofHours(1));
                 assertNotNull(sessions.authenticate(newSession.sessionToken(),p -> check(second,p)));
                 assertTrue(sessions.verifyCsrf(newSession.sessionToken(),newSession.csrfToken()));
             }

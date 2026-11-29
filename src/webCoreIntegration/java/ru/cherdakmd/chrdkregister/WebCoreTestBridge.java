@@ -12,9 +12,13 @@ public final class WebCoreTestBridge implements AutoCloseable {
     private final TotpReplayBootstrap guard;
     public WebCoreTestBridge(Path root, UUID id) throws IOException {
         store=new RegistrationStore(root.resolve("core"),Logger.getAnonymousLogger());
-        if (!store.isRegistered("Alice") && !store.registerPassword("Alice",id,"secret","",1_800_000_000_000L)) throw new IOException("Registration failed");
-        guard=java.nio.file.Files.exists(root.resolve("journal/totp-replay.ready"))
-                ? TotpReplayBootstrap.openRequired(store,root.resolve("journal"))
+        boolean reopening = java.nio.file.Files.exists(root.resolve("journal/totp-replay.ready"));
+        if (reopening) {
+            if (!store.isRegistered("Alice")) throw new IOException("Persisted registration missing");
+        } else if (!store.registerPassword("Alice",id,"secret","",1_800_000_000_000L)) {
+            throw new IOException("Registration failed");
+        }
+        guard=reopening ? TotpReplayBootstrap.openRequired(store,root.resolve("journal"))
                 : TotpReplayBootstrap.provision(store,root.resolve("journal"));
     }
     public Identity login(String password) {
@@ -27,5 +31,5 @@ public final class WebCoreTestBridge implements AutoCloseable {
     }
     public void changePassword() { if (!store.changePassword("Alice","secret","changed")) throw new AssertionError(); }
     public void freeze(boolean value) { if (!store.setLoginFrozen("Alice",value,1_800_000_000_000L)) throw new AssertionError(); }
-    @Override public void close() throws IOException { guard.close(); }
+    @Override public void close() throws IOException { store.flushBlocking(); guard.close(); }
 }
