@@ -14,7 +14,8 @@ import java.util.regex.Pattern;
 
 /** Fetches only public GitHub releases. No user-controlled URL or GitHub token. */
 final class ReleaseFeed {
-    private static final URI SOURCE = URI.create("https://api.github.com/repos/cherdakmd/CHRDK_F_REGISTER/releases?per_page=10");
+    private static final String SOURCE = "https://api.github.com/repos/cherdakmd/CHRDK_F_REGISTER/releases?per_page=10&page=";
+    private static final int MAX_PAGES = 5;
     private static final String TAG_PREFIX = "https://github.com/cherdakmd/CHRDK_F_REGISTER/releases/tag/";
     private static final Pattern TAG = Pattern.compile("[A-Za-z0-9._-]{1,100}");
     private static final Gson GSON = new Gson();
@@ -23,33 +24,52 @@ final class ReleaseFeed {
     String json() { return snapshot; }
 
     void refresh() {
+        List<Release> releases = new ArrayList<>();
+        try {
+            // Limit work and network requests even if a repository has many prereleases.
+            for (int page = 1; page <= MAX_PAGES && releases.size() < 3; page++) {
+                String response = fetchPage(page);
+                if (addPage(response, releases) < 10) break;
+            }
+            snapshot = GSON.toJson(new Payload(releases));
+        } catch (Exception ignored) {
+            // A failed later page must not replace a complete last-known-good snapshot.
+        }
+    }
+
+    private static String fetchPage(int page) throws java.io.IOException {
         HttpURLConnection connection = null;
         try {
-            connection = (HttpURLConnection) SOURCE.toURL().openConnection();
+            connection = (HttpURLConnection) URI.create(SOURCE + page).toURL().openConnection();
             connection.setInstanceFollowRedirects(false);
             connection.setConnectTimeout(5000);
             connection.setReadTimeout(5000);
-            connection.setRequestProperty("User-Agent", "CHRDK-Web-Prototype/0.1");
+            connection.setRequestProperty("User-Agent", "CHRDK-Web/0.2");
             connection.setRequestProperty("Accept", "application/vnd.github+json");
-            if (connection.getResponseCode() != 200) return;
+            if (connection.getResponseCode() != 200) throw new java.io.IOException("Release source unavailable");
             byte[] bytes;
             try (var input = connection.getInputStream()) { bytes = input.readNBytes(1_048_577); }
-            if (bytes.length > 1_048_576) return;
-            snapshot = parse(new String(bytes, StandardCharsets.UTF_8));
-        } catch (Exception ignored) {
-            // Retain last known good result; do not log response content or credentials.
+            if (bytes.length > 1_048_576) throw new java.io.IOException("Release response too large");
+            return new String(bytes, StandardCharsets.UTF_8);
         } finally { if (connection != null) connection.disconnect(); }
     }
 
     static String parse(String input) {
+        List<Release> releases = new ArrayList<>();
+        addPage(input, releases);
+        return GSON.toJson(new Payload(releases));
+    }
+
+    // Returns the number of entries on the page, not just the number accepted.
+    static int addPage(String input, List<Release> result) {
         JsonElement root = JsonParser.parseString(input);
         if (!root.isJsonArray()) throw new IllegalArgumentException("Expected release array");
-        List<Release> result = new ArrayList<>();
         JsonArray array = root.getAsJsonArray();
         for (JsonElement entry : array) {
+            if (result.size() >= 3) break;
             if (!entry.isJsonObject()) continue;
             JsonObject item = entry.getAsJsonObject();
-            if (!isBoolean(item, "draft") || !isBoolean(item, "prerelease") || bool(item, "draft")) continue;
+            if (!isBoolean(item, "draft") || !isBoolean(item, "prerelease") || bool(item, "draft") || bool(item, "prerelease")) continue;
             String tag = text(item, "tag_name");
             if (!TAG.matcher(tag).matches()) continue;
             String title = text(item, "name");
@@ -58,10 +78,9 @@ final class ReleaseFeed {
             String publishedAt = text(item, "published_at");
             if (publishedAt.length() > 40) publishedAt = "";
             // Construct the URL ourselves; do not trust remote html_url.
-            result.add(new Release(title, TAG_PREFIX + tag, publishedAt, bool(item, "prerelease")));
-            if (result.size() == 3) break;
+            result.add(new Release(title, TAG_PREFIX + tag, publishedAt, false));
         }
-        return GSON.toJson(new Payload(result));
+        return array.size();
     }
     private static String text(JsonObject o, String key) {
         try { return o.has(key) && !o.get(key).isJsonNull() ? o.get(key).getAsString() : ""; }

@@ -24,16 +24,16 @@ async function loadNews() {
     const data = await res.json();
     if (!Array.isArray(data.releases) || data.releases.length === 0) { message('Пока нет загруженных новостей', 'Релизы появятся здесь после подключения источника.'); return; }
     feed.replaceChildren();
-    for (const release of data.releases.slice(0, 3)) {
+    for (const release of data.releases.filter(item => item && item.prerelease === false).slice(0, 3)) {
       let link; try { link = new URL(release.url); } catch { continue; }
       if (link.protocol !== 'https:' || link.hostname !== 'github.com' || !link.pathname.startsWith('/cherdakmd/CHRDK_F_REGISTER/releases/tag/')) continue;
       const card = document.createElement('article'); card.className = 'news-card';
       const head = document.createElement('div'); head.className = 'card-top';
-      const badge = document.createElement('span'); badge.className = release.prerelease ? 'badge test' : 'badge'; badge.textContent = release.prerelease ? 'ПРЕРЕЛИЗ' : 'РЕЛИЗ';
+      const badge = document.createElement('span'); badge.className = 'badge'; badge.textContent = 'РЕЛИЗ';
       const date = document.createElement('time'); const parsed = new Date(release.publishedAt);
       date.textContent = Number.isNaN(parsed.valueOf()) ? '' : new Intl.DateTimeFormat('ru-RU', {day:'numeric',month:'long',year:'numeric'}).format(parsed);
       head.append(badge,date); const h = document.createElement('h3'); h.textContent = release.title;
-      const desc = document.createElement('p'); desc.textContent = release.prerelease ? 'Экспериментальная версия для тестирования. Подробнее — в заметках выпуска.' : 'Новый выпуск комплекта CHRDK. Подробности — в заметках на GitHub.';
+      const desc = document.createElement('p'); desc.textContent = 'Стабильный выпуск CHRDK на GitHub. Это не означает, что он установлен на сервере.';
       const anchor = document.createElement('a'); anchor.href=link.href; anchor.target='_blank'; anchor.rel='noopener noreferrer'; anchor.textContent='Читать о выпуске ↗';
       card.append(head,h,desc,anchor); feed.append(card);
     }

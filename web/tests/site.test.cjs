@@ -14,16 +14,17 @@ async function setup(fetch) {
  await new Promise(r => setTimeout(r, 30));
  return dom;
 }
-test('released news uses text nodes, labels prerelease and ignores unsafe links', async () => {
+test('stable news uses text nodes and ignores prereleases and unsafe links', async () => {
  const dom = await setup(async () => ({ok:true,json:async()=>({releases:[
-  {title:'<img src=x onerror=alert(1)>',url:'https://github.com/cherdakmd/CHRDK_F_REGISTER/releases/tag/rc.63',prerelease:true,publishedAt:'2026-01-01T00:00:00Z'},
+  {title:'Test',url:'https://github.com/cherdakmd/CHRDK_F_REGISTER/releases/tag/rc.63',prerelease:true,publishedAt:'2026-01-01T00:00:00Z'},
+  {title:'<img src=x onerror=alert(1)>',url:'https://github.com/cherdakmd/CHRDK_F_REGISTER/releases/tag/v1',prerelease:false,publishedAt:'2026-01-01T00:00:00Z'},
   {title:'Bad',url:'https://evil.invalid/a',prerelease:false,publishedAt:''}
  ]})}));
  const feed=dom.window.document.querySelector('#news-feed');
  assert.equal(feed.querySelectorAll('.news-card').length,1);
  assert.equal(feed.querySelector('h3').textContent, '<img src=x onerror=alert(1)>');
  assert.equal(feed.querySelector('h3 img'), null);
- assert.equal(feed.querySelector('.badge').textContent, 'ПРЕРЕЛИЗ');
+ assert.equal(feed.querySelector('.badge').textContent, 'РЕЛИЗ');
  assert.match(feed.querySelector('a').href, /^https:\/\/github\.com\//);
  dom.window.close();
 });
