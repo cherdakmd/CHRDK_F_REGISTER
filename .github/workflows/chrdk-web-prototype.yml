@@ -23,6 +23,7 @@ jobs:
         run: |
           npm ci --prefix web --ignore-scripts --no-audit --no-fund
           npm test --prefix web
+          python3 -m unittest discover -s web/tests/python -p 'test_*.py' -v
       - name: Compile and test against real Purpur API
         run: ./gradlew --no-daemon --no-configuration-cache -p web clean test jar
       - name: Verify test reports and packaged safety defaults

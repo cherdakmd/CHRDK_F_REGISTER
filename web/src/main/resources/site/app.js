@@ -44,13 +44,24 @@ loadNews();
 
 const forumFeed = document.getElementById('forum-feed');
 const forumSearch = document.getElementById('forum-search');
+const forumCategory = document.getElementById('forum-category');
+const forumFilterStatus = document.getElementById('forum-filter-status');
 const categoryNames = {DISCUSSION:'Обсуждения', QUESTIONS:'Вопросы', IDEAS:'Идеи', BUILDS:'Постройки', COMPLAINTS:'Жалобы'};
 function filterForum() {
   const query = forumSearch.value.trim().toLocaleLowerCase('ru');
-  forumFeed.querySelectorAll('.topic-card').forEach(card => { card.hidden = !card.textContent.toLocaleLowerCase('ru').includes(query); });
+  const category = forumCategory.value;
+  const cards = [...forumFeed.querySelectorAll('.topic-card')];
+  let shown = 0;
+  for (const card of cards) {
+    card.hidden = (category !== '' && card.dataset.category !== category) || !card.textContent.toLocaleLowerCase('ru').includes(query);
+    if (!card.hidden) shown++;
+  }
+  forumFilterStatus.textContent = !cards.length ? '' : shown ? `Показано тем: ${shown} из ${cards.length}` : 'По выбранным условиям среди загруженных тем ничего не найдено.';
 }
 forumSearch.addEventListener('input', filterForum);
+forumCategory.addEventListener('change', filterForum);
 function forumMessage(title, detail) {
+  forumFilterStatus.textContent = '';
   forumFeed.replaceChildren(); const box = document.createElement('div'); box.className = 'empty-news';
   const symbol = document.createElement('span'); symbol.className = 'empty-icon'; symbol.textContent = '◇';
   const info = document.createElement('div'), h = document.createElement('strong'), p = document.createElement('p');
@@ -68,11 +79,12 @@ async function loadForum() {
     for (const topic of data.topics.slice(0,50)) {
       if (typeof topic.title !== 'string' || typeof topic.body !== 'string' || typeof topic.author !== 'string') continue;
       const card = document.createElement('article'); card.className = 'topic-card';
+      card.dataset.category = Object.hasOwn(categoryNames, topic.category) ? topic.category : 'DISCUSSION';
       const meta = document.createElement('div'); meta.className = 'topic-meta';
       const author = document.createElement('span'); author.textContent = topic.author;
       const time = document.createElement('time'), date = new Date(topic.createdAt);
       time.textContent = Number.isNaN(date.valueOf()) ? '' : new Intl.DateTimeFormat('ru-RU', {day:'numeric',month:'long',year:'numeric'}).format(date);
-      const category = document.createElement('span'); category.textContent = categoryNames[topic.category] || 'Обсуждения';
+      const category = document.createElement('span'); category.textContent = categoryNames[card.dataset.category];
       meta.append(author,time,category);
       if (topic.pinned === true) { const pin = document.createElement('span'); pin.textContent = 'Закреплено'; meta.append(pin); }
       if (topic.closed === true) { const closed = document.createElement('span'); closed.textContent = 'Закрыто'; meta.append(closed); }

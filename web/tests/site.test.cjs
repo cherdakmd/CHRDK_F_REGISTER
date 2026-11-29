@@ -65,3 +65,23 @@ test('forum search filters loaded text and displays category flags safely', asyn
  search.value=''; search.dispatchEvent(new dom.window.Event('input')); assert.equal(cards[1].hidden,false);
  dom.window.close();
 });
+
+
+test('forum categories combine with search and announce an empty result', async () => {
+ const dom=await setup(async url => ({ok:true,json:async()=>url==='/api/forum' ? {topics:[
+  {title:'Постройка Алисы',body:'Дерево',author:'Alice',category:'BUILDS',replies:[]},
+  {title:'Вопрос',body:'Дерево',author:'Bob',category:'QUESTIONS',replies:[]},
+  {title:'Жалоба',body:'Честная игра',author:'Carol',category:'COMPLAINTS',replies:[]}
+ ]} : {releases:[]}}));
+ const document=dom.window.document, cards=document.querySelectorAll('.topic-card');
+ const select=document.querySelector('#forum-category'), search=document.querySelector('#forum-search'), status=document.querySelector('#forum-filter-status');
+ select.value='QUESTIONS'; select.dispatchEvent(new dom.window.Event('change'));
+ assert.equal(cards[0].hidden,true); assert.equal(cards[1].hidden,false); assert.equal(cards[2].hidden,true);
+ assert.match(status.textContent,/1 из 3/);
+ search.value='несуществующее'; search.dispatchEvent(new dom.window.Event('input'));
+ assert.equal(cards[1].hidden,true); assert.match(status.textContent,/ничего не найдено/);
+ search.value='ДЕРЕВО'; search.dispatchEvent(new dom.window.Event('input'));
+ assert.equal(cards[1].hidden,false); assert.equal(cards[0].hidden,true);
+ select.value=''; select.dispatchEvent(new dom.window.Event('change')); assert.equal(cards[0].hidden,false);
+ dom.window.close();
+});

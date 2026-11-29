@@ -10,37 +10,40 @@ import urllib.request
 from pathlib import Path
 
 SITE = Path(__file__).resolve().parents[1] / 'src/main/resources/site'
-URL = 'https://api.github.com/repos/cherdakmd/CHRDK_F_REGISTER/releases?per_page=10'
+URL = 'https://api.github.com/repos/cherdakmd/CHRDK_F_REGISTER/releases?per_page=10&page='
 PREFIX = 'https://github.com/cherdakmd/CHRDK_F_REGISTER/releases/tag/'
 FILES = {'/': ('index.html', 'text/html; charset=utf-8'), '/index.html': ('index.html', 'text/html; charset=utf-8'), '/style.css': ('style.css', 'text/css; charset=utf-8'), '/app.js': ('app.js', 'text/javascript; charset=utf-8'), '/hero.png': ('hero.png', 'image/png')}
 latest = b'{"releases":[]}'
 
+def read_releases(opener):
+    result=[]
+    for page in range(1, 6):
+        request = urllib.request.Request(URL + str(page), headers={'User-Agent':'CHRDK-Web-Preview', 'Accept':'application/vnd.github+json'})
+        with opener.open(request, timeout=5) as response:
+            body = response.read(1048577)
+        if len(body) > 1048576: raise ValueError('too large')
+        entries = json.loads(body)
+        if not isinstance(entries, list): raise ValueError('unexpected release response')
+        for item in entries:
+            if not isinstance(item,dict) or item.get('draft') is not False or item.get('prerelease') is not False: continue
+            tag=item.get('tag_name')
+            if not isinstance(tag,str) or not re.fullmatch(r'[A-Za-z0-9._-]{1,100}',tag):continue
+            name=item.get('name')
+            title=(name if isinstance(name,str) and name.strip() else tag)[:150]
+            date=item.get('published_at'); date=date if isinstance(date,str) and len(date)<=40 else ''
+            result.append({'title':title,'url':PREFIX+tag,'publishedAt':date,'prerelease':False})
+            if len(result)==3: break
+        if len(result)==3 or len(entries)<10: break
+    return json.dumps({'releases':result},ensure_ascii=False).encode()
+
 def refresh():
     global latest
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl): return None
+    opener=urllib.request.build_opener(NoRedirect)
     while True:
-        try:
-            request = urllib.request.Request(URL, headers={'User-Agent':'CHRDK-Web-Preview', 'Accept':'application/vnd.github+json'})
-            # Direct fixed HTTPS origin; redirects are not followed, and response size is bounded.
-            class NoRedirect(urllib.request.HTTPRedirectHandler):
-                def redirect_request(self, req, fp, code, msg, headers, newurl): return None
-            with urllib.request.build_opener(NoRedirect).open(request, timeout=5) as response:
-                body = response.read(1048577)
-            if len(body) > 1048576: raise ValueError('too large')
-            entries = json.loads(body)
-            if not isinstance(entries, list): raise ValueError('unexpected release response')
-            result=[]
-            for item in entries:
-                if not isinstance(item,dict) or item.get('draft') is not False or not isinstance(item.get('prerelease'),bool): continue
-                tag=item.get('tag_name')
-                if not isinstance(tag,str) or not re.fullmatch(r'[A-Za-z0-9._-]{1,100}',tag):continue
-                name=item.get('name')
-                title=(name if isinstance(name,str) and name.strip() else tag)[:150]
-                date=item.get('published_at'); date=date[:40] if isinstance(date,str) else ''
-                result.append({'title':title,'url':PREFIX+tag,'publishedAt':date,'prerelease':item['prerelease']})
-                if len(result)==3:break
-            latest=json.dumps({'releases':result},ensure_ascii=False).encode()
-        except Exception:
-            pass
+        try: latest = read_releases(opener)
+        except Exception: pass  # Retain the last complete snapshot.
         time.sleep(600)
 
 class Handler(http.server.BaseHTTPRequestHandler):
