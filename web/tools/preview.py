@@ -14,6 +14,18 @@ URL = 'https://api.github.com/repos/cherdakmd/CHRDK_F_REGISTER/releases?per_page
 PREFIX = 'https://github.com/cherdakmd/CHRDK_F_REGISTER/releases/tag/'
 FILES = {'/': ('index.html', 'text/html; charset=utf-8'), '/index.html': ('index.html', 'text/html; charset=utf-8'), '/style.css': ('style.css', 'text/css; charset=utf-8'), '/app.js': ('app.js', 'text/javascript; charset=utf-8'), '/hero.png': ('hero.png', 'image/png')}
 latest = b'{"releases":[],"status":"loading"}'
+forum_data = b'{"available":false,"topics":[]}'
+
+def demo_forum():
+    # Explicitly opt-in, local preview only. Never loaded by the Java plugin.
+    categories=('DISCUSSION','QUESTIONS','IDEAS','BUILDS','COMPLAINTS')
+    topics=[]
+    for index in range(1, 14):
+        topics.append({'title':f'Демонстрационная тема {index}', 'body':'Пример для просмотра интерфейса. Это не настоящая публикация.',
+                       'author':'Demo', 'category':categories[(index-1)%len(categories)], 'pinned':index == 1,
+                       'createdAt':f'2026-01-{index:02d}T12:00:00Z',
+                       'replies':[{'author':'Demo','body':'Пример ответа, не настоящее сообщение.'}] if index == 2 else []})
+    return json.dumps({'available':True,'demo':True,'totalTopics':len(topics),'topics':topics},ensure_ascii=False).encode()
 
 def read_releases(opener):
     result=[]
@@ -56,7 +68,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         path=self.path.split('?',1)[0]
         if path == '/api/news': body,mime=latest,'application/json; charset=utf-8'
-        elif path == '/api/forum': body,mime=b'{"available":false,"topics":[]}', 'application/json; charset=utf-8'
+        elif path == '/api/forum': body,mime=forum_data, 'application/json; charset=utf-8'
         elif path in FILES:
             name,mime=FILES[path]; body=(SITE/name).read_bytes()
         else: self.send_error(404);return
@@ -71,7 +83,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 if __name__ == '__main__':
     import argparse
-    p=argparse.ArgumentParser();p.add_argument('--host',default='127.0.0.1');p.add_argument('--port',default=4173,type=int);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--host',default='127.0.0.1');p.add_argument('--port',default=4173,type=int)
+    p.add_argument('--demo-forum',action='store_true',help='show clearly labelled fictional forum topics in preview only');a=p.parse_args()
+    if a.demo_forum: forum_data=demo_forum()
     threading.Thread(target=refresh,daemon=True).start()
     print('Read-only prototype; no login/forum/feedback. Never expose on a real host.',flush=True)
+    if a.demo_forum: print('Forum topics are fictional preview examples.',flush=True)
     with http.server.ThreadingHTTPServer((a.host,a.port),Handler) as server: server.serve_forever()

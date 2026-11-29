@@ -112,3 +112,38 @@ test('forum categories combine with search and announce an empty result', async 
  select.value=''; select.dispatchEvent(new dom.window.Event('change')); assert.equal(cards[0].hidden,false);
  dom.window.close();
 });
+
+test('forum sorts and paginates loaded topics and explains truncation', async () => {
+ const topics=Array.from({length:23},(_,i)=>({title:`Тема ${i}`,body:'Текст',author:'Alice',category:i%2?'IDEAS':'BUILDS',
+  pinned:i===0,createdAt:new Date(Date.UTC(2026,0,1,0,0,i)).toISOString(),replies:i===1?[{author:'Bob',body:'особый ответ'}]:[]}));
+ const dom=await setup(async url=>({ok:true,json:async()=>url==='/api/forum'?{topics,totalTopics:80}:{releases:[]}}));
+ const doc=dom.window.document, cards=()=>[...doc.querySelectorAll('#forum-feed .topic-card')], visible=()=>cards().filter(card=>!card.hidden);
+ assert.equal(visible().length,10); assert.match(visible()[0].textContent,/Тема 0/); assert.match(visible()[1].textContent,/Тема 22/);
+ assert.match(doc.querySelector('#forum-filter-status').textContent,/Загружено 23 из 80/);
+ assert.equal(doc.querySelector('#forum-pages').hidden,false); assert.equal(doc.querySelector('#forum-prev').disabled,true);
+ doc.querySelector('#forum-next').click(); assert.match(doc.querySelector('#forum-page-label').textContent,/Страница 2 из 3/);
+ assert.equal(visible().length,10); doc.querySelector('#forum-next').click(); assert.equal(visible().length,3);
+ assert.equal(doc.querySelector('#forum-next').disabled,true);
+ const sort=doc.querySelector('#forum-sort'); sort.value='oldest'; sort.dispatchEvent(new dom.window.Event('change'));
+ assert.match(doc.querySelector('#forum-page-label').textContent,/Страница 1 из 3/);
+ assert.match(visible()[0].textContent,/Тема 0/); assert.match(visible()[1].textContent,/Тема 1/);
+ sort.value='replies'; sort.dispatchEvent(new dom.window.Event('change'));
+ assert.match(visible()[0].textContent,/Тема 0/); assert.match(visible()[1].textContent,/Тема 1/);
+ const search=doc.querySelector('#forum-search'); search.value='особый ответ'; search.dispatchEvent(new dom.window.Event('input'));
+ assert.equal(visible().length,1); assert.match(visible()[0].textContent,/Тема 1/);
+ assert.equal(doc.querySelector('#forum-pages').hidden,true);
+ doc.querySelector('#forum-category').value='BUILDS'; doc.querySelector('#forum-category').dispatchEvent(new dom.window.Event('change'));
+ assert.equal(visible().length,0); assert.match(doc.querySelector('#forum-filter-status').textContent,/ничего не найдено/);
+ dom.window.close();
+});
+
+test('fictional preview forum is clearly labelled and normal forum is not', async () => {
+ const topic={title:'Демонстрационная тема',body:'Пример',author:'Demo',replies:[]};
+ for (const demo of [true,false]) {
+  const dom=await setup(async url=>({ok:true,json:async()=>url==='/api/forum'?{topics:[topic],demo}:{releases:[]}}));
+  const banner=dom.window.document.querySelector('#forum-demo');
+  assert.equal(banner.hidden,!demo);
+  if (demo) assert.match(banner.textContent,/не настоящие публикации/);
+  dom.window.close();
+ }
+});

@@ -11,3 +11,5 @@
 .topic-card[hidden] { display:none; }
 
 .news-status:not(:empty){border:1px solid #665a35;background:#302d21;color:#ead5a2;border-radius:4px;padding:12px 15px;margin:0 0 16px;font-size:12px;line-height:1.5}
+.forum-pages{display:flex;align-items:center;justify-content:center;gap:18px;margin-top:22px;color:#b4c0ae;font-size:12px}.forum-pages[hidden]{display:none}.forum-pages button{background:#253123;color:#d6e1bf;border:1px solid #52604c;border-radius:4px;padding:10px 14px;cursor:pointer}.forum-pages button:disabled{opacity:.45;cursor:default}
+.forum-demo{border:1px solid #665a35;background:#302d21;color:#ead5a2;border-radius:4px;padding:12px 15px;font-size:12px;line-height:1.5}.forum-demo[hidden]{display:none}

@@ -56,25 +56,48 @@ async function loadNews() {
 loadNews();
 
 const forumFeed = document.getElementById('forum-feed');
+const forumDemo = document.getElementById('forum-demo');
 const forumSearch = document.getElementById('forum-search');
 const forumCategory = document.getElementById('forum-category');
+const forumSort = document.getElementById('forum-sort');
 const forumFilterStatus = document.getElementById('forum-filter-status');
+const forumPages = document.getElementById('forum-pages');
+const forumPrev = document.getElementById('forum-prev'), forumNext = document.getElementById('forum-next');
+const forumPageLabel = document.getElementById('forum-page-label');
+const FORUM_PAGE_SIZE = 10;
+let forumPage = 1, forumTotal = null;
 const categoryNames = {DISCUSSION:'Обсуждения', QUESTIONS:'Вопросы', IDEAS:'Идеи', BUILDS:'Постройки', COMPLAINTS:'Жалобы'};
 function filterForum() {
   const query = forumSearch.value.trim().toLocaleLowerCase('ru');
   const category = forumCategory.value;
   const cards = [...forumFeed.querySelectorAll('.topic-card')];
-  let shown = 0;
-  for (const card of cards) {
-    card.hidden = (category !== '' && card.dataset.category !== category) || !card.textContent.toLocaleLowerCase('ru').includes(query);
-    if (!card.hidden) shown++;
-  }
-  forumFilterStatus.textContent = !cards.length ? '' : shown ? `Показано тем: ${shown} из ${cards.length}` : 'По выбранным условиям среди загруженных тем ничего не найдено.';
+  cards.sort((a,b) => {
+    const pinned = Number(b.dataset.pinned) - Number(a.dataset.pinned);
+    if (pinned) return pinned;
+    const aTime = Number(a.dataset.time), bTime = Number(b.dataset.time);
+    let order = forumSort.value === 'oldest' ? aTime - bTime : bTime - aTime;
+    if (forumSort.value === 'replies') order = Number(b.dataset.replies) - Number(a.dataset.replies) || bTime - aTime;
+    return order || Number(a.dataset.order) - Number(b.dataset.order);
+  });
+  const matches = cards.filter(card => (category === '' || card.dataset.category === category) && card.textContent.toLocaleLowerCase('ru').includes(query));
+  const pages = Math.max(1, Math.ceil(matches.length / FORUM_PAGE_SIZE));
+  forumPage = Math.min(Math.max(1, forumPage), pages);
+  const pageCards = new Set(matches.slice((forumPage - 1) * FORUM_PAGE_SIZE, forumPage * FORUM_PAGE_SIZE));
+  for (const card of cards) { card.hidden = !pageCards.has(card); forumFeed.append(card); }
+  const truncated = Number.isSafeInteger(forumTotal) && forumTotal > cards.length ? ` Загружено ${cards.length} из ${forumTotal} тем; поиск и сортировка работают только по загруженным.` : '';
+  forumFilterStatus.textContent = !cards.length ? '' : matches.length ? `Совпадений: ${matches.length} из ${cards.length}.` + truncated : 'По выбранным условиям среди загруженных тем ничего не найдено.' + truncated;
+  forumPages.hidden = pages <= 1;
+  forumPrev.disabled = forumPage <= 1; forumNext.disabled = forumPage >= pages;
+  forumPageLabel.textContent = `Страница ${forumPage} из ${pages}`;
 }
-forumSearch.addEventListener('input', filterForum);
-forumCategory.addEventListener('change', filterForum);
+function resetForumPage() { forumPage = 1; filterForum(); }
+forumSearch.addEventListener('input', resetForumPage);
+forumCategory.addEventListener('change', resetForumPage);
+forumSort.addEventListener('change', resetForumPage);
+forumPrev.addEventListener('click', () => { forumPage--; filterForum(); });
+forumNext.addEventListener('click', () => { forumPage++; filterForum(); });
 function forumMessage(title, detail) {
-  forumFilterStatus.textContent = '';
+  forumFilterStatus.textContent = ''; forumPages.hidden = true; forumDemo.hidden = true; forumTotal = null; forumPage = 1;
   forumFeed.replaceChildren(); const box = document.createElement('div'); box.className = 'empty-news';
   const symbol = document.createElement('span'); symbol.className = 'empty-icon'; symbol.textContent = '◇';
   const info = document.createElement('div'), h = document.createElement('strong'), p = document.createElement('p');
@@ -89,10 +112,18 @@ async function loadForum() {
     if (!Array.isArray(data.topics)) throw new Error('unexpected response');
     if (!data.topics.length) { forumMessage('Пока нет тем', 'Создание тем откроется после подключения авторизации.'); return; }
     forumFeed.replaceChildren();
+    forumDemo.hidden = data.demo !== true;
+    forumTotal = Number.isSafeInteger(data.totalTopics) && data.totalTopics >= data.topics.length && data.totalTopics <= 2000 ? data.totalTopics : null;
+    forumPage = 1;
     for (const topic of data.topics.slice(0,50)) {
-      if (typeof topic.title !== 'string' || typeof topic.body !== 'string' || typeof topic.author !== 'string') continue;
+      if (!topic || typeof topic.title !== 'string' || typeof topic.body !== 'string' || typeof topic.author !== 'string') continue;
       const card = document.createElement('article'); card.className = 'topic-card';
       card.dataset.category = Object.hasOwn(categoryNames, topic.category) ? topic.category : 'DISCUSSION';
+      card.dataset.order = forumFeed.childElementCount;
+      card.dataset.pinned = topic.pinned === true ? '1' : '0';
+      const stamp = Date.parse(topic.createdAt);
+      card.dataset.time = Number.isFinite(stamp) ? stamp : 0;
+      card.dataset.replies = Array.isArray(topic.replies) ? Math.min(topic.replies.length, 100) : 0;
       const meta = document.createElement('div'); meta.className = 'topic-meta';
       const author = document.createElement('span'); author.textContent = topic.author;
       const time = document.createElement('time'), date = new Date(topic.createdAt);
@@ -108,7 +139,7 @@ async function loadForum() {
         const details = document.createElement('details'), summary = document.createElement('summary');
         summary.textContent = 'Ответы: ' + topic.replies.length; details.append(summary);
         for (const reply of topic.replies.slice(0,100)) {
-          if (typeof reply.author !== 'string' || typeof reply.body !== 'string') continue;
+          if (!reply || typeof reply.author !== 'string' || typeof reply.body !== 'string') continue;
           const row = document.createElement('div'); row.className='topic-reply';
           const label = document.createElement('strong'), content = document.createElement('p');
           label.textContent = reply.author; content.textContent = reply.body; row.append(label,content); details.append(row);

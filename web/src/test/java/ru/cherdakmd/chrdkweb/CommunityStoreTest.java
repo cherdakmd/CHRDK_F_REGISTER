@@ -24,6 +24,22 @@ class CommunityStoreTest {
     }
     try(var store=new CommunityStore(directory)) { assertTrue(store.publicJson().contains("Сообщение")); }
  }
+ @Test void publicForumReportsTruncationAndKeepsPinnedTopicsVisible() throws Exception {
+    var author=new CommunityStore.Identity(UUID.randomUUID(),"TestPlayer");
+    try(var store=new CommunityStore(directory)) {
+        var old=store.createTopic(author,"Самая ранняя тема","Текст");
+        for(int i=0;i<51;i++) store.createTopic(author,"Тема "+i,"Текст");
+        store.moderateTopic(new CommunityStore.Actor(author,true),old,CommunityStore.Category.DISCUSSION,false,true);
+        store.addFeedback(author,"SECRET_FEEDBACK");
+        var json=store.publicJson();
+        var data=com.google.gson.JsonParser.parseString(json).getAsJsonObject();
+        assertEquals(52,data.get("totalTopics").getAsInt());
+        assertEquals(50,data.getAsJsonArray("topics").size());
+        assertEquals(old,data.getAsJsonArray("topics").get(0).getAsJsonObject().get("id").getAsString());
+        assertFalse(json.contains("SECRET_FEEDBACK"));
+        assertFalse(json.contains(author.accountId().toString()));
+    }
+ }
  @Test void corruptDataIsNotReplacedWithEmptyStorage() throws Exception {
     Path file=directory.resolve("community.json"); Files.writeString(file,"{ broken");
     assertThrows(java.io.IOException.class, () -> new CommunityStore(directory));

@@ -52,7 +52,7 @@ final class CommunityStore implements Closeable {
     // Public representation is explicit: no feedback, account UUIDs or hidden fields.
     record PublicReply(String id, String author, String body, String createdAt) { }
     record PublicTopic(String id, String author, String title, String body, String createdAt, List<PublicReply> replies, Category category, boolean closed, boolean pinned) { }
-    record PublicForum(List<PublicTopic> topics) { }
+    record PublicForum(List<PublicTopic> topics, int totalTopics) { }
 
     CommunityStore(Path directory) throws IOException {
         this.directory = directory.toAbsolutePath().normalize();
@@ -87,7 +87,7 @@ final class CommunityStore implements Closeable {
             List<PublicReply> replies = t.replies().stream().map(r -> new PublicReply(r.id(), r.author(), r.body(), r.createdAt())).toList();
             result.add(new PublicTopic(t.id(), t.author(), t.title(), t.body(), t.createdAt(), replies, t.category(), t.closed(), t.pinned()));
         }
-        return GSON.toJson(new PublicForum(result));
+        return GSON.toJson(new PublicForum(result, state.topics().size()));
     }
     synchronized String createTopic(Identity actor, String title, String body) throws IOException {
         return createTopic(actor, Category.DISCUSSION, title, body);

@@ -17,6 +17,14 @@ class PreviewFeedTests(unittest.TestCase):
     def setUp(self):
         preview.latest=b'{"releases":[],"status":"loading"}'
 
+    def test_demo_forum_is_explicitly_labelled_and_opt_in(self):
+        self.assertFalse(json.loads(preview.forum_data)['available'])
+        demo=json.loads(preview.demo_forum())
+        self.assertTrue(demo['demo'])
+        self.assertEqual(demo['totalTopics'],len(demo['topics']))
+        self.assertTrue(all('Демонстрационная тема' in item['title'] for item in demo['topics']))
+        self.assertGreater(len(demo['topics']),10)
+
     def test_failure_and_recovery_keep_last_complete_snapshot(self):
         class Offline:
             def open(self, request, timeout): raise OSError('offline')
