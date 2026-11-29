@@ -93,6 +93,11 @@ public final class RegistrationStore {
     // It has a separate bounded admission gate; no queued expensive hash operations.
     private final java.util.concurrent.Semaphore webPasswordSlots = new java.util.concurrent.Semaphore(2);
     private static final String WEB_DUMMY_HASH = "pbkdf2_sha256$65536$d2ViLWR1bW15LXNhbHQhIQ$HESkEFocMVvuL_5RaP4Myqcs4eN7MX0i6E58zlJZPOY";
+    // Only a package-private integration test may currently install this guard.
+    // Production startup never invokes it; it is not an addon API.
+    private TotpReplayJournal experimentalReplayJournal;
+    private Map<String, UUID> experimentalReplayIdentities = Map.of();
+    private boolean experimentalReplayFaulted;
     private final Object writeLock = new Object();
     private StoreData data;
     private boolean dirty;
@@ -1247,6 +1252,44 @@ public final class RegistrationStore {
     }
 
     /**
+     * Experimental/test-only guarded integration. The caller must already have
+     * imported every active account high-water step into the locked journal.
+     * There is no public activation or automatic recovery, and this is not yet
+     * safe for production deployment; see web/AUTH-DESIGN.md.
+     */
+    synchronized void installExperimentalTotpReplayGuard(TotpReplayJournal journal) throws java.io.IOException {
+        if (journal == null || experimentalReplayJournal != null) throw new java.io.IOException("Replay guard unavailable");
+        Map<String, UUID> identities = new LinkedHashMap<>();
+        Set<UUID> seen = new java.util.HashSet<>();
+        for (var item : data.accounts.entrySet()) {
+            PlayerAccount account = item.getValue();
+            if (account == null || !account.isTotpEnabled()) continue;
+            if (!account.isRegistered() || !validWebUuid(account.uuid)) throw new java.io.IOException("Replay identity unavailable");
+            UUID id = UUID.fromString(account.uuid);
+            if (!seen.add(id) || journal.lastUsed(id) < account.lastTotpStep) throw new java.io.IOException("Replay migration incomplete");
+            identities.put(item.getKey(), id);
+        }
+        experimentalReplayIdentities = identities;
+        experimentalReplayJournal = journal;
+    }
+    private UUID replayIdentity(String playerName, PlayerAccount account, boolean enrolling) throws java.io.IOException {
+        if (experimentalReplayFaulted || !validWebUuid(account.uuid)) throw new java.io.IOException("Replay guard unavailable");
+        UUID id = UUID.fromString(account.uuid);
+        String key = canonicalName(playerName);
+        UUID expected = experimentalReplayIdentities.get(key);
+        if (expected != null) {
+            if (!expected.equals(id)) throw new java.io.IOException("Replay identity changed");
+        } else if (!enrolling || experimentalReplayIdentities.containsValue(id)) {
+            throw new java.io.IOException("Replay identity unavailable");
+        }
+        return id;
+    }
+    private void replayGuardFailure() {
+        if (!experimentalReplayFaulted) logger.severe("Experimental TOTP replay guard failed; TOTP checks disabled until recovery.");
+        experimentalReplayFaulted = true;
+    }
+
+    /**
      * Enables TOTP 2FA for a registered player after they confirm their first 6-digit code.
      */
     public synchronized boolean enableTotp(
@@ -1261,6 +1304,13 @@ public final class RegistrationStore {
         PlayerAccount account = data.accounts.get(canonicalName(playerName));
         if (account == null || !account.isRegistered()) {
             return false;
+        }
+        if (experimentalReplayJournal != null) {
+            try {
+                UUID identity = replayIdentity(playerName, account, true);
+                if (verifiedStep < 0 || !experimentalReplayJournal.advance(identity, verifiedStep)) return false;
+                experimentalReplayIdentities.put(canonicalName(playerName), identity);
+            } catch (java.io.IOException error) { replayGuardFailure(); return false; }
         }
         account.totpSecret = base32Secret.trim();
         bumpWebRevision(account);
@@ -1297,10 +1347,22 @@ public final class RegistrationStore {
         if (playerName == null || playerName.isBlank()) return false;
         PlayerAccount account = data.accounts.get(canonicalName(playerName));
         if (account == null || !account.isTotpEnabled()) return false;
+        long lastUsed = account.lastTotpStep;
+        UUID replayId = null;
+        if (experimentalReplayJournal != null) {
+            try {
+                replayId = replayIdentity(playerName, account, false);
+                lastUsed = Math.max(lastUsed, experimentalReplayJournal.lastUsed(replayId));
+            } catch (java.io.IOException error) { replayGuardFailure(); return false; }
+        }
         OptionalLong matchedStep = TotpService.verifyAndGetStep(
-                account.totpSecret, code, nowMillis, windowSteps, account.lastTotpStep);
+                account.totpSecret, code, nowMillis, windowSteps, lastUsed);
         if (matchedStep.isEmpty()) {
             return false;
+        }
+        if (experimentalReplayJournal != null) {
+            try { if (!experimentalReplayJournal.advance(replayId, matchedStep.getAsLong())) return false; }
+            catch (java.io.IOException error) { replayGuardFailure(); return false; }
         }
         account.lastTotpStep = matchedStep.getAsLong();
         bumpWebRevision(account);
