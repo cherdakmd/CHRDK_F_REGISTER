@@ -47,13 +47,26 @@ public final class WebPlugin extends JavaPlugin {
             }
             assets=Map.copyOf(loaded);
             community = new CommunityStore(getDataFolder().toPath().resolve("community"));
-            server=new ReadOnlyHttpServer(InetAddress.getByName(host),port,this::route);
+            if (getConfig().contains("tls.enabled") && !getConfig().isBoolean("tls.enabled"))
+                throw new IllegalArgumentException("TLS enabled must be a boolean");
+            boolean useTls=getConfig().getBoolean("tls.enabled", false);
+            if (useTls) {
+                String pass=System.getenv("CHRDK_WEB_TLS_PASSWORD");
+                if (pass == null || pass.isEmpty()) throw new IllegalArgumentException("TLS key password is not configured");
+                char[] password=pass.toCharArray();
+                try {
+                    var listener=SecureTransport.bind(InetAddress.getByName(host),port,
+                            getDataFolder().toPath().resolve("web-tls.p12"),password,
+                            getConfig().getString("tls.hostname", ""));
+                    server=new ReadOnlyHttpServer(listener,this::route);
+                } finally { java.util.Arrays.fill(password, '\0'); }
+            } else server=new ReadOnlyHttpServer(InetAddress.getByName(host),port,this::route);
             server.start();
             if (getConfig().getBoolean("news.github-enabled", true)) {
                 news = Executors.newSingleThreadScheduledExecutor(r -> ReadOnlyHttpServer.daemon(r,"chrdk-web-news"));
                 news.scheduleWithFixedDelay(releases::refresh, 0, 10, TimeUnit.MINUTES);
             }
-            getLogger().warning("CHRDK_Web read-only OBT started on "+host+":"+port+". HTTP only; no login or posting. Monitor server resources.");
+            getLogger().warning("CHRDK_Web read-only started on "+host+":"+port+" ("+(useTls?"HTTPS":"HTTP")+"). No login or posting. Monitor server resources.");
         } catch (Exception error) {
             closeResources();
             getLogger().severe("CHRDK_Web did not start: " + error.getMessage());

@@ -30,8 +30,8 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          import xml.etree.ElementTree as ET, zipfile, hashlib
-          for cls in ('CommunityStoreTest', 'CommunityOperationsTest', 'WebSessionsTest', 'LoginAdmissionTest', 'ReleaseFeedTest', 'ReadOnlyHttpServerTest'):
+          import xml.etree.ElementTree as ET, zipfile, hashlib, re
+          for cls in ('CommunityStoreTest', 'CommunityOperationsTest', 'WebSessionsTest', 'LoginAdmissionTest', 'SecureTransportTest', 'ReleaseFeedTest', 'ReadOnlyHttpServerTest'):
               path = Path('web/build/test-results/test') / f'TEST-ru.cherdakmd.chrdkweb.{cls}.xml'
               root = ET.parse(path).getroot()
               if int(root.get('tests', 0)) < 1 or any(int(root.get(key, 0)) for key in ('skipped','failures','errors')):
@@ -43,7 +43,7 @@ jobs:
               if not required.issubset(names): raise SystemExit('Missing JAR entries: '+str(required-names))
               if any(n.startswith(('org/bukkit/', 'com/google/gson/')) for n in names): raise SystemExit('Unexpected bundled API stubs or Gson')
               config=z.read('config.yml').decode()
-              if 'enabled: false' not in config or 'public-read-only: false' not in config or "host: '127.0.0.1'" not in config: raise SystemExit('Unsafe default configuration')
+              if not re.search(r'(?m)^enabled: false$', config) or not re.search(r'(?m)^public-read-only: false$', config) or not re.search(r'(?m)^tls:\n  enabled: false$', config) or "host: '127.0.0.1'" not in config: raise SystemExit('Unsafe default configuration')
               if 'version: 0.3.0-dev' not in z.read('plugin.yml').decode(): raise SystemExit('Unexpected plugin version')
           print('SHA256', hashlib.sha256(jar.read_bytes()).hexdigest(), jar.name)
           PY

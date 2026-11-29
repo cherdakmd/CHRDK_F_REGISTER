@@ -39,18 +39,28 @@ final class ReadOnlyHttpServer implements AutoCloseable {
         this(address, port, router, LIFETIME_MILLIS, 3000);
     }
     ReadOnlyHttpServer(InetAddress address, int port, Function<String, Response> router, long lifetimeMillis, int idleTimeoutMillis) throws IOException {
-        if(lifetimeMillis <= 0 || idleTimeoutMillis <= 0) throw new IllegalArgumentException("invalid timeout");
+        this(bind(address, port), router, lifetimeMillis, idleTimeoutMillis);
+    }
+    ReadOnlyHttpServer(ServerSocket boundListener, Function<String, Response> router) {
+        this(boundListener, router, LIFETIME_MILLIS, 3000);
+    }
+    ReadOnlyHttpServer(ServerSocket boundListener, Function<String, Response> router, long lifetimeMillis, int idleTimeoutMillis) {
+        if (boundListener == null || !boundListener.isBound() || boundListener.isClosed() || router == null || lifetimeMillis <= 0 || idleTimeoutMillis <= 0) {
+            if (boundListener != null) try { boundListener.close(); } catch (IOException ignored) { }
+            throw new IllegalArgumentException("Invalid server settings");
+        }
         this.lifetimeMillis=lifetimeMillis;
         this.idleTimeoutMillis=idleTimeoutMillis;
         this.router=router;
-        listener = new ServerSocket();
-        try {
-            listener.setReuseAddress(false);
-            listener.bind(new InetSocketAddress(address,port),32);
-        } catch (IOException e) { listener.close(); throw e; }
+        this.listener=boundListener;
         workers = new ThreadPoolExecutor(4,4,0,TimeUnit.SECONDS,new ArrayBlockingQueue<>(16),r -> daemon(r,"chrdk-web-client"));
         deadlines = Executors.newSingleThreadScheduledExecutor(r -> daemon(r,"chrdk-web-deadline"));
         acceptor=daemon(this::acceptLoop,"chrdk-web-accept");
+    }
+    private static ServerSocket bind(InetAddress address, int port) throws IOException {
+        ServerSocket socket = new ServerSocket();
+        try { socket.setReuseAddress(false); socket.bind(new InetSocketAddress(address, port), 32); return socket; }
+        catch (IOException | RuntimeException e) { socket.close(); throw e; }
     }
     static Thread daemon(Runnable runnable, String name) { Thread t=new Thread(runnable,name); t.setDaemon(true); return t; }
     void start() { acceptor.start(); }
