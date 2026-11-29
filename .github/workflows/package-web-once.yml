@@ -1,0 +1,56 @@
+name: Package CHRDK Web prototype once
+on:
+  push:
+    branches: ['arena/a18c6cc7-chrdk-f-register']
+    paths: ['.github/workflows/package-web-once.yml']
+permissions:
+  contents: write
+jobs:
+  package:
+    if: github.event.head_commit.message == 'Package CHRDK Web prototype jar once'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build the prototype with the real Purpur API
+        run: ./gradlew --no-daemon --no-configuration-cache -p web clean test jar
+      - name: Verify, then commit only the requested JAR to this branch
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+          TARGET_BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          test "$TARGET_BRANCH" = 'arena/a18c6cc7-chrdk-f-register'
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile, hashlib
+          jar=Path('web/build/libs/chrdk-web-0.1.0-dev.jar')
+          with zipfile.ZipFile(jar) as z:
+              required={'plugin.yml','config.yml','site/index.html','site/style.css','site/app.js','site/hero.png','ru/cherdakmd/chrdkweb/WebPlugin.class','ru/cherdakmd/chrdkweb/CommunityStore.class'}
+              if not required.issubset(z.namelist()): raise SystemExit('JAR missing required files')
+              if any(name.startswith(('org/bukkit/', 'com/google/gson/')) for name in z.namelist()): raise SystemExit('Unexpected bundled API')
+              cfg=z.read('config.yml').decode()
+              if 'enabled: false' not in cfg or "host: '127.0.0.1'" not in cfg: raise SystemExit('Unsafe defaults')
+          print('SHA256',hashlib.sha256(jar.read_bytes()).hexdigest())
+          PY
+          mkdir -p deliverables
+          cp web/build/libs/chrdk-web-0.1.0-dev.jar deliverables/CHRDK-Web-0.1.0-dev-LOCAL-ONLY.jar
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- deliverables/CHRDK-Web-0.1.0-dev-LOCAL-ONLY.jar
+          git diff --cached --quiet && exit 0
+          git commit -m 'Add local-only CHRDK Web prototype JAR'
+          git push origin HEAD:refs/heads/arena/a18c6cc7-chrdk-f-register
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chrdk-web-0.1.0-dev-local-only
+          path: web/build/libs/chrdk-web-0.1.0-dev.jar
+          if-no-files-found: error
+          retention-days: 14
