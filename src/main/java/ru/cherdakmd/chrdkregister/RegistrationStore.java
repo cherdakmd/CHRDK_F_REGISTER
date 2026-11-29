@@ -92,6 +92,8 @@ public final class RegistrationStore {
     // Web password-stage work is experimental and never called by the game login path.
     // It has a separate bounded admission gate; no queued expensive hash operations.
     private final java.util.concurrent.Semaphore webPasswordSlots = new java.util.concurrent.Semaphore(2);
+    // Changes on each store instance; prevents reuse of old web sessions after Core restart.
+    private final UUID experimentalWebEpoch = UUID.randomUUID();
     private static final String WEB_DUMMY_HASH = "pbkdf2_sha256$65536$d2ViLWR1bW15LXNhbHQhIQ$HESkEFocMVvuL_5RaP4Myqcs4eN7MX0i6E58zlJZPOY";
     // Only a package-private integration test may currently install this guard.
     // Production startup never invokes it; it is not an addon API.
@@ -1191,7 +1193,7 @@ public final class RegistrationStore {
         }
         @Override public String toString() { return "WebCredentialProof[redacted]"; }
     }
-    record WebVerifiedIdentity(UUID accountId, String playerName) { }
+    record WebVerifiedIdentity(UUID accountId, String playerName, long securityRevision, UUID coreEpoch) { }
 
     // Only an isolated internal bridge may call this; it is not wired to HTTP.
     WebCredentialProof createExperimentalWebProof(String playerName, String password, String code, long nowMillis, int windowSteps) {
@@ -1251,7 +1253,19 @@ public final class RegistrationStore {
                 || !proof.playerName.equals(account.playerName) || !uniqueRegisteredUuid(proof.accountId)
                 || !healthyReplayGuard(proof.accountId)) return null;
         proof.consumed=true;
-        return new WebVerifiedIdentity(proof.accountId,proof.playerName);
+        return new WebVerifiedIdentity(proof.accountId,proof.playerName,proof.revision,experimentalWebEpoch);
+    }
+    /**
+     * Checks only Core identity revision, not VK/CAPTCHA/bans or web permissions.
+     * Inputs must come from the server-side session, never from a browser.
+     */
+    synchronized boolean experimentalWebIdentityValid(UUID id, String name, long revision, UUID epoch) {
+        if (id == null || name == null || !name.matches("[A-Za-z0-9_]{1,16}") || revision < 0
+                || epoch == null || !experimentalWebEpoch.equals(epoch)) return false;
+        PlayerAccount account=data.accounts.get(canonicalName(name));
+        return account != null && account.isRegistered() && !account.loginFrozen && account.webSecurityRevision == revision
+                && revision != Long.MAX_VALUE && id.toString().equals(account.uuid) && name.equals(account.playerName)
+                && uniqueRegisteredUuid(id) && healthyReplayGuard(id);
     }
     private boolean uniqueRegisteredUuid(UUID id) {
         int count=0;

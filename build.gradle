@@ -68,6 +68,16 @@ dependencies {
 
 // Opt-in integration harness: real Core bank + Fishing journal, never included in any JAR.
 sourceSets {
+    webCoreIntegration {
+        java {
+            srcDirs = ['web/src/main/java', 'src/webCoreIntegration/java']
+            include 'ru/cherdakmd/chrdkweb/WebSessions.java'
+            include 'ru/cherdakmd/chrdkweb/WebCoreIntegrationTest.java'
+            include 'ru/cherdakmd/chrdkregister/WebCoreTestBridge.java'
+        }
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+    }
     fishingRecoveryTest {
         java {
             srcDirs = ['fishing/src/main/java', 'src/fishingRecoveryTest/java']
@@ -86,6 +96,8 @@ sourceSets {
     }
 }
 configurations {
+    webCoreIntegrationImplementation.extendsFrom testImplementation
+    webCoreIntegrationRuntimeOnly.extendsFrom testRuntimeOnly
     fishingRecoveryTestImplementation.extendsFrom testImplementation
     fishingRecoveryTestRuntimeOnly.extendsFrom testRuntimeOnly
 }
@@ -93,6 +105,13 @@ dependencies {
     fishingRecoveryTestImplementation 'org.xerial:sqlite-jdbc:3.49.1.0'
     fishingRecoveryTestImplementation 'org.mockito:mockito-core:5.20.0'
     fishingRecoveryTestRuntimeOnly 'org.slf4j:slf4j-nop:2.0.16'
+}
+tasks.register('webCoreIntegrationTest', Test) {
+    description = 'Opt-in isolated test of Core credential identity and web in-memory sessions; not a production bridge.'
+    testClassesDirs = sourceSets.webCoreIntegration.output.classesDirs
+    classpath = sourceSets.webCoreIntegration.runtimeClasspath
+    useJUnitPlatform()
+    testLogging { events 'failed'; exceptionFormat 'full' }
 }
 tasks.register('fishingRecoveryTest', Test) {
     description = 'Offline integration of real Core bank and Fishing sale journal with simulated inventory.'

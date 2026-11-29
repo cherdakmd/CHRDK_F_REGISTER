@@ -2,7 +2,7 @@ name: Web Core password-stage tests
 on:
   push:
     branches: ['arena/**']
-    paths: ['src/main/java/ru/cherdakmd/chrdkregister/RegistrationStore.java', 'src/test/java/ru/cherdakmd/chrdkregister/Web*StageTest.java', 'src/test/java/ru/cherdakmd/chrdkregister/WebCredentialProofTest.java', 'src/main/java/ru/cherdakmd/chrdkregister/TotpReplayJournal.java', 'src/test/java/ru/cherdakmd/chrdkregister/TotpReplayJournalTest.java', 'src/test/java/ru/cherdakmd/chrdkregister/TotpReplayGuardIntegrationTest.java', 'src/main/java/ru/cherdakmd/chrdkregister/TotpReplayBootstrap.java', 'src/test/java/ru/cherdakmd/chrdkregister/TotpReplayBootstrapTest.java', '.github/workflows/web-core-check.yml']
+    paths: ['build.gradle', 'src/webCoreIntegration/**', 'web/src/main/java/ru/cherdakmd/chrdkweb/WebSessions.java', 'src/main/java/ru/cherdakmd/chrdkregister/RegistrationStore.java', 'src/test/java/ru/cherdakmd/chrdkregister/Web*StageTest.java', 'src/test/java/ru/cherdakmd/chrdkregister/WebCredentialProofTest.java', 'src/main/java/ru/cherdakmd/chrdkregister/TotpReplayJournal.java', 'src/test/java/ru/cherdakmd/chrdkregister/TotpReplayJournalTest.java', 'src/test/java/ru/cherdakmd/chrdkregister/TotpReplayGuardIntegrationTest.java', 'src/main/java/ru/cherdakmd/chrdkregister/TotpReplayBootstrap.java', 'src/test/java/ru/cherdakmd/chrdkregister/TotpReplayBootstrapTest.java', '.github/workflows/web-core-check.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,6 +20,7 @@ jobs:
       - name: Check password-stage concurrency and existing store/auth tests
         run: |
           ./gradlew --no-daemon --no-configuration-cache -Pchrdk.papiJar=build/dependencies/PlaceholderAPI-2.12.3.jar :test --tests 'ru.cherdakmd.chrdkregister.WebPasswordStageTest' --tests 'ru.cherdakmd.chrdkregister.WebTotpStageTest' --tests 'ru.cherdakmd.chrdkregister.WebCredentialProofTest' --tests 'ru.cherdakmd.chrdkregister.TotpReplayJournalTest' --tests 'ru.cherdakmd.chrdkregister.TotpReplayGuardIntegrationTest' --tests 'ru.cherdakmd.chrdkregister.TotpReplayBootstrapTest' --tests 'ru.cherdakmd.chrdkregister.RegisterPluginTest' --tests 'ru.cherdakmd.chrdkregister.OptionalTotpTest' --tests 'ru.cherdakmd.chrdkregister.RewardBoundaryTest' --tests 'ru.cherdakmd.chrdkregister.PresentationUpdateTest' --tests 'ru.cherdakmd.chrdkregister.PluginUpdateServiceTest' --tests 'ru.cherdakmd.chrdkregister.AutoMessagesUpdateTest'
+          ./gradlew --no-daemon --no-configuration-cache -Pchrdk.papiJar=build/dependencies/PlaceholderAPI-2.12.3.jar :webCoreIntegrationTest
       - name: Verify test results exist
         run: |
           python3 - <<'PY'
@@ -29,4 +30,21 @@ jobs:
               root=ET.parse(Path('build/test-results/test') / f'TEST-ru.cherdakmd.chrdkregister.{name}.xml').getroot()
               if int(root.get('tests', '0')) < 1 or any(int(root.get(k, '0')) for k in ('failures','errors','skipped')):
                   raise SystemExit(f'Invalid result for {name}')
+          report=Path('build/test-results/webCoreIntegrationTest/TEST-ru.cherdakmd.chrdkweb.WebCoreIntegrationTest.xml')
+          root=ET.parse(report).getroot()
+          if int(root.get('tests','0')) < 2 or any(int(root.get(k,'0')) for k in ('failures','errors','skipped')):
+              raise SystemExit('Invalid Core/web integration report')
+          PY
+
+      - name: Report failures
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          for p in Path('build/test-results').glob('*/TEST-*.xml'):
+              for case in ET.parse(p).getroot().findall('testcase'):
+                  for failure in case.findall('failure') + case.findall('error'):
+                      text=(failure.text or failure.get('message','failure'))[:6000].replace('%','%25').replace('\n','%0A').replace('\r','%0D')
+                      print(f'::error title={case.get("classname")}.{case.get("name")}::{text}')
           PY

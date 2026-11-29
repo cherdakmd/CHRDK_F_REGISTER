@@ -12,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class WebSessionsTest {
     private final AtomicLong time = new AtomicLong();
-    private final WebSessions.Principal alice = new WebSessions.Principal(UUID.randomUUID(), "Alice", 7);
+    private final WebSessions.Principal alice = new WebSessions.Principal(UUID.randomUUID(), "Alice", 7, UUID.randomUUID());
     private WebSessions sessions(int total, int perAccount) { return new WebSessions(total, perAccount, new SecureRandom(), time::get); }
 
     @Test void randomSecretsCsrfAndFailClosedVerification() {
@@ -40,9 +40,9 @@ class WebSessionsTest {
         try (var sessions = sessions(2, 1)) {
             var first = sessions.issue(alice, Duration.ofSeconds(10));
             assertThrows(IllegalStateException.class, () -> sessions.issue(alice, Duration.ofSeconds(10)));
-            var bob = new WebSessions.Principal(UUID.randomUUID(), "Bob", 1);
+            var bob = new WebSessions.Principal(UUID.randomUUID(), "Bob", 1, UUID.randomUUID());
             var second = sessions.issue(bob, Duration.ofSeconds(20));
-            assertThrows(IllegalStateException.class, () -> sessions.issue(new WebSessions.Principal(UUID.randomUUID(), "Cara", 1), Duration.ofSeconds(10)));
+            assertThrows(IllegalStateException.class, () -> sessions.issue(new WebSessions.Principal(UUID.randomUUID(), "Cara", 1, UUID.randomUUID()), Duration.ofSeconds(10)));
             time.set(Duration.ofSeconds(10).toNanos());
             assertNull(sessions.authenticate(first.sessionToken(), p -> true));
             assertFalse(sessions.verifyCsrf(first.sessionToken(), first.csrfToken()));

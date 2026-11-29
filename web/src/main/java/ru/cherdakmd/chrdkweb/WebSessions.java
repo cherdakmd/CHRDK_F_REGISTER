@@ -30,10 +30,11 @@ final class WebSessions implements AutoCloseable {
     private final Map<String, Entry> entries = new HashMap<>();
     private boolean closed;
 
-    /** Revision must change on every security-sensitive account change, enforced by Core. */
-    record Principal(UUID accountId, String playerName, long securityRevision) {
+    /** Revision and random Core epoch must be rechecked with Core for every request. */
+    record Principal(UUID accountId, String playerName, long securityRevision, UUID coreEpoch) {
         Principal {
             Objects.requireNonNull(accountId, "accountId");
+            Objects.requireNonNull(coreEpoch, "coreEpoch");
             if (playerName == null || !playerName.matches("[A-Za-z0-9_]{1,16}") || securityRevision < 0)
                 throw new IllegalArgumentException("Invalid principal");
         }
