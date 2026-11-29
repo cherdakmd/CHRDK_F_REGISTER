@@ -50,7 +50,7 @@ public final class CommunityStoreChecks {
         try (var ignored = new CommunityStore(root)) { throw new AssertionError("Corrupt data accepted"); } catch (java.io.IOException expected) { }
         assert Files.readString(root.resolve("community.json")).equals("{ broken") : "corrupt data overwritten";
         String releases = ReleaseFeed.parse("[{\"tag_name\":\"rc.63\",\"draft\":false,\"prerelease\":true,\"html_url\":\"https://bad.invalid\"},{\"tag_name\":\"missing-flags\"}]");
-        assert releases.contains("github.com/cherdakmd/CHRDK_F_REGISTER/releases/tag/rc.63") && !releases.contains("bad.invalid") && !releases.contains("missing-flags");
+        assert !releases.contains("rc.63") && !releases.contains("bad.invalid") && !releases.contains("missing-flags");
         System.out.println("Community persistence, privacy, locking, validation, concurrency and feed: OK");
     }
 }

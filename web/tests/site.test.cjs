@@ -51,3 +51,17 @@ test('forum is read only and renders user content as text, not markup', async ()
  assert.equal(dom.window.document.querySelectorAll('input[type=password]').length,0);
  dom.window.close();
 });
+
+
+test('forum search filters loaded text and displays category flags safely', async () => {
+ const dom=await setup(async url => ({ok:true,json:async()=>url==='/api/forum' ? {topics:[
+  {title:'Домик',body:'forest',author:'Alice',category:'BUILDS',pinned:true,closed:true,replies:[]},
+  {title:'Идея',body:'another',author:'Bob',category:'IDEAS',replies:[]}
+ ]} : {releases:[]}}));
+ const cards=dom.window.document.querySelectorAll('.topic-card');
+ assert.match(cards[0].textContent,/Постройки/); assert.match(cards[0].textContent,/Закреплено/); assert.match(cards[0].textContent,/Закрыто/);
+ const search=dom.window.document.querySelector('#forum-search'); search.value='alice'; search.dispatchEvent(new dom.window.Event('input'));
+ assert.equal(cards[0].hidden,false); assert.equal(cards[1].hidden,true);
+ search.value=''; search.dispatchEvent(new dom.window.Event('input')); assert.equal(cards[1].hidden,false);
+ dom.window.close();
+});

@@ -43,6 +43,13 @@ async function loadNews() {
 loadNews();
 
 const forumFeed = document.getElementById('forum-feed');
+const forumSearch = document.getElementById('forum-search');
+const categoryNames = {DISCUSSION:'Обсуждения', QUESTIONS:'Вопросы', IDEAS:'Идеи', BUILDS:'Постройки', COMPLAINTS:'Жалобы'};
+function filterForum() {
+  const query = forumSearch.value.trim().toLocaleLowerCase('ru');
+  forumFeed.querySelectorAll('.topic-card').forEach(card => { card.hidden = !card.textContent.toLocaleLowerCase('ru').includes(query); });
+}
+forumSearch.addEventListener('input', filterForum);
 function forumMessage(title, detail) {
   forumFeed.replaceChildren(); const box = document.createElement('div'); box.className = 'empty-news';
   const symbol = document.createElement('span'); symbol.className = 'empty-icon'; symbol.textContent = '◇';
@@ -65,7 +72,10 @@ async function loadForum() {
       const author = document.createElement('span'); author.textContent = topic.author;
       const time = document.createElement('time'), date = new Date(topic.createdAt);
       time.textContent = Number.isNaN(date.valueOf()) ? '' : new Intl.DateTimeFormat('ru-RU', {day:'numeric',month:'long',year:'numeric'}).format(date);
-      meta.append(author,time);
+      const category = document.createElement('span'); category.textContent = categoryNames[topic.category] || 'Обсуждения';
+      meta.append(author,time,category);
+      if (topic.pinned === true) { const pin = document.createElement('span'); pin.textContent = 'Закреплено'; meta.append(pin); }
+      if (topic.closed === true) { const closed = document.createElement('span'); closed.textContent = 'Закрыто'; meta.append(closed); }
       const h = document.createElement('h3'); h.textContent = topic.title;
       const body = document.createElement('p'); body.textContent = topic.body; body.className = 'topic-body';
       card.append(meta,h,body);
@@ -83,6 +93,7 @@ async function loadForum() {
       forumFeed.append(card);
     }
     if (!forumFeed.childElementCount) forumMessage('Темы недоступны', 'Ответ сервера не содержит подходящих записей.');
+    else filterForum();
   } catch { forumMessage('Форум временно недоступен', 'Проверить подключение можно позже.'); }
 }
 loadForum();
