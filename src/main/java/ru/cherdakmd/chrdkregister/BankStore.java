@@ -171,10 +171,11 @@ public final class BankStore {
         var old=cashReceipts.get(owner); long sequence=old==null?1:old.sequence()+1;
         var intent=new BankCash.Intent(UUID.randomUUID(),owner,sequence,kind,amount,balance(owner),blockWorth,selected,request,before,after);
         if(!intent.valid()) return null;
-        var next=envelope(); var account=next.accounts.computeIfAbsent(owner.toString(),id->new Account());
-        String clean=sanitize(name); if(!clean.isBlank()) account.name=clean;
-        next.cashPending.put(owner,intent);
-        return publishAuction(next)?intent:null;
+        var account=accounts.computeIfAbsent(owner,id->new Account());
+        applyName(account,owner,name);
+        cashPending.put(owner,intent);
+        dirty=true;
+        return intent;
     }
     synchronized boolean finishCash(BankCash.Intent intent) {
         if(!available||intent==null) return false;
@@ -183,18 +184,18 @@ public final class BankStore {
         if(!intent.equals(cashPending.get(intent.owner()))||balance(intent.owner())!=intent.beforeBalance()) return false;
         if(intent.minorDelta()!=0&&balanceMinor(intent.owner())!=intent.beforeBalanceMinor()) return false;
         if(intent.shop()!=null && intent.shop().carriesRemainder() && !intent.shop().remainderBefore().equals(shopSaleRemainder(intent.owner()))) return false;
-        var next=envelope(); var account=next.accounts.get(intent.owner().toString());
+        var account=accounts.get(intent.owner());
         if(intent.shop()!=null && intent.shop().carriesRemainder()) {
-            if(ru.cherdakmd.chrdkregister.api.ShopSaleRemainder.ZERO.equals(intent.shop().remainderAfter())) next.shopSaleRemainders.remove(intent.owner());
-            else next.shopSaleRemainders.put(intent.owner(),intent.shop().remainderAfter());
+            if(ru.cherdakmd.chrdkregister.api.ShopSaleRemainder.ZERO.equals(intent.shop().remainderAfter())) shopSaleRemainders.remove(intent.owner());
+            else shopSaleRemainders.put(intent.owner(),intent.shop().remainderAfter());
         }
         if(intent.minorDelta()!=0) adjustMinor(account,intent.minorDelta());
         else if(intent.shop()!=null && intent.shop().fractional()) adjustMinor(account,intent.shop().credit()-intent.shop().debit());
         else if(intent.shop()!=null) { adjust(account,-intent.shop().debit()); adjust(account,intent.shop().credit()); }
         else adjust(account,intent.afterBalance()-intent.beforeBalance());
-        next.cashPending.remove(intent.owner()); next.cashReceipts.put(intent.owner(),new BankCash.Receipt(intent.sequence(),intent.transaction(),intent.kind(),intent.amount()));
-        if(intent.shop()!=null) next.shopSettlements.put(intent.shop().market(),intent.shop());
-        return publishAuction(next);
+        cashPending.remove(intent.owner()); cashReceipts.put(intent.owner(),new BankCash.Receipt(intent.sequence(),intent.transaction(),intent.kind(),intent.amount()));
+        if(intent.shop()!=null) shopSettlements.put(intent.shop().market(),intent.shop());
+        dirty=true; return true;
     }
     synchronized BankCash.Intent prepareMarketCash(UUID owner,String name,BankCash.Kind kind,long items,long minorDelta,int blockWorth,int selected,long request,String before,String after) {
         if(!available||owner==null||cashLocked(owner)||(kind!=BankCash.Kind.DEPOSIT&&kind!=BankCash.Kind.WITHDRAW&&kind!=BankCash.Kind.CLAIM_FUND)) return null;
@@ -204,12 +205,14 @@ public final class BankStore {
         var old=cashReceipts.get(owner);long sequence=old==null?1:old.sequence()+1;
         var intent=new BankCash.Intent(UUID.randomUUID(),owner,sequence,kind,items,balance(owner),blockWorth,selected,request,before,after,null,beforeMinor,minorDelta);
         if(!intent.valid()) return null;
-        var next=envelope();var account=next.accounts.computeIfAbsent(owner.toString(),id->new Account());String clean=sanitize(name);if(!clean.isBlank())account.name=clean;
-        next.cashPending.put(owner,intent);
-        next.marketSnapshot=new DiamondExchangePolicy.Snapshot(marketSnapshot.circulation(),marketSnapshot.minted()+(minorDelta>0?minorDelta:0),
+        var account=accounts.computeIfAbsent(owner,id->new Account());
+        applyName(account,owner,name);
+        cashPending.put(owner,intent);
+        marketSnapshot=new DiamondExchangePolicy.Snapshot(marketSnapshot.circulation(),marketSnapshot.minted()+(minorDelta>0?minorDelta:0),
                 marketSnapshot.burned()+(minorDelta<0?-minorDelta:0),marketSnapshot.shopTurnover(),marketSnapshot.auctionTurnover(),
                 marketSnapshot.activeAccounts(),marketSnapshot.onlinePlayers(),marketSnapshot.targetCirculation(),marketSnapshot.targetActiveAccounts());
-        return publishAuction(next)?intent:null;
+        dirty=true;
+        return intent;
     }
 
     public synchronized boolean registerShop(UUID market) { return registerIncomeSource("diamond-shop",market); }
@@ -237,9 +240,9 @@ public final class BankStore {
         var receipt=cashReceipts.get(t.owner());
         var intent=new BankCash.Intent(t.transaction(),t.owner(),receipt==null?1:receipt.sequence()+1,BankCash.Kind.SHOP,t.money(),balance(t.owner()),1,-1,t.money(),t.before(),t.after(),t);
         if(!intent.valid()) return false;
-        var next=envelope(); var account=next.accounts.computeIfAbsent(t.owner().toString(),id->new Account());
-        String clean=sanitize(name); if(!clean.isBlank()) account.name=clean;
-        next.cashPending.put(t.owner(),intent); return publishAuction(next);
+        var account=accounts.computeIfAbsent(t.owner(),id->new Account());
+        applyName(account,t.owner(),name);
+        cashPending.put(t.owner(),intent); dirty=true; return true;
     }
 
     public synchronized boolean claimSourceRegistered(UUID lineage) { return incomeSourceAvailable("claim-land",lineage); }
@@ -264,8 +267,8 @@ public final class BankStore {
             long available=t.minor()?spendableBalanceMinor(e.getKey()):spendableBalance(e.getKey());
             if(balance+e.getValue()<0||balance+e.getValue()>limit||e.getValue()<0&&available < -e.getValue()) return ClaimExchange.Status.MISSING;
         }
-        var next=envelope(); t.deltas().forEach((id,delta)->{if(t.minor())adjustMinor(next.accounts.get(id.toString()),delta);else adjust(next.accounts.get(id.toString()),delta);});
-        next.claimSettlements.put(t.lineage(),t); return publishAuction(next)?ClaimExchange.Status.COMMITTED:ClaimExchange.Status.UNAVAILABLE;
+        t.deltas().forEach((id,delta)->{var account=accounts.get(id);if(t.minor())adjustMinor(account,delta);else adjust(account,delta);});
+        claimSettlements.put(t.lineage(),t); dirty=true; return ClaimExchange.Status.COMMITTED;
     }
 
     private final Map<String, BankCharge> chargeSettlements = new LinkedHashMap<>();
@@ -663,6 +666,19 @@ public final class BankStore {
         return account;
     }
 
+    /** byName-индекс и dirty для прямой смены имени аккаунта (exchange/open используют эту логику). */
+    private void applyName(Account account, UUID id, String name) {
+        String clean = sanitize(name);
+        if (!clean.isEmpty() && !clean.equalsIgnoreCase(account.name)) {
+            if (!account.name.isBlank()) {
+                byName.remove(normalize(account.name), id);
+            }
+            account.name = clean;
+            byName.put(normalize(clean), id);
+            dirty = true;
+        }
+    }
+
     /**
      * Зачисление на счёт.
      *
@@ -671,21 +687,22 @@ public final class BankStore {
     /** Exact minor credit used by market-priced income. Returns the full minor balance or -1. */
     public synchronized long depositMinor(UUID id,String name,long amount,boolean marketPriced) {
         if(!available||id==null||amount<=0||cashLocked(id)||balanceMinor(id)>MAX_BALANCE*100L-amount) return -1L;
-        var next=envelope(); var account=next.accounts.computeIfAbsent(id.toString(),key->new Account());
-        String clean=sanitize(name); if(!clean.isBlank()) account.name=clean;
-        adjustMinor(account,amount); next.marketSnapshot=new DiamondExchangePolicy.Snapshot(marketSnapshot.circulation(),
+        var account=accounts.computeIfAbsent(id,key->new Account());
+        applyName(account,id,name);
+        adjustMinor(account,amount); marketSnapshot=new DiamondExchangePolicy.Snapshot(marketSnapshot.circulation(),
                 marketSnapshot.minted()+(marketPriced?amount:0),marketSnapshot.burned(),marketSnapshot.shopTurnover(),
                 marketSnapshot.auctionTurnover(),marketSnapshot.activeAccounts(),marketSnapshot.onlinePlayers(),
                 marketSnapshot.targetCirculation(),marketSnapshot.targetActiveAccounts());
-        return publishAuction(next)?balanceMinor(id):-1L;
+        dirty=true;
+        return balanceMinor(id);
     }
     public synchronized boolean withdrawMinor(UUID id,long amount,boolean burned) {
         if(!available||id==null||amount<=0||cashLocked(id)||spendableBalanceMinor(id)<amount) return false;
-        var next=envelope(); adjustMinor(next.accounts.get(id.toString()),-amount);
-        next.marketSnapshot=new DiamondExchangePolicy.Snapshot(marketSnapshot.circulation(),marketSnapshot.minted(),
+        adjustMinor(accounts.get(id),-amount);
+        marketSnapshot=new DiamondExchangePolicy.Snapshot(marketSnapshot.circulation(),marketSnapshot.minted(),
                 marketSnapshot.burned()+(burned?amount:0),marketSnapshot.shopTurnover(),marketSnapshot.auctionTurnover(),
                 marketSnapshot.activeAccounts(),marketSnapshot.onlinePlayers(),marketSnapshot.targetCirculation(),marketSnapshot.targetActiveAccounts());
-        return publishAuction(next);
+        dirty=true; return true;
     }
     public synchronized TransferResult transferMinor(UUID from,String fromName,UUID to,String toName,long amount,int taxPercent) {
         if(!available||from==null||to==null||cashLocked(from)||cashLocked(to)) return TransferResult.failed(Status.UNAVAILABLE,amount);
@@ -697,13 +714,13 @@ public final class BankStore {
         long credited=amount-tax;
         if(credited<=0||spendableBalanceMinor(from)<amount) return TransferResult.failed(Status.NOT_ENOUGH,amount);
         if(balanceMinor(to)>MAX_BALANCE*100L-credited) return TransferResult.failed(Status.LIMIT_EXCEEDED,amount);
-        var next=envelope(); var source=next.accounts.get(from.toString()); var target=next.accounts.get(to.toString());
-        String clean=sanitize(fromName);if(!clean.isBlank())source.name=clean;
+        var source=accounts.get(from); var target=accounts.get(to);
+        applyName(source,from,fromName); applyName(target,to,toName);
         adjustMinor(source,-amount); adjustMinor(target,credited);
-        next.marketSnapshot=new DiamondExchangePolicy.Snapshot(marketSnapshot.circulation(),marketSnapshot.minted(),marketSnapshot.burned()+tax,
+        marketSnapshot=new DiamondExchangePolicy.Snapshot(marketSnapshot.circulation(),marketSnapshot.minted(),marketSnapshot.burned()+tax,
                 marketSnapshot.shopTurnover(),marketSnapshot.auctionTurnover(),marketSnapshot.activeAccounts(),marketSnapshot.onlinePlayers(),
                 marketSnapshot.targetCirculation(),marketSnapshot.targetActiveAccounts());
-        if(!publishAuction(next)) return TransferResult.failed(Status.UNAVAILABLE,amount);
+        dirty=true;
         return new TransferResult(Status.OK,amount,tax,credited,balanceMinor(from),balanceMinor(to));
     }
     /** Atomic minor deltas for guild/claim treasuries and other server-side markets. */
@@ -714,9 +731,9 @@ public final class BankStore {
             long next=balanceMinor(e.getKey())+e.getValue();
             if(next<0||next>MAX_BALANCE*100L||e.getValue()<0&&spendableBalanceMinor(e.getKey()) < -e.getValue()) return false;
         }
-        commit.run(); var next=envelope();
-        deltas.forEach((id,delta)->adjustMinor(next.accounts.computeIfAbsent(id.toString(),key->new Account()),delta));
-        return publishAuction(next);
+        commit.run();
+        deltas.forEach((id,delta)->adjustMinor(accounts.computeIfAbsent(id,key->new Account()),delta));
+        dirty=true; return true;
     }
 
     public synchronized long deposit(UUID id, String name, long amount) {
@@ -837,11 +854,10 @@ public final class BankStore {
         var receipt = claimsImports.get(source);
         if (receipt != null) return receipt.player().equals(id);
         if(balance(id)>MAX_BALANCE-amount) return false;
-        var next=envelope(); var account=next.accounts.computeIfAbsent(id.toString(),key->new Account());
-        String clean=sanitize(name); if(!clean.isBlank()) account.name=clean;
-        adjust(account,amount); next.claimsImports.put(source,new ClaimsImport(id,amount));
-        if(!publishAuction(next)) return false;
-        claimsImports.clear(); claimsImports.putAll(next.claimsImports); return true;
+        var account=accounts.computeIfAbsent(id,key->new Account());
+        applyName(account,id,name);
+        adjust(account,amount); claimsImports.put(source,new ClaimsImport(id,amount));
+        dirty=true; return true;
     }
 
     /** Одна main-thread сделка нескольких личных счетов: сначала проверяем ВСЕ пределы. */
@@ -870,9 +886,9 @@ public final class BankStore {
         if (!available || cashLocked(id) || id == null || amount < 0 || amount > MAX_BALANCE) return false;
         var account=accounts.get(id); if(account!=null&&account.legacyShopImported) return true;
         if(balance(id)>MAX_BALANCE-amount) return false;
-        var next=envelope(); var a=next.accounts.computeIfAbsent(id.toString(),key->new Account());
+        var a=accounts.computeIfAbsent(id,key->new Account());
         adjust(a,amount); a.legacyShopAmount=amount; a.legacyShopImported=true;
-        return publishAuction(next);
+        dirty=true; return true;
     }
 
     /** Проверяем деньги до inventoryCommit; callback обязан откатить собственный снимок при исключении. */
@@ -916,20 +932,19 @@ public final class BankStore {
         if(payment.minor()) {
             long after=balanceMinor(payment.payer())-payment.debit()+payment.change();
             if(!collectingDebt&&spendableBalanceMinor(payment.payer())<payment.debit()||balanceMinor(payment.payer())<payment.debit()||after<0||after>MAX_BALANCE*100L)return false;
-            var next=envelope();adjustMinor(next.accounts.computeIfAbsent(payment.payer().toString(),ignored->new Account()),-payment.debit()+payment.change());
-            next.chargeSettlements.put(payment.source(),payment);if(payment.cash()>0)next.chargeWitnesses.put(payment.source()+":"+payment.payer(),payment.transaction());
-            next.marketSnapshot=new DiamondExchangePolicy.Snapshot(marketSnapshot.circulation(),marketSnapshot.minted(),marketSnapshot.burned()+payment.price()-payment.change(),
+            adjustMinor(accounts.computeIfAbsent(payment.payer(),ignored->new Account()),-payment.debit()+payment.change());
+            chargeSettlements.put(payment.source(),payment);if(payment.cash()>0)chargeWitnesses.put(payment.source()+":"+payment.payer(),payment.transaction());
+            marketSnapshot=new DiamondExchangePolicy.Snapshot(marketSnapshot.circulation(),marketSnapshot.minted(),marketSnapshot.burned()+payment.price()-payment.change(),
                     marketSnapshot.shopTurnover(),marketSnapshot.auctionTurnover(),marketSnapshot.activeAccounts(),marketSnapshot.onlinePlayers(),marketSnapshot.targetCirculation(),marketSnapshot.targetActiveAccounts());
-            return publishAuction(next);
+            dirty=true; return true;
         }
         long balance = balance(payment.payer());
         if (balance < payment.debit() || !collectingDebt && spendableBalance(payment.payer()) < payment.debit()
                 || balance - payment.debit() + payment.change() > MAX_BALANCE) return false;
-        var next = envelope();
-        adjust(next.accounts.computeIfAbsent(payment.payer().toString(), ignored -> new Account()), -payment.debit() + payment.change());
-        next.chargeSettlements.put(payment.source(), payment);
-        if (payment.cash() > 0) next.chargeWitnesses.put(payment.source() + ":" + payment.payer(), payment.transaction());
-        return publishAuction(next);
+        adjust(accounts.computeIfAbsent(payment.payer(), ignored -> new Account()), -payment.debit() + payment.change());
+        chargeSettlements.put(payment.source(), payment);
+        if (payment.cash() > 0) chargeWitnesses.put(payment.source() + ":" + payment.payer(), payment.transaction());
+        dirty = true; return true;
     }
 
     private static boolean validIncomeSource(String source) { return source != null && source.matches("[a-z][a-z0-9-]{0,47}"); }
@@ -945,7 +960,7 @@ public final class BankStore {
         if (!available || !validIncomeSource(source) || lineage == null) return false;
         var existing = entitlementSources.get(source);
         if (existing != null) return existing.equals(lineage);
-        var next = envelope(); next.entitlementSources.put(source, lineage); return publishAuction(next);
+        entitlementSources.put(source, lineage); dirty=true; return true;
     }
     /** Возвращает подтверждённую накопительную сумму; -1 означает неизвестность/конфликт, НЕ ноль. */
     public synchronized long creditedEntitlement(String source, UUID lineage, String key, UUID owner) {
@@ -971,11 +986,10 @@ public final class BankStore {
         if (cashLocked(owner)) return failed;
         if (balance(owner) > MAX_BALANCE - diamonds)
             return ru.cherdakmd.chrdkregister.api.ChrdkRegisterApi.MoneyGrant.FULL;
-        var next = envelope();
-        adjust(next.accounts.computeIfAbsent(owner.toString(), ignored -> new Account()), diamonds);
-        next.entitlementSources.put(source, lineage);
-        next.entitlementCredits.put(key, new Entitlement(owner, diamonds));
-        return publishAuction(next) ? ru.cherdakmd.chrdkregister.api.ChrdkRegisterApi.MoneyGrant.ADDED : failed;
+        adjust(accounts.computeIfAbsent(owner, ignored -> new Account()), diamonds);
+        entitlementSources.put(source, lineage);
+        entitlementCredits.put(key, new Entitlement(owner, diamonds));
+        dirty = true; return ru.cherdakmd.chrdkregister.api.ChrdkRegisterApi.MoneyGrant.ADDED;
     }
 
     public synchronized ru.cherdakmd.chrdkregister.api.ChrdkRegisterApi.MoneyGrant grantBattlePassMoneyMinorOnce(
@@ -990,12 +1004,12 @@ public final class BankStore {
                 ?ru.cherdakmd.chrdkregister.api.ChrdkRegisterApi.MoneyGrant.ALREADY:failed;
         if(cashLocked(owner)) return failed;
         if(balanceMinor(owner)>MAX_BALANCE*100L-minor) return ru.cherdakmd.chrdkregister.api.ChrdkRegisterApi.MoneyGrant.FULL;
-        var next=envelope(); adjustMinor(next.accounts.computeIfAbsent(owner.toString(),ignored->new Account()),minor);
-        next.entitlementSources.put(source,lineage); next.entitlementCredits.put(key,new Entitlement(owner,minor));
-        next.marketSnapshot=new DiamondExchangePolicy.Snapshot(marketSnapshot.circulation(),marketSnapshot.minted()+minor,marketSnapshot.burned(),
+        adjustMinor(accounts.computeIfAbsent(owner,ignored->new Account()),minor);
+        entitlementSources.put(source,lineage); entitlementCredits.put(key,new Entitlement(owner,minor));
+        marketSnapshot=new DiamondExchangePolicy.Snapshot(marketSnapshot.circulation(),marketSnapshot.minted()+minor,marketSnapshot.burned(),
                 marketSnapshot.shopTurnover(),marketSnapshot.auctionTurnover(),marketSnapshot.activeAccounts(),marketSnapshot.onlinePlayers(),
                 marketSnapshot.targetCirculation(),marketSnapshot.targetActiveAccounts());
-        return publishAuction(next)?ru.cherdakmd.chrdkregister.api.ChrdkRegisterApi.MoneyGrant.ADDED:failed;
+        dirty=true; return ru.cherdakmd.chrdkregister.api.ChrdkRegisterApi.MoneyGrant.ADDED;
     }
 
     /** Источник — долговечный монотонный total, не расходуемый кошелёк. Кредитуется только delta. */
@@ -1007,24 +1021,29 @@ public final class BankStore {
         if(cashLocked(owner)) return false;
         long accepted = Math.min(delta, MAX_BALANCE - balance(owner));
         if (delta > 0 && accepted == 0) return false;
-        var next = envelope();
-        var account = next.accounts.computeIfAbsent(owner.toString(), ignored -> new Account());
+        var account = accounts.computeIfAbsent(owner, ignored -> new Account());
         adjust(account, accepted);
-        next.entitlementSources.put(source, lineage);
-        next.entitlementCredits.put(source + ":" + key, new Entitlement(owner, credited + accepted));
-        return publishAuction(next) && accepted == delta;
+        entitlementSources.put(source, lineage);
+        entitlementCredits.put(source + ":" + key, new Entitlement(owner, credited + accepted));
+        dirty = true; return accepted == delta;
     }
 
     public synchronized boolean creditEntitlementMinor(String source,UUID lineage,String key,UUID owner,long total) {
         long credited=creditedEntitlement(source,lineage,key,owner);if(credited<0||total<credited||total<0||cashLocked(owner))return false;
         long delta=total-credited;if(delta==0&&entitlementCredits.containsKey(source+":"+key))return true;
         if(balanceMinor(owner)>MAX_BALANCE*100L-delta)return false;
-        var next=envelope();adjustMinor(next.accounts.computeIfAbsent(owner.toString(),ignored->new Account()),delta);
-        next.entitlementSources.put(source,lineage);next.entitlementCredits.put(source+":"+key,new Entitlement(owner,total));
-        return publishAuction(next);
+        adjustMinor(accounts.computeIfAbsent(owner,ignored->new Account()),delta);
+        entitlementSources.put(source,lineage);entitlementCredits.put(source+":"+key,new Entitlement(owner,total));
+        dirty=true; return true;
     }
 
     /** New base-unit delta is converted once at the current quote; credited history is never revalued. */
+    /**
+     * Выдача премии в /bal: меняем живое состояние напрямую (синхронизировано),
+     * снимок для диска формирует debounce-спасатель — без копирования всего
+     * envelope (по одному на каждого владельца). Раньше каждый новый credit
+     * копировал все аккаунты и все settlement-коллекции на главной нити.
+     */
     public synchronized boolean creditMarketEntitlement(String source,UUID lineage,String key,UUID owner,long total) {
         if(total<0||total>MAX_BALANCE||creditedEntitlement(source,lineage,key,owner)<0||cashLocked(owner))return false;
         String id=source+":"+key;var previous=entitlementCredits.get(id);long base=previous==null?0:previous.base();
@@ -1033,11 +1052,12 @@ public final class BankStore {
         long delta=diamondRate().scaleMinor(Math.multiplyExact(deltaBase,100L));
         long credited=previous==null?0:previous.credited();
         if(delta<0||credited>MAX_BALANCE*100L-delta||balanceMinor(owner)>MAX_BALANCE*100L-delta)return false;
-        var next=envelope();adjustMinor(next.accounts.computeIfAbsent(owner.toString(),ignored->new Account()),delta);
-        next.entitlementSources.put(source,lineage);next.entitlementCredits.put(id,new Entitlement(owner,Math.addExact(credited,delta),total));
-        next.marketSnapshot=new DiamondExchangePolicy.Snapshot(marketSnapshot.circulation(),marketSnapshot.minted()+delta,marketSnapshot.burned(),
+        adjustMinor(accounts.computeIfAbsent(owner.toString(),ignored->new Account()),delta);
+        entitlementSources.put(source,lineage);
+        entitlementCredits.put(id,new Entitlement(owner,Math.addExact(credited,delta),total));
+        marketSnapshot=new DiamondExchangePolicy.Snapshot(marketSnapshot.circulation(),marketSnapshot.minted()+delta,marketSnapshot.burned(),
                 marketSnapshot.shopTurnover(),marketSnapshot.auctionTurnover(),marketSnapshot.activeAccounts(),marketSnapshot.onlinePlayers(),marketSnapshot.targetCirculation(),marketSnapshot.targetActiveAccounts());
-        return publishAuction(next);
+        dirty=true; return true;
     }
     public synchronized long creditedEntitlementBase(String source,UUID lineage,String key,UUID owner) {
         if(creditedEntitlement(source,lineage,key,owner)<0)return -1;var receipt=entitlementCredits.get(source+":"+key);
@@ -1050,11 +1070,10 @@ public final class BankStore {
         var previous = auctionImports.get(owner);
         if (previous != null) return previous.equals(new AuctionImport(market, amount));
         if (balance(owner) > MAX_BALANCE - amount) return false;
-        var next = envelope();
-        var account = next.accounts.computeIfAbsent(owner.toString(), ignored -> new Account());
+        var account = accounts.computeIfAbsent(owner, ignored -> new Account());
         account.balance += amount; account.deposited = counter(account.deposited, amount); account.updated = System.currentTimeMillis();
-        next.auctionImports.put(owner, new AuctionImport(market, amount));
-        return publishAuction(next);
+        auctionImports.put(owner, new AuctionImport(market, amount));
+        dirty = true; return true;
     }
 
     /** Только следующая последовательность может быть новой. Старые попытки — конфликт, не повторное начисление. */
@@ -1084,22 +1103,21 @@ public final class BankStore {
             long after=balanceMinor(payment.buyer())-payment.debit()+payment.change();
             if(spendableBalanceMinor(payment.buyer())<payment.debit()||after>MAX_BALANCE*100L
                     ||balanceMinor(payment.seller())>MAX_BALANCE*100L-(payment.price()-payment.fee())) return false;
-            var next=envelope();adjustMinor(next.accounts.get(payment.buyer().toString()),-payment.debit()+payment.change());
-            adjustMinor(next.accounts.get(payment.seller().toString()),payment.price()-payment.fee());
-            next.auctionSettlements.put(payment.market(),payment);
-            next.marketSnapshot=new DiamondExchangePolicy.Snapshot(marketSnapshot.circulation(),marketSnapshot.minted(),marketSnapshot.burned()+payment.fee(),
+            adjustMinor(accounts.get(payment.buyer()),-payment.debit()+payment.change());
+            adjustMinor(accounts.get(payment.seller()),payment.price()-payment.fee());
+            auctionSettlements.put(payment.market(),payment);
+            marketSnapshot=new DiamondExchangePolicy.Snapshot(marketSnapshot.circulation(),marketSnapshot.minted(),marketSnapshot.burned()+payment.fee(),
                     marketSnapshot.shopTurnover(),marketSnapshot.auctionTurnover()+payment.price(),marketSnapshot.activeAccounts(),marketSnapshot.onlinePlayers(),
                     marketSnapshot.targetCirculation(),marketSnapshot.targetActiveAccounts());
-            return publishAuction(next);
+            dirty=true; return true;
         }
         long buyerAfter = balance(payment.buyer()) - payment.debit() + payment.change();
         if (spendableBalance(payment.buyer()) < payment.debit() || buyerAfter > MAX_BALANCE
                 || balance(payment.seller()) > MAX_BALANCE - (payment.price() - payment.fee())) return false;
-        var next = envelope();
-        adjust(next.accounts.get(payment.buyer().toString()), -payment.debit() + payment.change());
-        adjust(next.accounts.get(payment.seller().toString()), payment.price() - payment.fee());
-        next.auctionSettlements.put(payment.market(), payment);
-        return publishAuction(next);
+        adjust(accounts.get(payment.buyer()), -payment.debit() + payment.change());
+        adjust(accounts.get(payment.seller()), payment.price() - payment.fee());
+        auctionSettlements.put(payment.market(), payment);
+        dirty = true; return true;
     }
 
     private static long counter(long current, long add) { return current > Long.MAX_VALUE - add ? Long.MAX_VALUE : current + add; }
@@ -1114,28 +1132,6 @@ public final class BankStore {
         account.balance += delta;
         if (delta >= 0) account.deposited = counter(account.deposited, delta); else account.withdrawn = counter(account.withdrawn, -delta);
         account.updated = System.currentTimeMillis();
-    }
-    private boolean publishAuction(Envelope next) {
-        try { writeStrict(next); }
-        catch (IOException | RuntimeException error) {
-            available = false;
-            logger.severe("[bank] Неоднозначный сбой финансовой записи; банк остановлен до проверки/restart: " + error.getMessage());
-            return false;
-        }
-        claimSettlements.clear(); claimSettlements.putAll(next.claimSettlements);
-        shopSaleRemainders.clear(); shopSaleRemainders.putAll(next.shopSaleRemainders);
-        shopSettlements.clear(); shopSettlements.putAll(next.shopSettlements);
-        cashPending.clear(); cashPending.putAll(next.cashPending); cashReceipts.clear(); cashReceipts.putAll(next.cashReceipts);
-        accounts.clear(); next.accounts.forEach((id, account) -> accounts.put(UUID.fromString(id), account));
-        chargeSettlements.clear(); chargeSettlements.putAll(next.chargeSettlements);
-        chargeWitnesses.clear(); chargeWitnesses.putAll(next.chargeWitnesses);
-        entitlementSources.clear(); entitlementSources.putAll(next.entitlementSources);
-        entitlementCredits.clear(); entitlementCredits.putAll(next.entitlementCredits);
-        auctionImports.clear(); auctionImports.putAll(next.auctionImports);
-        auctionSettlements.clear(); auctionSettlements.putAll(next.auctionSettlements);
-        marketSnapshot=next.marketSnapshot; marketRateBps=next.marketRateBps; marketUpdated=next.marketUpdated;
-        byName.clear(); accounts.forEach((id,account)->{if(!account.name.isBlank()) byName.put(normalize(account.name),id);});
-        dirty = false; return true;
     }
 
     /* -------------------------------- сохранение ------------------------------- */
@@ -1176,7 +1172,6 @@ public final class BankStore {
         try (var channel = java.nio.channels.FileChannel.open(temp, java.nio.file.StandardOpenOption.WRITE)) { channel.force(true); }
         Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         checkpoint.afterReplace();
-        try (var directory = java.nio.channels.FileChannel.open(file.getParent(), java.nio.file.StandardOpenOption.READ)) { directory.force(true); }
     }
     /** Синхронизировано с durable-платежами: устаревший async-снимок не перезапишет квитанцию.
      *  Задержка диска не останавливает банк: снимок остаётся dirty и повторится следующим циклом. */

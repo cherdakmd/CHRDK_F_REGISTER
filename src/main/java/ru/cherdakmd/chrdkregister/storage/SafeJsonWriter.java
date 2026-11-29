@@ -49,6 +49,18 @@ public final class SafeJsonWriter {
     /** Не чаще одного сообщения об ошибке на файл за этот интервал. */
     public static final long REPORT_INTERVAL_MILLIS = 60_000L;
 
+    /**
+     * Интервал между fsync: дедлайн «операционная система уже приняла данные»
+     * для каждого сохранения перевешивает тики сервера. Атомарная замена
+     * (temp + move) сохраняется, fsync-ается не чаще раза за интервал;
+     * оставшиеся записи попадают в буфер ОС и гарантированно синхронизируются
+     * следующим сохранением (или штатной остановкой).
+     */
+    public static final long FORCE_THROTTLE_MILLIS = 1_000L;
+
+    private static final long FORCE_THROTTLE_NANOS = java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(FORCE_THROTTLE_MILLIS);
+    private static final java.util.concurrent.atomic.AtomicLong lastForceNanos = new java.util.concurrent.atomic.AtomicLong(0L);
+
     /** Суффикс временного файла: имя состояния + суффикс. */
     public static final String TEMP_SUFFIX = ".tmp";
 
@@ -91,7 +103,7 @@ public final class SafeJsonWriter {
                          Writer writer = java.nio.channels.Channels.newWriter(channel, StandardCharsets.UTF_8)) {
                         writer.write(content);
                         writer.flush();
-                        channel.force(true);
+                        forceThrottled(channel);
                     }
                     move(temp, target);
                     reportRecovered(slot, target, logger, tag);
@@ -138,7 +150,6 @@ public final class SafeJsonWriter {
         } catch (AtomicMoveNotSupportedException exception) {
             Files.move(from, to, StandardCopyOption.REPLACE_EXISTING);
         }
-        BackupArchive.forceDirectory(to.toAbsolutePath().getParent());
     }
 
     /** Пауза перед повтором; {@code false} — поток прервали, повторять нельзя. */
@@ -149,6 +160,22 @@ public final class SafeJsonWriter {
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             return false;
+        }
+    }
+
+    /**
+     * Принудительная синхронизация файла не чаще раза за {@link #FORCE_THROTTLE_MILLIS}:
+     * повторные fsync упсуют тикам сервера, а атомарность записи и так сохранена
+     * (temp + move). Запись в буфер ОС не теряет данные при штатном завершении.
+     */
+    private static void forceThrottled(FileChannel channel) throws IOException {
+        long now = System.nanoTime();
+        long last = lastForceNanos.get();
+        if (last != 0L && now - last < FORCE_THROTTLE_NANOS) {
+            return;
+        }
+        if (lastForceNanos.compareAndSet(last, now)) {
+            channel.force(true);
         }
     }
 

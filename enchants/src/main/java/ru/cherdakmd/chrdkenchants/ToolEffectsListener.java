@@ -20,7 +20,8 @@ import java.util.*;
 public final class ToolEffectsListener implements Listener {
     private record Key(UUID world, int x, int y, int z, UUID player) { }
     private record Source(BlockBreakEvent event, Material type, ItemStack tool, long generation,
-                          boolean secondary, boolean sneaking, boolean natural, int slot, org.bukkit.util.Vector direction) { }
+                          boolean secondary, boolean sneaking, boolean natural, int slot, org.bukkit.util.Vector direction,
+                          Map<String, Integer> enchants) { }
     private record Yield(Item entity, int amount, Material material) { }
     private final EnchantsPlugin plugin;
     private final MiningOrigin origin;
@@ -46,28 +47,25 @@ public final class ToolEffectsListener implements Listener {
         return player.isOnline() && !player.isDead() && player.getGameMode() == GameMode.SURVIVAL
                 && player.hasPermission("chrdkenchants.use") && plugin.coreApi() != null && plugin.coreApi().isAuthenticated(player);
     }
-    private int level(ItemStack tool, String id) {
-        EnchantDef def = EnchantRegistry.byId(id);
-        if (def == null || !plugin.config().isEnabled(id) || !def.supports(tool.getType().name())) return 0;
-        return Math.clamp(plugin.items().read(tool).getOrDefault(id, 0), 0, def.maxLevel());
-    }
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onBlockBreak(BlockBreakEvent event) {
         Player player = event.getPlayer(); ItemStack tool = player.getInventory().getItemInMainHand();
         if (!eligible(player) || tool.getAmount() != 1 || sources.size() >= 4096) return;
-        if (level(tool, "midas") + level(tool, "fortunate") + level(tool, "autosmelt")
-                + level(tool, "veinminer") + level(tool, "excavator") == 0) return;
+        // Парсим чары один раз на блок: раньше level() делал read(tool) до 5 раз с NBT-парсингом.
+        Map<String, Integer> enchants = plugin.items().read(tool);
+        if (enchants.getOrDefault("midas", 0) + enchants.getOrDefault("fortunate", 0) + enchants.getOrDefault("autosmelt", 0)
+                + enchants.getOrDefault("veinminer", 0) + enchants.getOrDefault("excavator", 0) == 0) return;
         Block block = event.getBlock(); Key key = key(block, player);
         Source source = new Source(event, block.getType(), tool.clone(), plugin.sourceGeneration(),
-                secondary.contains(player.getUniqueId()), player.isSneaking(), MiningPolicy.ore(block.getType().name()) && !origin.denied(block), player.getInventory().getHeldItemSlot(), player.getLocation().getDirection().clone());
+                secondary.contains(player.getUniqueId()), player.isSneaking(), MiningPolicy.ore(block.getType().name()) && !origin.denied(block), player.getInventory().getHeldItemSlot(), player.getLocation().getDirection().clone(), enchants);
         sources.put(key, source);
         if (!tasks.submit(player.getUniqueId(), source, () -> {
             sources.remove(key, source);
             if (source.secondary || !valid(source) || !source.sneaking || (!block.getType().isAir() && !block.isLiquid())
                     || player.getInventory().getHeldItemSlot() != source.slot
                     || !PveEquipment.same(source.tool, player.getInventory().getItemInMainHand())) return;
-            int vein = level(source.tool, "veinminer");
-            int area = level(source.tool, "excavator");
+            int vein = source.enchants.getOrDefault("veinminer", 0);
+            int area = source.enchants.getOrDefault("excavator", 0);
             if (vein > 0 && MiningPolicy.ore(source.type.name())) vein(player, block, source, EnchantParams.value("veinminer", vein));
             else if (area > 0) area(player, block, source, area);
         })) sources.remove(key, source);
@@ -84,7 +82,7 @@ public final class ToolEffectsListener implements Listener {
         Source source = sources.get(key(event.getBlock(), event.getPlayer()));
         if (source == null || !valid(source) || event.getBlockState().getType() != source.type || event.getItems().size() > 64) return;
         boolean silk = source.tool.containsEnchantment(Enchantment.SILK_TOUCH);
-        boolean smelt = level(source.tool, "autosmelt") > 0;
+        boolean smelt = source.enchants.getOrDefault("autosmelt", 0) > 0;
         List<Yield> yields = new ArrayList<>();
         for (Item entity : List.copyOf(event.getItems())) {
             ItemStack stack = entity.getItemStack();
@@ -97,7 +95,7 @@ public final class ToolEffectsListener implements Listener {
             if (source.natural && !source.secondary && !silk && before.name().equals(MiningPolicy.mineral(source.type.name())))
                 yields.add(new Yield(entity, stack.getAmount(), before));
         }
-        if (yields.isEmpty() || level(source.tool, "midas") + level(source.tool, "fortunate") == 0) return;
+        if (yields.isEmpty() || source.enchants.getOrDefault("midas", 0) + source.enchants.getOrDefault("fortunate", 0) == 0) return;
         tasks.submit(event.getPlayer().getUniqueId(), yields, () -> bonus(event, source, yields));
     }
     private void bonus(BlockDropItemEvent event, Source source, List<Yield> yields) {
@@ -109,7 +107,7 @@ public final class ToolEffectsListener implements Listener {
                 || yield.entity.getItemStack().getType().name().equals(MiningPolicy.smelt(source.type.name(), yield.material.name(), false))))
                 .toList();
         if (available.isEmpty()) return;
-        int midas = level(source.tool, "midas"), fortunate = level(source.tool, "fortunate");
+        int midas = source.enchants.getOrDefault("midas", 0), fortunate = source.enchants.getOrDefault("fortunate", 0);
         boolean success = midas > 0 && roll(EnchantParams.chancePercent("midas", midas))
                 || fortunate > 0 && roll(EnchantParams.percent("fortunate", fortunate));
         if (!success) return;

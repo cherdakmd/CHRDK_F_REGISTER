@@ -56,12 +56,18 @@ final class UtilityEffectsListener implements Listener {
         int level = plugin.items().read(item).getOrDefault(enchant.id, 0);
         return level <= 0 ? 0 : enchant.level(level);
     }
+    /** Для уже расшифрованной карты чар: никакого повторного NBT-парсинга. */
+    private int level(Map<String, Integer> enchants, UtilityEnchant enchant) {
+        if (enchants == null || !plugin.config().isEnabled(enchant.id)) return 0;
+        int value = enchants.getOrDefault(enchant.id, 0);
+        return value <= 0 ? 0 : enchant.level(value);
+    }
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void block(BlockBreakEvent event) {
         Player player = event.getPlayer();
         if (!eligible(player) || work.size() >= LIMIT) return;
         ItemStack tool = player.getInventory().getItemInMainHand();
-        if (level(tool, UtilityEnchant.CAREFUL_WORK) == 0) return;
+        if (level(plugin.items().read(tool), UtilityEnchant.CAREFUL_WORK) == 0) return;
         work.put(player.getUniqueId(), new Wear(event, Bukkit.getCurrentTick(), tool.clone()));
     }
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)

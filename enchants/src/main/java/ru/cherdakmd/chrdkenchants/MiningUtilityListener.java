@@ -35,11 +35,17 @@ final class MiningUtilityListener implements Listener {
         int value = plugin.items().read(item).getOrDefault(enchant.id, 0);
         return value <= 0 ? 0 : enchant.level(value);
     }
+    /** Для уже расшифрованной карты чар: никакого повторного NBT-парсинга. */
+    private int level(Map<String, Integer> enchants, UtilityEnchant enchant) {
+        if (enchants == null || !plugin.config().isEnabled(enchant.id)) return 0;
+        int value = enchants.getOrDefault(enchant.id, 0);
+        return value <= 0 ? 0 : enchant.level(value);
+    }
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     public void safeguard(BlockBreakEvent event) {
         Player player = event.getPlayer(); if (!eligible(player)) return;
         ItemStack tool = player.getInventory().getItemInMainHand();
-        if (level(tool, UtilityEnchant.TOOL_SAFEGUARD) == 0 || !(tool.getItemMeta() instanceof Damageable damage)
+        if (level(plugin.items().read(tool), UtilityEnchant.TOOL_SAFEGUARD) == 0 || !(tool.getItemMeta() instanceof Damageable damage)
                 || damage.isUnbreakable()) return;
         int maximum = damage.hasMaxDamage() ? damage.getMaxDamage() : tool.getType().getMaxDurability();
         if (!UtilityEnchant.unsafe(maximum, damage.getDamage())) return;
