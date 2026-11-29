@@ -42,6 +42,9 @@ final class VkSecondFactor {
     private final Map<String, Long> enabled = new HashMap<>(), lastSent = new HashMap<>();
     private final Map<UUID, Ticket> pending = new HashMap<>();
     private boolean blocked;
+    // Experimental web-only observation state. Not used by game authentication.
+    private long experimentalWebGeneration;
+    private boolean experimentalWebWriteInProgress, experimentalWebWriteUncertain;
 
     VkSecondFactor(Path folder, Logger logger) {
         this(folder, logger, (file, json) -> SafeJsonWriter.write(file, json, logger, "[VK 2FA]"));
@@ -71,6 +74,34 @@ final class VkSecondFactor {
     synchronized Ticket pending(UUID session) { return pending.get(session); }
     synchronized void forget(UUID session) { pending.remove(session); }
     synchronized void forgetAll() { pending.clear(); }
+
+    /**
+     * Test-only evidence that VK is not required at this instant. Null means deny,
+     * not a reason to disclose to a client. This is not authentication or an addon API.
+     * Do not serialize it or accept it from a browser. Any attempted state write
+     * invalidates all previous snapshots, including when the write fails.
+     */
+    static final class ExperimentalWebClear {
+        private final VkSecondFactor owner;
+        private final String name;
+        private final long generation;
+        private ExperimentalWebClear(VkSecondFactor owner, String name, long generation) {
+            this.owner=owner; this.name=name; this.generation=generation;
+        }
+        @Override public String toString() { return "ExperimentalWebClear[redacted]"; }
+    }
+    synchronized ExperimentalWebClear experimentalWebClear(String name) {
+        if (name == null || !name.matches("[A-Za-z0-9_]{1,16}") || blocked
+                || experimentalWebWriteInProgress || experimentalWebWriteUncertain
+                || experimentalWebGeneration == Long.MAX_VALUE || enabled.containsKey(key(name))) return null;
+        return new ExperimentalWebClear(this,key(name),experimentalWebGeneration);
+    }
+    synchronized boolean experimentalWebClearValid(ExperimentalWebClear snapshot, String name) {
+        return snapshot != null && snapshot.owner == this && name != null && name.matches("[A-Za-z0-9_]{1,16}")
+                && snapshot.name.equals(key(name)) && !blocked && !experimentalWebWriteInProgress
+                && !experimentalWebWriteUncertain && experimentalWebGeneration != Long.MAX_VALUE
+                && snapshot.generation == experimentalWebGeneration && !enabled.containsKey(snapshot.name);
+    }
 
     synchronized Issued issue(String name, UUID session, long recipient, Purpose purpose, long now) {
         if (blocked || recipient <= 0 || recipient >= 2_000_000_000L || !name.matches("[A-Za-z0-9_]{1,16}")) return null;
@@ -107,13 +138,24 @@ final class VkSecondFactor {
                 if (ticket.purpose == Purpose.ENABLE && current != 0 || ticket.purpose == Purpose.DISABLE && current != ticket.recipient) return false;
                 next = new TreeMap<>(enabled);
                 if (ticket.purpose == Purpose.ENABLE) next.put(ticket.name, ticket.recipient); else next.remove(ticket.name);
+                // Invalidate before leaving the lock: disk writes happen outside it.
+                if (experimentalWebGeneration != Long.MAX_VALUE) experimentalWebGeneration++;
+                experimentalWebWriteInProgress = true;
             }
-            JsonObject root = new JsonObject(); root.addProperty("schema", 1);
-            root.add("accounts", new Gson().toJsonTree(next));
-            String json = root.toString();
-            if (json.length() > 1_000_000 || !writer.test(file, json)) return false;
-            synchronized (this) { enabled.clear(); enabled.putAll(next); }
-            return true;
+            boolean published = false;
+            try {
+                JsonObject root = new JsonObject(); root.addProperty("schema", 1);
+                root.add("accounts", new Gson().toJsonTree(next));
+                String json = root.toString();
+                if (json.length() > 1_000_000 || !writer.test(file, json)) return false;
+                synchronized (this) { enabled.clear(); enabled.putAll(next); published = true; }
+                return true;
+            } finally {
+                synchronized (this) {
+                    if (!published) experimentalWebWriteUncertain = true;
+                    experimentalWebWriteInProgress = false;
+                }
+            }
         }
     }
     private static byte[] digest(String code, UUID nonce) {
