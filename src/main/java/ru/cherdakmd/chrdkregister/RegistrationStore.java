@@ -1156,14 +1156,14 @@ public final class RegistrationStore {
     // Injected verifier is package-private solely for deterministic concurrency tests.
     boolean checkWebPasswordStage(String playerName, String rawPassword,
                                   java.util.function.BiPredicate<String, String> verify) {
-        return checkWebFactors(playerName, rawPassword, null, 0, 0, false, verify);
+        return checkWebFactors(playerName, rawPassword, null, 0, 0, false, false, verify) != null;
     }
 
     /**
      * Experimental password+TOTP stage, NOT a completed login or an addon API.
      * The time and window must come from the server, never from an HTTP client.
      * Consumes the shared Core TOTP step; Core's current asynchronous persistence
-     * means replay protection after a crash is not yet guaranteed.
+     * means replay protection after a crash is not yet guaranteed without the guard.
      */
     boolean checkWebPasswordAndTotp(String playerName, String rawPassword, String code, long nowMillis, int windowSteps) {
         return checkWebPasswordAndTotp(playerName, rawPassword, code, nowMillis, windowSteps, PasswordHasher::verify);
@@ -1171,14 +1171,38 @@ public final class RegistrationStore {
     // Test-only injectable verifier; production callers use the overload above.
     boolean checkWebPasswordAndTotp(String playerName, String rawPassword, String code, long nowMillis, int windowSteps,
                                     java.util.function.BiPredicate<String, String> verify) {
-        if (nowMillis < 0 || windowSteps < 0 || windowSteps > 10 || (code != null && code.length() > 32)) return false;
-        return checkWebFactors(playerName, rawPassword, code, nowMillis, windowSteps, true, verify);
+        return checkWebFactors(playerName, rawPassword, code, nowMillis, windowSteps, true, false, verify) != null;
     }
-    private boolean checkWebFactors(String playerName, String rawPassword, String code, long nowMillis, int windowSteps,
-                                    boolean checkTotp, java.util.function.BiPredicate<String, String> verify) {
+
+    /**
+     * One-time, short-lived in-process proof of password and applicable TOTP only.
+     * This is NOT a web session, complete login, addon API or permission grant.
+     * Do not transmit, serialize or log it. VK, CAPTCHA, throttle and bans still
+     * need checks before a session may ever be issued.
+     */
+    static final class WebCredentialProof {
+        private final RegistrationStore owner;
+        private final String accountKey, playerName;
+        private final UUID accountId;
+        private final long revision, issuedNanos;
+        private boolean consumed;
+        private WebCredentialProof(RegistrationStore owner, String key, String name, UUID id, long revision, long now) {
+            this.owner=owner; this.accountKey=key; this.playerName=name; this.accountId=id; this.revision=revision; this.issuedNanos=now;
+        }
+        @Override public String toString() { return "WebCredentialProof[redacted]"; }
+    }
+    record WebVerifiedIdentity(UUID accountId, String playerName) { }
+
+    // Only an isolated internal bridge may call this; it is not wired to HTTP.
+    WebCredentialProof createExperimentalWebProof(String playerName, String password, String code, long nowMillis, int windowSteps) {
+        return checkWebFactors(playerName, password, code, nowMillis, windowSteps, true, true, PasswordHasher::verify);
+    }
+    private WebCredentialProof checkWebFactors(String playerName, String rawPassword, String code, long nowMillis, int windowSteps,
+                                    boolean checkTotp, boolean requireGuard, java.util.function.BiPredicate<String, String> verify) {
         if (playerName == null || !playerName.matches("[A-Za-z0-9_]{1,16}") || rawPassword == null
-                || rawPassword.isEmpty() || rawPassword.length() > 1024 || verify == null) return false;
-        if (!webPasswordSlots.tryAcquire()) return false;
+                || rawPassword.isEmpty() || rawPassword.length() > 1024 || verify == null
+                || (checkTotp && (nowMillis < 0 || windowSteps < 0 || windowSteps > 10 || (code != null && code.length() > 32)))) return null;
+        if (!webPasswordSlots.tryAcquire()) return null;
         try {
             PlayerAccount candidate;
             String hash;
@@ -1197,19 +1221,48 @@ public final class RegistrationStore {
             }
             boolean correct;
             try { correct = verify.test(rawPassword, hash); }
-            catch (RuntimeException error) { return false; }
+            catch (RuntimeException error) { return null; }
             synchronized (this) {
-                PlayerAccount current = data.accounts.get(canonicalName(playerName));
+                String key=canonicalName(playerName);
+                PlayerAccount current = data.accounts.get(key);
                 if (!correct || candidate == null || current != candidate || !current.isRegistered()
                         || current.loginFrozen || current.webSecurityRevision != revision
-                        || current.webSecurityRevision == Long.MAX_VALUE || !validWebUuid(current.uuid)) return false;
-                if (!checkTotp) return true;
-                // Never silently skip an enrolled factor, even when game TOTP is disabled in config.
-                if (current.isTotpEnabled()) return verifyTotp(playerName, code, nowMillis, windowSteps)
-                        && current.webSecurityRevision != Long.MAX_VALUE;
-                return code == null || code.isBlank();
+                        || current.webSecurityRevision == Long.MAX_VALUE || !validWebUuid(current.uuid)) return null;
+                UUID accountId=UUID.fromString(current.uuid);
+                if (requireGuard && (!uniqueRegisteredUuid(accountId) || !healthyReplayGuard(accountId))) return null;
+                if (checkTotp && current.isTotpEnabled() && !verifyTotp(playerName, code, nowMillis, windowSteps)) return null;
+                if (checkTotp && !current.isTotpEnabled() && code != null && !code.isBlank()) return null;
+                if (current.webSecurityRevision == Long.MAX_VALUE || current.playerName == null || !current.playerName.matches("[A-Za-z0-9_]{1,16}")) return null;
+                return new WebCredentialProof(this, key, current.playerName, accountId, current.webSecurityRevision, System.nanoTime());
             }
         } finally { webPasswordSlots.release(); }
+    }
+    synchronized WebVerifiedIdentity consumeExperimentalWebProof(WebCredentialProof proof) {
+        return consumeExperimentalWebProof(proof, System.nanoTime());
+    }
+    // Explicit time overload is for deterministic expiry tests only.
+    synchronized WebVerifiedIdentity consumeExperimentalWebProof(WebCredentialProof proof, long nowNanos) {
+        if (proof == null || proof.owner != this || proof.consumed) return null;
+        long elapsed=nowNanos-proof.issuedNanos;
+        if (elapsed < 0 || elapsed >= java.util.concurrent.TimeUnit.MINUTES.toNanos(1)) return null;
+        PlayerAccount account=data.accounts.get(proof.accountKey);
+        if (account == null || !account.isRegistered() || account.loginFrozen || account.webSecurityRevision != proof.revision
+                || account.webSecurityRevision == Long.MAX_VALUE || !proof.accountId.toString().equals(account.uuid)
+                || !proof.playerName.equals(account.playerName) || !uniqueRegisteredUuid(proof.accountId)
+                || !healthyReplayGuard(proof.accountId)) return null;
+        proof.consumed=true;
+        return new WebVerifiedIdentity(proof.accountId,proof.playerName);
+    }
+    private boolean uniqueRegisteredUuid(UUID id) {
+        int count=0;
+        for (PlayerAccount account : data.accounts.values())
+            if (account != null && account.isRegistered() && id.toString().equals(account.uuid) && ++count > 1) return false;
+        return count == 1;
+    }
+    private boolean healthyReplayGuard(UUID id) {
+        if (experimentalReplayJournal == null || experimentalReplayFaulted) return false;
+        try { experimentalReplayJournal.lastUsed(id); return true; }
+        catch (java.io.IOException e) { replayGuardFailure(); return false; }
     }
     private static boolean validWebUuid(String value) {
         try { return value != null && UUID.fromString(value).toString().equals(value); }
@@ -1383,7 +1436,6 @@ public final class RegistrationStore {
             catch (java.io.IOException error) { replayGuardFailure(); return false; }
         }
         account.lastTotpStep = matchedStep.getAsLong();
-        bumpWebRevision(account);
         markDirtyNow();
         return true;
     }
