@@ -272,6 +272,7 @@ class PresentationUpdateTest {
         }
         // Метаданные в разработке не имеют игровых команд и не рекламируются.
         assertTrue(menuAddons.remove("CHRDK_CustomItems"));
+        assertTrue(menuAddons.remove("CHRDK_Web"), "сайт — отдельный экспериментальный аддон без игровых команд");
         assertEquals(menuAddons,advertised,"меню покрывает все аддоны, включая новые волны");
     }
 

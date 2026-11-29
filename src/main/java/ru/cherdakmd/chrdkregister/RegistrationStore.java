@@ -1151,6 +1151,26 @@ public final class RegistrationStore {
     // Injected verifier is package-private solely for deterministic concurrency tests.
     boolean checkWebPasswordStage(String playerName, String rawPassword,
                                   java.util.function.BiPredicate<String, String> verify) {
+        return checkWebFactors(playerName, rawPassword, null, 0, 0, false, verify);
+    }
+
+    /**
+     * Experimental password+TOTP stage, NOT a completed login or an addon API.
+     * The time and window must come from the server, never from an HTTP client.
+     * Consumes the shared Core TOTP step; Core's current asynchronous persistence
+     * means replay protection after a crash is not yet guaranteed.
+     */
+    boolean checkWebPasswordAndTotp(String playerName, String rawPassword, String code, long nowMillis, int windowSteps) {
+        return checkWebPasswordAndTotp(playerName, rawPassword, code, nowMillis, windowSteps, PasswordHasher::verify);
+    }
+    // Test-only injectable verifier; production callers use the overload above.
+    boolean checkWebPasswordAndTotp(String playerName, String rawPassword, String code, long nowMillis, int windowSteps,
+                                    java.util.function.BiPredicate<String, String> verify) {
+        if (nowMillis < 0 || windowSteps < 0 || windowSteps > 10 || (code != null && code.length() > 32)) return false;
+        return checkWebFactors(playerName, rawPassword, code, nowMillis, windowSteps, true, verify);
+    }
+    private boolean checkWebFactors(String playerName, String rawPassword, String code, long nowMillis, int windowSteps,
+                                    boolean checkTotp, java.util.function.BiPredicate<String, String> verify) {
         if (playerName == null || !playerName.matches("[A-Za-z0-9_]{1,16}") || rawPassword == null
                 || rawPassword.isEmpty() || rawPassword.length() > 1024 || verify == null) return false;
         if (!webPasswordSlots.tryAcquire()) return false;
@@ -1175,9 +1195,14 @@ public final class RegistrationStore {
             catch (RuntimeException error) { return false; }
             synchronized (this) {
                 PlayerAccount current = data.accounts.get(canonicalName(playerName));
-                return correct && candidate != null && current == candidate && current.isRegistered()
-                        && !current.loginFrozen && current.webSecurityRevision == revision
-                        && current.webSecurityRevision != Long.MAX_VALUE && validWebUuid(current.uuid);
+                if (!correct || candidate == null || current != candidate || !current.isRegistered()
+                        || current.loginFrozen || current.webSecurityRevision != revision
+                        || current.webSecurityRevision == Long.MAX_VALUE || !validWebUuid(current.uuid)) return false;
+                if (!checkTotp) return true;
+                // Never silently skip an enrolled factor, even when game TOTP is disabled in config.
+                if (current.isTotpEnabled()) return verifyTotp(playerName, code, nowMillis, windowSteps)
+                        && current.webSecurityRevision != Long.MAX_VALUE;
+                return code == null || code.isBlank();
             }
         } finally { webPasswordSlots.release(); }
     }

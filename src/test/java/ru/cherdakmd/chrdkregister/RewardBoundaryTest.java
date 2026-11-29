@@ -38,6 +38,9 @@ class RewardBoundaryTest {
         assertFalse(Files.exists(Path.of("fishing/src/main/resources/plugin.yml")));
         assertTrue(Files.isRegularFile(Path.of("fishing/src/main/resources/plugin.yml.in")));
         expected.add("fishing");
+        // Сайт — отдельный Gradle-проект, но также проходит аудит выдач.
+        assertFalse(expected.contains("web"));
+        expected.add("web");
         assertEquals(expected, modules, "аудит охватывает все игровые модули сборки и прототип рыбалки");
     }
 
