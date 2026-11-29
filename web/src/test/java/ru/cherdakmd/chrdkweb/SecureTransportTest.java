@@ -69,7 +69,9 @@ class SecureTransportTest {
             assertTrue(request(client,server.port(),"site.example.test","POST / HTTP/1.1\r\nHost: site.example.test\r\nContent-Length: 0\r\n\r\n").startsWith("HTTP/1.1 405"));
             try (var raw=new Socket(InetAddress.getLoopbackAddress(),server.port())) {
                 raw.setSoTimeout(4000); raw.getOutputStream().write("GET / HTTP/1.1\r\nHost: site.example.test\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
-                try { assertEquals(-1,raw.getInputStream().read()); } catch (java.net.SocketException reset) { /* reset also refuses HTTP */ }
+                // JSSE may emit a TLS alert record (0x15) before closing; neither is HTTP.
+                try { int first=raw.getInputStream().read(); assertTrue(first == -1 || first == 0x15); }
+                catch (java.net.SocketException reset) { /* reset also refuses HTTP */ }
             }
         }
     }
