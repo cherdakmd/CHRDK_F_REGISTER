@@ -2553,6 +2553,8 @@ public final class RegistrationStore {
         public int count;
         public long windowStart;
         public long blockedUntil;
+        /** Most recent failure time for backoff; zero in pre-backoff-timestamp stores. */
+        public long lastFailureAt;
         public String lastIp = "";
         public int totalFailures;
 
@@ -2561,6 +2563,7 @@ public final class RegistrationStore {
             copy.count = count;
             copy.windowStart = windowStart;
             copy.blockedUntil = blockedUntil;
+            copy.lastFailureAt = lastFailureAt;
             copy.lastIp = lastIp;
             copy.totalFailures = totalFailures;
             return copy;

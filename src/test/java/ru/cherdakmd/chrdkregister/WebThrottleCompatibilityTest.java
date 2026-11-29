@@ -98,12 +98,41 @@ class WebThrottleCompatibilityTest {
         var afterFlush=new AuthThrottle(new RegistrationStore(root,Logger.getAnonymousLogger()),() -> config);
         assertEquals(1,afterFlush.totalFailures("Alice"));
     }
-    @Test void currentDelayVerdictDoesNotExpireJustBecauseTimePasses() {
+    @Test void delayCountsDownFromLastFailureAndDoesNotRestartOnChecks() {
         var store=new RegistrationStore(root,Logger.getAnonymousLogger());
-        var config=config(10,List.of(0,1));
+        var config=config(100,List.of(0,5,10));
         var throttle=new AuthThrottle(store,() -> config);
+        assertEquals(AuthThrottle.Decision.ALLOW,throttle.check("Alice","192.0.2.1",NOW).decision());
         throttle.registerFailure("Alice","192.0.2.1",NOW);
-        assertEquals(AuthThrottle.Decision.DELAY,throttle.check("Alice","192.0.2.1",NOW+1).decision());
-        assertEquals(AuthThrottle.Decision.DELAY,throttle.check("Alice","192.0.2.1",NOW+86_400_000).decision());
+        assertEquals(5,throttle.check("Alice","192.0.2.1",NOW+1).delaySeconds());
+        assertEquals(3,throttle.check("Alice","192.0.2.1",NOW+2_001).delaySeconds());
+        assertEquals(1,throttle.check("Alice","192.0.2.1",NOW+4_999).delaySeconds());
+        assertEquals(AuthThrottle.Decision.ALLOW,throttle.check("Alice","192.0.2.1",NOW+5_000).decision());
+        throttle.registerFailure("Alice","192.0.2.1",NOW+5_000);
+        assertEquals(10,throttle.check("Alice","192.0.2.1",NOW+5_001).delaySeconds());
+        assertEquals(AuthThrottle.Decision.ALLOW,throttle.check("Alice","192.0.2.1",NOW+15_000).decision());
+        throttle.registerSuccess("Alice","192.0.2.1");
+        assertEquals(AuthThrottle.Decision.ALLOW,throttle.check("Alice","192.0.2.1",NOW+15_001).decision());
+    }
+    @Test void lastFailurePersistsAndClockRollbackDoesNotShortenDelay() {
+        var store=new RegistrationStore(root,Logger.getAnonymousLogger());
+        var config=config(100,List.of(0,5));
+        new AuthThrottle(store,() -> config).registerFailure("Alice","192.0.2.1",NOW);
+        var restored=new AuthThrottle(new RegistrationStore(root,Logger.getAnonymousLogger()),() -> config);
+        assertEquals(5,restored.check("Alice","192.0.2.1",NOW-100_000).delaySeconds());
+        assertEquals(1,restored.check("Alice","192.0.2.1",NOW+4_001).delaySeconds());
+        assertEquals(AuthThrottle.Decision.ALLOW,restored.check("Alice","192.0.2.1",NOW+5_000).decision());
+    }
+    @Test void legacyAccountStartsOneConservativeDelayAndPersistsMigration() {
+        var store=new RegistrationStore(root,Logger.getAnonymousLogger());
+        var config=config(100,List.of(0,5));
+        var legacy=new RegistrationStore.AttemptRecord();
+        legacy.count=1; legacy.totalFailures=1; legacy.windowStart=NOW-60_000;
+        store.saveAttempt("Alice",RegistrationStore.AttemptKind.ACCOUNT,legacy);
+        var throttle=new AuthThrottle(store,() -> config);
+        assertEquals(5,throttle.check("Alice","192.0.2.1",NOW).delaySeconds());
+        var restored=new AuthThrottle(new RegistrationStore(root,Logger.getAnonymousLogger()),() -> config);
+        assertEquals(3,restored.check("alice","192.0.2.1",NOW+2_001).delaySeconds());
+        assertEquals(AuthThrottle.Decision.ALLOW,restored.check("Alice","192.0.2.1",NOW+5_000).decision());
     }
 }

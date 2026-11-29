@@ -63,7 +63,22 @@ public final class AuthThrottle {
             int failures = account == null ? 0 : account.count;
             int delay = config.backoffForAttempt(failures + 1);
             if (failures > 0 && delay > 0) {
-                return new Result(Decision.DELAY, delay, 0, false, "задержка после неудачных попыток");
+                if (account.lastFailureAt <= 0) {
+                    // Legacy record has no reliable last failure time. Start one full
+                    // conservative delay at the first check rather than guessing.
+                    if (nowMillis > 0) {
+                        account.lastFailureAt = nowMillis;
+                        store.saveAttempt(playerName, RegistrationStore.AttemptKind.ACCOUNT, account);
+                    }
+                    return new Result(Decision.DELAY, delay, 0, false, "задержка после неудачных попыток");
+                }
+                // A backwards wall-clock jump must not shorten the delay.
+                long elapsed = nowMillis < account.lastFailureAt ? 0 : nowMillis - account.lastFailureAt;
+                long remaining = delay * 1_000L - elapsed;
+                if (remaining > 0) {
+                    int seconds = (int) ((remaining + 999) / 1_000);
+                    return new Result(Decision.DELAY, seconds, 0, false, "задержка после неудачных попыток");
+                }
             }
             return Result.allow();
         }
@@ -102,6 +117,7 @@ public final class AuthThrottle {
                     ip.count = 0;
                     ip.windowStart = System.currentTimeMillis();
                     ip.blockedUntil = 0;
+                    ip.lastFailureAt = 0;
                     store.saveAttempt(ipAddress, RegistrationStore.AttemptKind.IP, ip);
                 }
             }
@@ -138,6 +154,7 @@ public final class AuthThrottle {
         }
         record.count++;
         record.totalFailures++;
+        record.lastFailureAt = Math.max(record.lastFailureAt, nowMillis);
         if (peer != null && !peer.isBlank()) {
             record.lastIp = peer;
         }
