@@ -37,23 +37,21 @@ class MiningEnchantLevelsTest {
         assertEquals(1,MiningEnchantLevels.level("DIAMOND_PICKAXE",snapshot,"midas",config(null)));
         assertEquals(0,MiningEnchantLevels.level("DIAMOND_PICKAXE",snapshot,"midas",config("midas")));
     }
-    @Test void capturedBreakAndDropReadToolEnchantDataOnlyOnce() {
+    @Test void capturedBreakReadsToolEnchantDataOnlyOnce() {
         var plugin=org.mockito.Mockito.mock(EnchantsPlugin.class);
-        var items=org.mockito.Mockito.mock(EnchantItems.class);
         var api=org.mockito.Mockito.mock(ru.cherdakmd.chrdkregister.api.ChrdkRegisterApi.class);
         var player=org.mockito.Mockito.mock(org.bukkit.entity.Player.class);
         var inventory=org.mockito.Mockito.mock(org.bukkit.inventory.PlayerInventory.class);
         var tool=org.mockito.Mockito.mock(org.bukkit.inventory.ItemStack.class);
         var world=org.mockito.Mockito.mock(org.bukkit.World.class);
         var block=org.mockito.Mockito.mock(org.bukkit.block.Block.class);
-        var blockState=org.mockito.Mockito.mock(org.bukkit.block.BlockState.class);
         var location=org.mockito.Mockito.mock(org.bukkit.Location.class);
         var breaking=org.mockito.Mockito.mock(org.bukkit.event.block.BlockBreakEvent.class);
-        var dropping=org.mockito.Mockito.mock(org.bukkit.event.block.BlockDropItemEvent.class);
         var origin=org.mockito.Mockito.mock(MiningOrigin.class);
         var tasks=new java.util.ArrayList<Runnable>();
-        var listener=new ToolEffectsListener(plugin,origin,action -> { tasks.add(action); return () -> { }; });
-        org.mockito.Mockito.when(plugin.items()).thenReturn(items);
+        var reads=new java.util.concurrent.atomic.AtomicInteger();
+        var listener=new ToolEffectsListener(plugin,origin,action -> { tasks.add(action); return () -> { }; },
+                item -> { reads.incrementAndGet(); return Map.of("midas",1); });
         org.mockito.Mockito.when(plugin.config()).thenReturn(config(null));
         org.mockito.Mockito.when(plugin.coreApi()).thenReturn(api);
         org.mockito.Mockito.when(api.isAuthenticated(player)).thenReturn(true);
@@ -69,7 +67,6 @@ class MiningEnchantLevelsTest {
         org.mockito.Mockito.when(tool.getAmount()).thenReturn(1);
         org.mockito.Mockito.when(tool.getType()).thenReturn(org.bukkit.Material.DIAMOND_PICKAXE);
         org.mockito.Mockito.when(tool.clone()).thenReturn(tool);
-        org.mockito.Mockito.when(items.read(tool)).thenReturn(Map.of("midas",1));
         org.mockito.Mockito.when(world.getUID()).thenReturn(java.util.UUID.randomUUID());
         org.mockito.Mockito.when(world.isChunkLoaded(0,0)).thenReturn(true);
         org.mockito.Mockito.when(block.getWorld()).thenReturn(world);
@@ -77,19 +74,15 @@ class MiningEnchantLevelsTest {
         org.mockito.Mockito.when(breaking.getPlayer()).thenReturn(player);
         org.mockito.Mockito.when(breaking.getBlock()).thenReturn(block);
         org.mockito.Mockito.when(breaking.isDropItems()).thenReturn(true);
-        org.mockito.Mockito.when(dropping.getPlayer()).thenReturn(player);
-        org.mockito.Mockito.when(dropping.getBlock()).thenReturn(block);
-        org.mockito.Mockito.when(dropping.getBlockState()).thenReturn(blockState);
-        org.mockito.Mockito.when(blockState.getType()).thenReturn(org.bukkit.Material.STONE);
-        org.mockito.Mockito.when(dropping.getItems()).thenReturn(List.of());
         listener.onBlockBreak(breaking); assertEquals(1,tasks.size());
-        listener.drops(dropping); tasks.removeFirst().run();
-        org.mockito.Mockito.verify(items,org.mockito.Mockito.times(1)).read(tool);
+        tasks.removeFirst().run();
+        assertEquals(1,reads.get());
     }
     @Test void listenerUsesOneReadAndRechecksPoliciesOnDeferredPaths() throws Exception {
         var text=Files.readString(Path.of("src/main/java/ru/cherdakmd/chrdkenchants/ToolEffectsListener.java"));
         assertEquals(1,text.split("plugin\\.items\\(\\)\\.read\\(",-1).length-1);
-        assertTrue(text.contains("Map.copyOf(plugin.items().read(tool))"));
+        assertTrue(text.contains("Map.copyOf(readEnchants.apply(tool))"));
+        assertEquals(1,text.split("readEnchants\\.apply\\(",-1).length-1);
         assertTrue(text.contains("source.enchants, \"veinminer\""));
         assertTrue(text.contains("source.enchants, \"autosmelt\""));
         assertTrue(text.contains("source.enchants, \"midas\""));

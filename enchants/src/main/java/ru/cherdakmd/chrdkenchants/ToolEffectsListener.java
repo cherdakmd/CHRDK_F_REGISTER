@@ -26,14 +26,17 @@ public final class ToolEffectsListener implements Listener {
     private final EnchantsPlugin plugin;
     private final MiningOrigin origin;
     private final MiningTasks tasks;
+    private final java.util.function.Function<ItemStack, Map<String,Integer>> readEnchants;
     private final Map<Key, Source> sources = new HashMap<>();
     private final Set<UUID> secondary = new HashSet<>();
     ToolEffectsListener(EnchantsPlugin plugin, MiningOrigin origin) {
-        this(plugin, origin, action -> { var task = Bukkit.getScheduler().runTask(plugin, action); return task::cancel; });
+        this(plugin, origin, action -> { var task = Bukkit.getScheduler().runTask(plugin, action); return task::cancel; },
+                tool -> plugin.items().read(tool));
     }
-    // Scheduler injection is package-private for event-order tests only.
-    ToolEffectsListener(EnchantsPlugin plugin, MiningOrigin origin, MiningTasks.Scheduler scheduler) {
-        this.plugin = plugin; this.origin = origin;
+    // Dependency injection is package-private for event-order tests only.
+    ToolEffectsListener(EnchantsPlugin plugin, MiningOrigin origin, MiningTasks.Scheduler scheduler,
+                        java.util.function.Function<ItemStack, Map<String,Integer>> readEnchants) {
+        this.plugin = plugin; this.origin = origin; this.readEnchants = readEnchants;
         tasks = new MiningTasks(scheduler);
     }
     void clear() { tasks.clear(); sources.clear(); secondary.clear(); }
@@ -59,7 +62,7 @@ public final class ToolEffectsListener implements Listener {
         Player player = event.getPlayer(); ItemStack tool = player.getInventory().getItemInMainHand();
         if (!eligible(player) || tool.getAmount() != 1 || sources.size() >= 4096) return;
         // One immutable decode per captured break; all original policy checks still apply.
-        Map<String,Integer> enchants = Map.copyOf(plugin.items().read(tool));
+        Map<String,Integer> enchants = Map.copyOf(readEnchants.apply(tool));
         if (level(tool, enchants, "midas") + level(tool, enchants, "fortunate") + level(tool, enchants, "autosmelt")
                 + level(tool, enchants, "veinminer") + level(tool, enchants, "excavator") == 0) return;
         Block block = event.getBlock(); Key key = key(block, player);
