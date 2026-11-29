@@ -2,7 +2,7 @@ name: Web Core password-stage tests
 on:
   push:
     branches: ['arena/**']
-    paths: ['src/main/java/ru/cherdakmd/chrdkregister/RegistrationStore.java', 'src/test/java/ru/cherdakmd/chrdkregister/Web*StageTest.java', 'src/main/java/ru/cherdakmd/chrdkregister/TotpReplayJournal.java', 'src/test/java/ru/cherdakmd/chrdkregister/TotpReplayJournalTest.java', 'src/test/java/ru/cherdakmd/chrdkregister/TotpReplayGuardIntegrationTest.java', '.github/workflows/web-core-check.yml']
+    paths: ['src/main/java/ru/cherdakmd/chrdkregister/RegistrationStore.java', 'src/test/java/ru/cherdakmd/chrdkregister/Web*StageTest.java', 'src/main/java/ru/cherdakmd/chrdkregister/TotpReplayJournal.java', 'src/test/java/ru/cherdakmd/chrdkregister/TotpReplayJournalTest.java', 'src/test/java/ru/cherdakmd/chrdkregister/TotpReplayGuardIntegrationTest.java', 'src/main/java/ru/cherdakmd/chrdkregister/TotpReplayBootstrap.java', 'src/test/java/ru/cherdakmd/chrdkregister/TotpReplayBootstrapTest.java', '.github/workflows/web-core-check.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -19,13 +19,13 @@ jobs:
       - run: python3 .github/scripts/prepare_papi.py
       - name: Check password-stage concurrency and existing store/auth tests
         run: |
-          ./gradlew --no-daemon --no-configuration-cache -Pchrdk.papiJar=build/dependencies/PlaceholderAPI-2.12.3.jar :test --tests 'ru.cherdakmd.chrdkregister.WebPasswordStageTest' --tests 'ru.cherdakmd.chrdkregister.WebTotpStageTest' --tests 'ru.cherdakmd.chrdkregister.TotpReplayJournalTest' --tests 'ru.cherdakmd.chrdkregister.TotpReplayGuardIntegrationTest' --tests 'ru.cherdakmd.chrdkregister.RegisterPluginTest' --tests 'ru.cherdakmd.chrdkregister.OptionalTotpTest' --tests 'ru.cherdakmd.chrdkregister.RewardBoundaryTest' --tests 'ru.cherdakmd.chrdkregister.PresentationUpdateTest' --tests 'ru.cherdakmd.chrdkregister.PluginUpdateServiceTest' --tests 'ru.cherdakmd.chrdkregister.AutoMessagesUpdateTest'
+          ./gradlew --no-daemon --no-configuration-cache -Pchrdk.papiJar=build/dependencies/PlaceholderAPI-2.12.3.jar :test --tests 'ru.cherdakmd.chrdkregister.WebPasswordStageTest' --tests 'ru.cherdakmd.chrdkregister.WebTotpStageTest' --tests 'ru.cherdakmd.chrdkregister.TotpReplayJournalTest' --tests 'ru.cherdakmd.chrdkregister.TotpReplayGuardIntegrationTest' --tests 'ru.cherdakmd.chrdkregister.TotpReplayBootstrapTest' --tests 'ru.cherdakmd.chrdkregister.RegisterPluginTest' --tests 'ru.cherdakmd.chrdkregister.OptionalTotpTest' --tests 'ru.cherdakmd.chrdkregister.RewardBoundaryTest' --tests 'ru.cherdakmd.chrdkregister.PresentationUpdateTest' --tests 'ru.cherdakmd.chrdkregister.PluginUpdateServiceTest' --tests 'ru.cherdakmd.chrdkregister.AutoMessagesUpdateTest'
       - name: Verify test results exist
         run: |
           python3 - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET
-          for name in ('WebPasswordStageTest', 'WebTotpStageTest', 'TotpReplayJournalTest', 'TotpReplayGuardIntegrationTest', 'RegisterPluginTest', 'OptionalTotpTest', 'RewardBoundaryTest', 'PresentationUpdateTest', 'PluginUpdateServiceTest', 'AutoMessagesUpdateTest'):
+          for name in ('WebPasswordStageTest', 'WebTotpStageTest', 'TotpReplayJournalTest', 'TotpReplayGuardIntegrationTest', 'TotpReplayBootstrapTest', 'RegisterPluginTest', 'OptionalTotpTest', 'RewardBoundaryTest', 'PresentationUpdateTest', 'PluginUpdateServiceTest', 'AutoMessagesUpdateTest'):
               root=ET.parse(Path('build/test-results/test') / f'TEST-ru.cherdakmd.chrdkregister.{name}.xml').getroot()
               if int(root.get('tests', '0')) < 1 or any(int(root.get(k, '0')) for k in ('failures','errors','skipped')):
                   raise SystemExit(f'Invalid result for {name}')

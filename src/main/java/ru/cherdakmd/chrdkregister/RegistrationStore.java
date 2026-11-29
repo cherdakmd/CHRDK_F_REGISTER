@@ -1251,6 +1251,24 @@ public final class RegistrationStore {
         return true;
     }
 
+    /** Test-only initial import; caller holds this monitor for the entire bootstrap. */
+    synchronized void seedExperimentalTotpReplayJournal(TotpReplayJournal journal) throws java.io.IOException {
+        if (journal == null || experimentalReplayJournal != null) throw new java.io.IOException("Replay guard unavailable");
+        Map<UUID, Long> seeds = new LinkedHashMap<>();
+        for (PlayerAccount account : data.accounts.values()) {
+            if (account == null || !account.isTotpEnabled()) continue;
+            if (!account.isRegistered() || !validWebUuid(account.uuid) || account.lastTotpStep < -1)
+                throw new java.io.IOException("Replay identity unavailable");
+            UUID id = UUID.fromString(account.uuid);
+            if (seeds.putIfAbsent(id, account.lastTotpStep) != null) throw new java.io.IOException("Duplicate replay identity");
+        }
+        for (var seed : seeds.entrySet()) {
+            if (journal.lastUsed(seed.getKey()) != -1) throw new java.io.IOException("Replay journal must be new");
+            if (seed.getValue() >= 0 && !journal.advance(seed.getKey(), seed.getValue()))
+                throw new java.io.IOException("Replay migration failed");
+        }
+    }
+
     /**
      * Experimental/test-only guarded integration. The caller must already have
      * imported every active account high-water step into the locked journal.
