@@ -89,6 +89,10 @@ public final class RegistrationStore {
     private final Logger logger;
     private final Executor asyncExecutor;
 
+    // Web password-stage work is experimental and never called by the game login path.
+    // It has a separate bounded admission gate; no queued expensive hash operations.
+    private final java.util.concurrent.Semaphore webPasswordSlots = new java.util.concurrent.Semaphore(2);
+    private static final String WEB_DUMMY_HASH = "pbkdf2_sha256$65536$d2ViLWR1bW15LXNhbHQhIQ$HESkEFocMVvuL_5RaP4Myqcs4eN7MX0i6E58zlJZPOY";
     private final Object writeLock = new Object();
     private StoreData data;
     private boolean dirty;
@@ -451,6 +455,7 @@ public final class RegistrationStore {
         account.canonicalName = key;
         account.playerName = playerName;
         if (uuid != null) {
+            if (!uuid.toString().equals(account.uuid)) bumpWebRevision(account);
             account.uuid = uuid.toString();
         }
         if (account.trialConsumed || account.lastGrantAt > 0 || account.passUntil > 0 || account.isRegistered()) consumeTrial(account);
@@ -1100,9 +1105,11 @@ public final class RegistrationStore {
         account.canonicalName = key;
         account.playerName = playerName;
         if (uuid != null) {
+            if (!uuid.toString().equals(account.uuid)) bumpWebRevision(account);
             account.uuid = uuid.toString();
         }
         account.passwordHash = PasswordHasher.hash(rawPassword);
+        bumpWebRevision(account);
         account.registeredAt = nowMillis;
         account.trialConsumed = true;
         if (uuid != null) data.trialUsedUuids.add(uuid.toString());
@@ -1131,6 +1138,58 @@ public final class RegistrationStore {
         return PasswordHasher.verify(rawPassword, account.passwordHash);
     }
 
+    /**
+     * Experimental password stage, package-private and not an addon API or a login.
+     * A true result is NOT authorization: Core throttle/CAPTCHA, VK/TOTP, bans,
+     * HTTPS and an atomic final account recheck are not implemented here. Never expose
+     * this method to HTTP on its own. Password hashing runs outside this monitor.
+     */
+    boolean checkWebPasswordStage(String playerName, String rawPassword) {
+        return checkWebPasswordStage(playerName, rawPassword, PasswordHasher::verify);
+    }
+
+    // Injected verifier is package-private solely for deterministic concurrency tests.
+    boolean checkWebPasswordStage(String playerName, String rawPassword,
+                                  java.util.function.BiPredicate<String, String> verify) {
+        if (playerName == null || !playerName.matches("[A-Za-z0-9_]{1,16}") || rawPassword == null
+                || rawPassword.isEmpty() || rawPassword.length() > 1024 || verify == null) return false;
+        if (!webPasswordSlots.tryAcquire()) return false;
+        try {
+            PlayerAccount candidate;
+            String hash;
+            long revision;
+            synchronized (this) {
+                candidate = data.accounts.get(canonicalName(playerName));
+                if (candidate == null || !candidate.isRegistered() || candidate.loginFrozen
+                        || candidate.webSecurityRevision == Long.MAX_VALUE || !validWebUuid(candidate.uuid)) {
+                    candidate = null;
+                    hash = WEB_DUMMY_HASH;
+                    revision = -1;
+                } else {
+                    hash = candidate.passwordHash;
+                    revision = candidate.webSecurityRevision;
+                }
+            }
+            boolean correct;
+            try { correct = verify.test(rawPassword, hash); }
+            catch (RuntimeException error) { return false; }
+            synchronized (this) {
+                PlayerAccount current = data.accounts.get(canonicalName(playerName));
+                return correct && candidate != null && current == candidate && current.isRegistered()
+                        && !current.loginFrozen && current.webSecurityRevision == revision
+                        && current.webSecurityRevision != Long.MAX_VALUE && validWebUuid(current.uuid);
+            }
+        } finally { webPasswordSlots.release(); }
+    }
+    private static boolean validWebUuid(String value) {
+        try { return value != null && UUID.fromString(value).toString().equals(value); }
+        catch (IllegalArgumentException error) { return false; }
+    }
+    private static void bumpWebRevision(PlayerAccount account) {
+        // Saturating is fail-closed instead of permitting ABA through overflow.
+        if (account.webSecurityRevision != Long.MAX_VALUE) account.webSecurityRevision++;
+    }
+
     public synchronized boolean changePassword(String playerName, String oldPassword, String newPassword) {
         if (!verifyPassword(playerName, oldPassword)) {
             return false;
@@ -1138,6 +1197,7 @@ public final class RegistrationStore {
         PlayerAccount account = data.accounts.get(canonicalName(playerName));
         if (account == null) return false;
         account.passwordHash = PasswordHasher.hash(newPassword);
+        bumpWebRevision(account);
         markDirtyNow();
         return true;
     }
@@ -1149,6 +1209,7 @@ public final class RegistrationStore {
         account.trialConsumed = true;
         if (account.uuid != null && !account.uuid.isBlank()) data.trialUsedUuids.add(account.uuid);
         account.passwordHash = "";
+        bumpWebRevision(account);
         account.registeredAt = 0;
         account.totpSecret = "";
         account.totpEnabledAt = 0;
@@ -1177,6 +1238,7 @@ public final class RegistrationStore {
             return false;
         }
         account.totpSecret = base32Secret.trim();
+        bumpWebRevision(account);
         account.totpEnabledAt = nowMillis;
         account.lastTotpStep = verifiedStep;
         markDirtyNow();
@@ -1191,6 +1253,7 @@ public final class RegistrationStore {
         PlayerAccount account = data.accounts.get(canonicalName(playerName));
         if (account == null || !account.isTotpEnabled()) return false;
         account.totpSecret = "";
+        bumpWebRevision(account);
         account.totpEnabledAt = 0;
         account.lastTotpStep = -1;
         markDirtyNow();
@@ -1215,6 +1278,7 @@ public final class RegistrationStore {
             return false;
         }
         account.lastTotpStep = matchedStep.getAsLong();
+        bumpWebRevision(account);
         markDirtyNow();
         return true;
     }
@@ -1276,6 +1340,7 @@ public final class RegistrationStore {
         if (account == null) return;
         account.playerName = playerName;
         if (uuid != null) {
+            if (!uuid.toString().equals(account.uuid)) bumpWebRevision(account);
             account.uuid = uuid.toString();
         }
         if (ipAddress != null && !ipAddress.isBlank()) {
@@ -1326,6 +1391,7 @@ public final class RegistrationStore {
         PlayerAccount account = data.accounts.get(canonicalName(playerName));
         if (account == null) return false;
         boolean had = !account.sessions.isEmpty() || !account.lastAuthIp.isEmpty();
+        bumpWebRevision(account);
         account.sessions.clear();
         account.lastAuthIp = "";
         account.lastAuthAt = 0;
@@ -1345,6 +1411,7 @@ public final class RegistrationStore {
         if (playerName == null || playerName.isBlank()) return false;
         PlayerAccount account = data.accounts.get(canonicalName(playerName));
         if (account == null || !account.isRegistered()) return false;
+        bumpWebRevision(account);
         account.loginFrozen = frozen;
         account.loginFrozenAt = frozen ? nowMillis : 0L;
         markDirtyNow();
@@ -1365,6 +1432,7 @@ public final class RegistrationStore {
         if (account == null) return false;
         boolean removed = account.sessions.removeIf(entry -> ipAddress.equals(entry.ip));
         if (removed) {
+            bumpWebRevision(account);
             if (ipAddress.equals(account.lastAuthIp)) {
                 account.lastAuthIp = "";
                 account.lastAuthAt = 0;
@@ -2401,6 +2469,8 @@ public final class RegistrationStore {
         public int lastGrantDays;
         /** 1.4.184: длительность последней награды в часах (награды больше не в сутках). */
         public int lastGrantHours;
+        // In-memory only: restart invalidates all future web sessions.
+        private transient long webSecurityRevision;
         public String passwordHash = "";
         public long registeredAt;
         public String totpSecret = "";
