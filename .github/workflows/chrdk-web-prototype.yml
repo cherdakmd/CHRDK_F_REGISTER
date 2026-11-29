@@ -1,4 +1,4 @@
-name: CHRDK Web prototype (local-only)
+name: CHRDK Web read-only OBT
 on:
   push:
     branches: ['arena/**']
@@ -30,25 +30,25 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET, zipfile, hashlib
-          for cls in ('CommunityStoreTest', 'ReleaseFeedTest'):
+          for cls in ('CommunityStoreTest', 'ReleaseFeedTest', 'ReadOnlyHttpServerTest'):
               path = Path('web/build/test-results/test') / f'TEST-ru.cherdakmd.chrdkweb.{cls}.xml'
               root = ET.parse(path).getroot()
               if int(root.get('tests', 0)) < 1 or any(int(root.get(key, 0)) for key in ('skipped','failures','errors')):
                   raise SystemExit(f'Missing/failed tests: {path}')
-          jar=Path('web/build/libs/chrdk-web-0.1.0-dev.jar')
+          jar=Path('web/build/libs/chrdk-web-0.2.0-obt.jar')
           with zipfile.ZipFile(jar) as z:
               names=set(z.namelist())
               required={'plugin.yml','config.yml','site/index.html','site/style.css','site/app.js','site/hero.png','ru/cherdakmd/chrdkweb/WebPlugin.class','ru/cherdakmd/chrdkweb/CommunityStore.class'}
               if not required.issubset(names): raise SystemExit('Missing JAR entries: '+str(required-names))
               if any(n.startswith(('org/bukkit/', 'com/google/gson/')) for n in names): raise SystemExit('Unexpected bundled API stubs or Gson')
               config=z.read('config.yml').decode()
-              if 'enabled: false' not in config or "host: '127.0.0.1'" not in config: raise SystemExit('Unsafe default configuration')
-              if 'version: 0.1.0-dev' not in z.read('plugin.yml').decode(): raise SystemExit('Unexpected plugin version')
+              if 'enabled: false' not in config or 'public-read-only: false' not in config or "host: '127.0.0.1'" not in config: raise SystemExit('Unsafe default configuration')
+              if 'version: 0.2.0-obt' not in z.read('plugin.yml').decode(): raise SystemExit('Unexpected plugin version')
           print('SHA256', hashlib.sha256(jar.read_bytes()).hexdigest(), jar.name)
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: chrdk-web-0.1.0-dev-local-only
-          path: web/build/libs/chrdk-web-0.1.0-dev.jar
+          name: chrdk-web-0.2.0-obt-read-only
+          path: web/build/libs/chrdk-web-0.2.0-obt.jar
           if-no-files-found: error
           retention-days: 14

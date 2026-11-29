@@ -7,6 +7,10 @@ import java.util.UUID;
 /** HTTP smoke check when run against a narrow Bukkit stub, not a Purpur integration test. */
 public final class HttpWebChecks {
  public static void main(String[] args) throws Exception {
+  assert WebPlugin.validHost("127.0.0.1",false);
+  assert !WebPlugin.validHost("0.0.0.0",false);
+  assert WebPlugin.validHost("0.0.0.0",true);
+  assert !WebPlugin.validHost("example.com",true);
   Path folder=Files.createTempDirectory("web-http-"); System.setProperty("web.test.directory",folder.toString());
   try(var community=new CommunityStore(folder.resolve("community"))) {
     var id=new CommunityStore.Identity(UUID.randomUUID(),"TestPlayer");

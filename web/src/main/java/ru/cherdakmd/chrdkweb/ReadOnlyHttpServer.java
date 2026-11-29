@@ -1,0 +1,142 @@
+package ru.cherdakmd.chrdkweb;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
+
+/** Small, deliberately limited public read-only HTTP service. Never handles secrets or writes. */
+final class ReadOnlyHttpServer implements AutoCloseable {
+    static final int MAX_HEADER = 8192;
+    static final long LIFETIME_MILLIS = 8000;
+    record Response(int status, String type, byte[] body) { }
+    private final ServerSocket listener;
+    private final Function<String, Response> router;
+    private final long lifetimeMillis;
+    private final int idleTimeoutMillis;
+    private final ThreadPoolExecutor workers;
+    private final ScheduledExecutorService deadlines;
+    private final Thread acceptor;
+    private final RateLimits limits = new RateLimits();
+    private volatile boolean closed;
+    private final java.util.Set<Socket> sockets = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    ReadOnlyHttpServer(InetAddress address, int port, Function<String, Response> router) throws IOException {
+        this(address, port, router, LIFETIME_MILLIS, 3000);
+    }
+    ReadOnlyHttpServer(InetAddress address, int port, Function<String, Response> router, long lifetimeMillis, int idleTimeoutMillis) throws IOException {
+        if(lifetimeMillis <= 0 || idleTimeoutMillis <= 0) throw new IllegalArgumentException("invalid timeout");
+        this.lifetimeMillis=lifetimeMillis;
+        this.idleTimeoutMillis=idleTimeoutMillis;
+        this.router=router;
+        listener = new ServerSocket();
+        try {
+            listener.setReuseAddress(false);
+            listener.bind(new InetSocketAddress(address,port),32);
+        } catch (IOException e) { listener.close(); throw e; }
+        workers = new ThreadPoolExecutor(4,4,0,TimeUnit.SECONDS,new ArrayBlockingQueue<>(16),r -> daemon(r,"chrdk-web-client"));
+        deadlines = Executors.newSingleThreadScheduledExecutor(r -> daemon(r,"chrdk-web-deadline"));
+        acceptor=daemon(this::acceptLoop,"chrdk-web-accept");
+    }
+    static Thread daemon(Runnable runnable, String name) { Thread t=new Thread(runnable,name); t.setDaemon(true); return t; }
+    void start() { acceptor.start(); }
+    int port() { return listener.getLocalPort(); }
+    private void acceptLoop() {
+        while (!closed) {
+            Socket socket=null;
+            try {
+                socket=listener.accept();
+                if (closed || !limits.allow(socket.getInetAddress().getHostAddress())) { socket.close(); continue; }
+                socket.setSoTimeout(idleTimeoutMillis);
+                sockets.add(socket);
+                if (closed) { sockets.remove(socket); closeQuietly(socket); continue; }
+                Socket client=socket;
+                ScheduledFuture<?> timeout=deadlines.schedule(() -> closeQuietly(client), lifetimeMillis, TimeUnit.MILLISECONDS);
+                try {
+                    workers.execute(() -> { try { serve(client); } finally { timeout.cancel(false); sockets.remove(client); closeQuietly(client); } });
+                } catch (RuntimeException overloaded) { timeout.cancel(false); sockets.remove(client); closeQuietly(client); }
+            } catch (IOException | RuntimeException error) { if (socket != null) { sockets.remove(socket); closeQuietly(socket); } }
+        }
+    }
+    private void serve(Socket socket) {
+        try {
+            String header=readHeader(socket.getInputStream());
+            if (header == null) { write(socket, error(400,"Bad request")); return; }
+            String[] lines=header.split("\r\n",-1);
+            String[] request=lines[0].split(" ",-1);
+            if (request.length!=3 || !request[2].equals("HTTP/1.1") && !request[2].equals("HTTP/1.0") || !request[1].startsWith("/") || request[1].startsWith("//") || request[1].length()>2048) { write(socket,error(400,"Bad request")); return; }
+            if (!request[0].equals("GET")) { write(socket,error(405,"Method not allowed")); return; }
+            boolean host=false;
+            for (int i=1;i<lines.length;i++) {
+                String line=lines[i]; if (line.isEmpty()) continue;
+                int colon=line.indexOf(':');
+                if (colon<1 || line.charAt(0)==' ' || line.charAt(0)=='\t') { write(socket,error(400,"Bad request")); return; }
+                String key=line.substring(0,colon).toLowerCase(Locale.ROOT);
+                if (!key.matches("[a-z0-9-]+")) { write(socket,error(400,"Bad request")); return; }
+                if (key.equals("host")) { if (host || line.substring(colon+1).isBlank()) { write(socket,error(400,"Bad request")); return; } host=true; }
+                if (key.equals("transfer-encoding") || key.equals("content-length") && !line.substring(colon+1).trim().equals("0")) { write(socket,error(400,"Request body not allowed")); return; }
+            }
+            if (request[2].equals("HTTP/1.1") && !host) { write(socket,error(400,"Host required")); return; }
+            String path=request[1].split("\\?",2)[0];
+            Response response=router.apply(path);
+            write(socket,response == null ? error(404,"Not found") : response);
+        } catch (IOException | RuntimeException ignored) { /* client failure; no sensitive request logging */ }
+    }
+    private static String readHeader(InputStream input) throws IOException {
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        int state=0;
+        while (out.size()<MAX_HEADER) {
+            int b=input.read(); if (b<0) return null;
+            if (b>126 || b<32 && b!=13 && b!=10 && b!=9) return null;
+            out.write(b);
+            state = switch (state) { case 0 -> b==13?1:0; case 1 -> b==10?2:b==13?1:0; case 2 -> b==13?3:0; default -> b==10?4:0; };
+            if (state==4) return out.toString(StandardCharsets.US_ASCII);
+        }
+        return null;
+    }
+    private static Response error(int status,String message) { return new Response(status,"text/plain; charset=utf-8",message.getBytes(StandardCharsets.UTF_8)); }
+    private static void write(Socket socket,Response response) throws IOException {
+        String reason=switch(response.status()) { case 200 -> "OK"; case 400 -> "Bad Request"; case 404 -> "Not Found"; case 405 -> "Method Not Allowed"; case 503 -> "Service Unavailable"; default -> "Error"; };
+        String header="HTTP/1.1 "+response.status()+" "+reason+"\r\nContent-Type: "+response.type()+"\r\nContent-Length: "+response.body().length+"\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'\r\n"+(response.status()==405?"Allow: GET\r\n":"")+"\r\n";
+        var output=socket.getOutputStream(); output.write(header.getBytes(StandardCharsets.US_ASCII)); output.write(response.body()); output.flush();
+    }
+    private static void closeQuietly(Socket socket) { try {socket.close();} catch(IOException ignored){} }
+    @Override public void close() {
+        closed=true; try {listener.close();} catch(IOException ignored){}
+        for (Socket socket:sockets) closeQuietly(socket);
+        workers.shutdownNow(); deadlines.shutdownNow();
+        if (Thread.currentThread()!=acceptor) try {acceptor.join(1000);} catch(InterruptedException e){Thread.currentThread().interrupt();}
+    }
+    static final class RateLimits {
+        private static final long WINDOW=TimeUnit.MINUTES.toNanos(1);
+        private final Map<String,Window> ips=new LinkedHashMap<>(128,0.75f,true);
+        private Window global=new Window(System.nanoTime(),0);
+        private record Window(long start, int count) { }
+        synchronized boolean allow(String ip) {
+            long now=System.nanoTime();
+            if (now-global.start()>WINDOW) global=new Window(now,0);
+            if(global.count()>=600) return false;
+            Window entry=ips.get(ip);
+            if(entry==null || now-entry.start()>WINDOW) entry=new Window(now,0);
+            if(entry.count()>=60) return false;
+            ips.put(ip,new Window(entry.start(),entry.count()+1));
+            if(ips.size()>4096) ips.remove(ips.keySet().iterator().next());
+            global=new Window(global.start(),global.count()+1);
+            return true;
+        }
+    }
+}
