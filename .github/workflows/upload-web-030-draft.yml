@@ -1,0 +1,52 @@
+name: Upload verified Web 0.3.0 draft assets
+on:
+  push:
+    branches: ['arena/a18c6cc7-chrdk-f-register']
+    paths: ['.github/workflows/upload-web-030-draft.yml']
+permissions:
+  contents: write
+jobs:
+  upload:
+    if: startsWith(github.event.head_commit.message, 'Upload verified Web 0.3.0 draft assets')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Verify candidate provenance and upload to the existing draft only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF_NAME" = 'arena/a18c6cc7-chrdk-f-register'
+          source='a3e6de72b2bf46b7a81ac9c4e141900cf83215f6'
+          git merge-base --is-ancestor "$source" HEAD
+          git diff --quiet "$source" HEAD -- web docs/releases/web-0.3.0-obt.md
+          git log -1 --format=%B -- deliverables/chrdk-web-0.3.0-obt.jar | grep -Fx "Add Web 0.3.0 read-only candidate from $source"
+          (cd deliverables && sha256sum -c SHA256SUMS-web-0.3.0-obt.txt)
+          gh api repos/$GITHUB_REPOSITORY/releases/462729899 > /tmp/web-release.json
+          jq -e --arg source "$source" '.id == 462729899 and .tag_name == "web-0.3.0-obt" and .target_commitish == $source and .draft == true and .prerelease == true and (.assets | length == 0)' /tmp/web-release.json > /dev/null
+          gh release upload web-0.3.0-obt deliverables/chrdk-web-0.3.0-obt.jar deliverables/SHA256SUMS-web-0.3.0-obt.txt
+      - name: Verify uploaded asset names, sizes and SHA-256
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api repos/$GITHUB_REPOSITORY/releases/462729899 > /tmp/web-release.json
+          python3 - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          release=json.loads(Path('/tmp/web-release.json').read_text())
+          if not release['draft'] or not release['prerelease']: raise SystemExit('Release is no longer a draft prerelease')
+          expected={p.name:p for p in (Path('deliverables/chrdk-web-0.3.0-obt.jar'),Path('deliverables/SHA256SUMS-web-0.3.0-obt.txt'))}
+          assets=release['assets']
+          if len(assets)!=len(expected) or {a['name'] for a in assets}!=set(expected): raise SystemExit('Unexpected release assets')
+          for asset in assets:
+              data=expected[asset['name']].read_bytes()
+              digest='sha256:'+hashlib.sha256(data).hexdigest()
+              if asset['state']!='uploaded' or asset['size']!=len(data) or asset.get('digest')!=digest:
+                  raise SystemExit('Asset mismatch: '+asset['name'])
+              print(f"Verified {asset['name']} {digest}")
+          PY
