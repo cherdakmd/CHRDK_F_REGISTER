@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Read-only site preview, not the Java addon and never suitable for production."""
+import http.server
+import json
+import re
+import socketserver
+import threading
+import time
+import urllib.request
+from pathlib import Path
+
+SITE = Path(__file__).resolve().parents[1] / 'src/main/resources/site'
+URL = 'https://api.github.com/repos/cherdakmd/CHRDK_F_REGISTER/releases?per_page=10'
+PREFIX = 'https://github.com/cherdakmd/CHRDK_F_REGISTER/releases/tag/'
+FILES = {'/': ('index.html', 'text/html; charset=utf-8'), '/index.html': ('index.html', 'text/html; charset=utf-8'), '/style.css': ('style.css', 'text/css; charset=utf-8'), '/app.js': ('app.js', 'text/javascript; charset=utf-8'), '/hero.png': ('hero.png', 'image/png')}
+latest = b'{"releases":[]}'
+
+def refresh():
+    global latest
+    while True:
+        try:
+            request = urllib.request.Request(URL, headers={'User-Agent':'CHRDK-Web-Preview', 'Accept':'application/vnd.github+json'})
+            # Direct fixed HTTPS origin; redirects are not followed, and response size is bounded.
+            class NoRedirect(urllib.request.HTTPRedirectHandler):
+                def redirect_request(self, req, fp, code, msg, headers, newurl): return None
+            with urllib.request.build_opener(NoRedirect).open(request, timeout=5) as response:
+                body = response.read(1048577)
+            if len(body) > 1048576: raise ValueError('too large')
+            entries = json.loads(body)
+            if not isinstance(entries, list): raise ValueError('unexpected release response')
+            result=[]
+            for item in entries:
+                if not isinstance(item,dict) or item.get('draft') is not False or not isinstance(item.get('prerelease'),bool): continue
+                tag=item.get('tag_name')
+                if not isinstance(tag,str) or not re.fullmatch(r'[A-Za-z0-9._-]{1,100}',tag):continue
+                name=item.get('name')
+                title=(name if isinstance(name,str) and name.strip() else tag)[:150]
+                date=item.get('published_at'); date=date[:40] if isinstance(date,str) else ''
+                result.append({'title':title,'url':PREFIX+tag,'publishedAt':date,'prerelease':item['prerelease']})
+                if len(result)==3:break
+            latest=json.dumps({'releases':result},ensure_ascii=False).encode()
+        except Exception:
+            pass
+        time.sleep(600)
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        path=self.path.split('?',1)[0]
+        if path == '/api/news': body,mime=latest,'application/json; charset=utf-8'
+        elif path == '/api/forum': body,mime=b'{"available":false,"topics":[]}', 'application/json; charset=utf-8'
+        elif path in FILES:
+            name,mime=FILES[path]; body=(SITE/name).read_bytes()
+        else: self.send_error(404);return
+        self.send_response(200)
+        self.send_header('Content-Type',mime)
+        self.send_header('Content-Length',str(len(body)))
+        self.send_header('X-Content-Type-Options','nosniff')
+        self.send_header('Content-Security-Policy',"default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'")
+        self.send_header('Cache-Control','no-store')
+        self.end_headers();self.wfile.write(body)
+    def do_POST(self): self.send_error(405)
+
+if __name__ == '__main__':
+    import argparse
+    p=argparse.ArgumentParser();p.add_argument('--host',default='127.0.0.1');p.add_argument('--port',default=4173,type=int);a=p.parse_args()
+    threading.Thread(target=refresh,daemon=True).start()
+    print('Read-only prototype; no login/forum/feedback. Never expose on a real host.',flush=True)
+    with http.server.ThreadingHTTPServer((a.host,a.port),Handler) as server: server.serve_forever()

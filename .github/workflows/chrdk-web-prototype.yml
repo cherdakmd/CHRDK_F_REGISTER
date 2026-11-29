@@ -1,0 +1,54 @@
+name: CHRDK Web prototype (local-only)
+on:
+  push:
+    branches: ['arena/**']
+    paths: ['web/**', '.github/workflows/chrdk-web-prototype.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  prototype:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Test website interface
+        run: |
+          npm ci --prefix web --ignore-scripts --no-audit --no-fund
+          npm test --prefix web
+      - name: Compile and test against real Purpur API
+        run: ./gradlew --no-daemon --no-configuration-cache -p web clean test jar
+      - name: Verify test reports and packaged safety defaults
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET, zipfile, hashlib
+          for cls in ('CommunityStoreTest', 'ReleaseFeedTest'):
+              path = Path('web/build/test-results/test') / f'TEST-ru.cherdakmd.chrdkweb.{cls}.xml'
+              root = ET.parse(path).getroot()
+              if int(root.get('tests', 0)) < 1 or any(int(root.get(key, 0)) for key in ('skipped','failures','errors')):
+                  raise SystemExit(f'Missing/failed tests: {path}')
+          jar=Path('web/build/libs/chrdk-web-0.1.0-dev.jar')
+          with zipfile.ZipFile(jar) as z:
+              names=set(z.namelist())
+              required={'plugin.yml','config.yml','site/index.html','site/style.css','site/app.js','site/hero.png','ru/cherdakmd/chrdkweb/WebPlugin.class','ru/cherdakmd/chrdkweb/CommunityStore.class'}
+              if not required.issubset(names): raise SystemExit('Missing JAR entries: '+str(required-names))
+              if any(n.startswith(('org/bukkit/', 'com/google/gson/')) for n in names): raise SystemExit('Unexpected bundled API stubs or Gson')
+              config=z.read('config.yml').decode()
+              if 'enabled: false' not in config or "host: '127.0.0.1'" not in config: raise SystemExit('Unsafe default configuration')
+              if 'version: 0.1.0-dev' not in z.read('plugin.yml').decode(): raise SystemExit('Unexpected plugin version')
+          print('SHA256', hashlib.sha256(jar.read_bytes()).hexdigest(), jar.name)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chrdk-web-0.1.0-dev-local-only
+          path: web/build/libs/chrdk-web-0.1.0-dev.jar
+          if-no-files-found: error
+          retention-days: 14

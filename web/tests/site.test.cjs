@@ -1,0 +1,52 @@
+'use strict';
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const {JSDOM} = require('jsdom');
+const fs = require('node:fs');
+const path = require('node:path');
+const dir = path.join(__dirname, '../src/main/resources/site');
+const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
+const js = fs.readFileSync(path.join(dir, 'app.js'), 'utf8');
+async function setup(fetch) {
+ const dom = new JSDOM(html, {url:'https://preview.example/', runScripts:'outside-only'});
+ dom.window.fetch = fetch;
+ dom.window.eval(js);
+ await new Promise(r => setTimeout(r, 30));
+ return dom;
+}
+test('released news uses text nodes, labels prerelease and ignores unsafe links', async () => {
+ const dom = await setup(async () => ({ok:true,json:async()=>({releases:[
+  {title:'<img src=x onerror=alert(1)>',url:'https://github.com/cherdakmd/CHRDK_F_REGISTER/releases/tag/rc.63',prerelease:true,publishedAt:'2026-01-01T00:00:00Z'},
+  {title:'Bad',url:'https://evil.invalid/a',prerelease:false,publishedAt:''}
+ ]})}));
+ const feed=dom.window.document.querySelector('#news-feed');
+ assert.equal(feed.querySelectorAll('.news-card').length,1);
+ assert.equal(feed.querySelector('h3').textContent, '<img src=x onerror=alert(1)>');
+ assert.equal(feed.querySelector('h3 img'), null);
+ assert.equal(feed.querySelector('.badge').textContent, 'ПРЕРЕЛИЗ');
+ assert.match(feed.querySelector('a').href, /^https:\/\/github\.com\//);
+ dom.window.close();
+});
+test('without news backend, it does not invent content; unavailable features explain state', async () => {
+ const dom=await setup(async()=>{ throw new Error('offline'); });
+ assert.match(dom.window.document.querySelector('#news-feed').textContent, /временно недоступны/);
+ dom.window.document.querySelector('.disabled-action').click();
+ assert.equal(dom.window.document.querySelector('#notice').hidden,false);
+ assert.match(dom.window.document.querySelector('#notice').textContent,/после безопасного подключения входа/);
+ assert.equal(dom.window.document.querySelectorAll('input[type=password]').length, 0);
+ dom.window.close();
+});
+
+test('forum is read only and renders user content as text, not markup', async () => {
+ const dom=await setup(async url => ({ok:true,json:async()=>url==='/api/forum' ? {topics:[{title:'<img src=x>',body:'<script>alert(1)</script>',author:'Alice',createdAt:'2026-01-01T00:00:00Z',replies:[{author:'Bob',body:'<b>hello</b>'}]}]} : {releases:[]}}));
+ const forum=dom.window.document.querySelector('#forum-feed');
+ assert.equal(forum.querySelectorAll('.topic-card').length,1);
+ assert.equal(forum.querySelector('h3').textContent,'<img src=x>');
+ assert.equal(forum.querySelector('h3 img'),null);
+ assert.equal(forum.querySelector('.topic-body').textContent,'<script>alert(1)</script>');
+ assert.equal(forum.querySelector('.topic-body script'),null);
+ assert.equal(forum.querySelector('.topic-reply p').textContent,'<b>hello</b>');
+ assert.equal(forum.querySelector('.topic-reply p b'),null);
+ assert.equal(dom.window.document.querySelectorAll('input[type=password]').length,0);
+ dom.window.close();
+});

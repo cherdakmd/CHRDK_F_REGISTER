@@ -1,0 +1,6 @@
+name: CHRDK_Web
+version: ${version}
+main: ru.cherdakmd.chrdkweb.WebPlugin
+api-version: '26.3'
+author: cherdakmd
+description: "Экспериментальный локальный просмотр сайта CHRDK"
