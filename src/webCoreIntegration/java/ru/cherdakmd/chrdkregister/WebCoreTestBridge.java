@@ -8,6 +8,11 @@ import java.util.logging.Logger;
 /** TEST FIXTURE ONLY; deliberately does not expose a production Core API. */
 public final class WebCoreTestBridge implements AutoCloseable {
     public record Identity(UUID id, String name, long revision, UUID epoch) { }
+    public static final class Proof {
+        private final RegistrationStore.WebCredentialProof value;
+        private Proof(RegistrationStore.WebCredentialProof value) { this.value=value; }
+        @Override public String toString() { return "Proof[redacted]"; }
+    }
     private final RegistrationStore store;
     private final TotpReplayBootstrap guard;
     public WebCoreTestBridge(Path root, UUID id) throws IOException {
@@ -25,6 +30,25 @@ public final class WebCoreTestBridge implements AutoCloseable {
         var proof=store.createExperimentalWebProof("Alice",password,null,1_800_000_000_000L,0);
         var identity=store.consumeExperimentalWebProof(proof);
         return identity == null ? null : new Identity(identity.accountId(),identity.playerName(),identity.securityRevision(),identity.coreEpoch());
+    }
+    public Proof prepare(String password) {
+        var proof=store.createExperimentalWebProof("Alice",password,null,1_800_000_000_000L,0);
+        return proof == null ? null : new Proof(proof);
+    }
+    /**
+     * TEST ONLY: consume and issue under the Core monitor, in the fixed order
+     * Core -> sessions. The callback must be a short, trusted in-memory action;
+     * never perform network, disk, arbitrary plugin calls or await other threads.
+     * A throwing callback consumes the proof; it must not publish a partial result.
+     * This does not check VK, bans, throttle or permissions.
+     */
+    public <T> T complete(Proof proof, java.util.function.Function<Identity,T> issue) {
+        java.util.Objects.requireNonNull(issue);
+        synchronized (store) {
+            var identity=store.consumeExperimentalWebProof(proof == null ? null : proof.value);
+            if (identity == null) return null;
+            return issue.apply(new Identity(identity.accountId(),identity.playerName(),identity.securityRevision(),identity.coreEpoch()));
+        }
     }
     public boolean valid(Identity identity) {
         return identity != null && store.experimentalWebIdentityValid(identity.id(),identity.name(),identity.revision(),identity.epoch());

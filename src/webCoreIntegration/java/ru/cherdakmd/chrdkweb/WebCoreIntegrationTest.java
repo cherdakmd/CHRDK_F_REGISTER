@@ -3,6 +3,11 @@ package ru.cherdakmd.chrdkweb;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import ru.cherdakmd.chrdkregister.WebCoreTestBridge;
@@ -26,6 +31,46 @@ class WebCoreIntegrationTest {
             core.changePassword();
             assertNull(sessions.authenticate(issued.sessionToken(),p -> check(core,p)));
             assertNotNull(core.login("changed"));
+        }
+    }
+    @Test void staleProofAndFailedIssuanceCannotBeReused() throws Exception {
+        try (var core=new WebCoreTestBridge(root,UUID.randomUUID()); var sessions=new WebSessions(1,1)) {
+            var stale=core.prepare("secret"); assertNotNull(stale);
+            core.freeze(true); core.freeze(false);
+            var called=new AtomicBoolean();
+            assertNull(core.complete(stale, identity -> { called.set(true); return sessions.issue(principal(identity),Duration.ofHours(1)); }));
+            assertFalse(called.get());
+            var first=core.prepare("secret");
+            assertNotNull(core.complete(first, identity -> sessions.issue(principal(identity),Duration.ofHours(1))));
+            assertNull(core.complete(first, identity -> sessions.issue(principal(identity),Duration.ofHours(1))));
+            var full=core.prepare("secret"); assertNotNull(full);
+            assertThrows(IllegalStateException.class, () -> core.complete(full, identity -> sessions.issue(principal(identity),Duration.ofHours(1))));
+            assertNull(core.complete(full, identity -> sessions.issue(principal(identity),Duration.ofHours(1))));
+        }
+    }
+    @Test void securityChangeCannotInterleaveBetweenConsumptionAndIssuance() throws Exception {
+        try (var core=new WebCoreTestBridge(root,UUID.randomUUID()); var sessions=new WebSessions(2,2);
+             var executor=Executors.newFixedThreadPool(2)) {
+            var proof=core.prepare("secret"); assertNotNull(proof);
+            var inside=new CountDownLatch(1); var release=new CountDownLatch(1); var changeStarted=new CountDownLatch(1);
+            try {
+                // The blocking callback is a deliberate test probe, forbidden in real integration.
+                var issuance=executor.submit(() -> core.complete(proof, identity -> {
+                    inside.countDown();
+                    try { if (!release.await(5,TimeUnit.SECONDS)) throw new AssertionError("test timed out"); }
+                    catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new AssertionError(e); }
+                    return sessions.issue(principal(identity),Duration.ofHours(1));
+                }));
+                assertTrue(inside.await(5,TimeUnit.SECONDS));
+                var change=executor.submit(() -> { changeStarted.countDown(); core.changePassword(); });
+                assertTrue(changeStarted.await(5,TimeUnit.SECONDS));
+                assertThrows(TimeoutException.class, () -> change.get(250,TimeUnit.MILLISECONDS));
+                release.countDown();
+                var issued=issuance.get(5,TimeUnit.SECONDS); assertNotNull(issued);
+                change.get(5,TimeUnit.SECONDS);
+                assertNull(sessions.authenticate(issued.sessionToken(),p -> check(core,p)));
+                assertNotNull(core.login("changed"));
+            } finally { release.countDown(); }
         }
     }
     @Test void freezeEvenIfRevertedAndCoreRestartInvalidateOldSession() throws Exception {

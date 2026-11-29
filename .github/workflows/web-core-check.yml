@@ -48,7 +48,7 @@ jobs:
                   raise SystemExit(f'Invalid result for {name}')
           report=Path('build/test-results/webCoreIntegrationTest/TEST-ru.cherdakmd.chrdkweb.WebCoreIntegrationTest.xml')
           root=ET.parse(report).getroot()
-          if int(root.get('tests','0')) < 2 or any(int(root.get(k,'0')) for k in ('failures','errors','skipped')):
+          if int(root.get('tests','0')) < 4 or any(int(root.get(k,'0')) for k in ('failures','errors','skipped')):
               raise SystemExit('Invalid Core/web integration report')
           PY
 
