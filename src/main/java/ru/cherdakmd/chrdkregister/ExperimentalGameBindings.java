@@ -35,6 +35,26 @@ final class ExperimentalGameBindings {
         Pending attempt=pending.get(player);
         if (attempt != null) attempt.credential=store.experimentalGameCredential(player.getName(),player.getUniqueId());
     }
+    /**
+     * Bridge exactly the mandatory TOTP enrollment performed by AccessManager.
+     * Validate the password evidence before enabling the factor and refresh it only
+     * for this successful security revision change, under the same Core monitor.
+     * This never manufactures evidence for IP-session restoration or a stale attempt.
+     * The game operation still runs even if the experimental observation is refused.
+     */
+    boolean enableRequiredTotp(Player player, String secret, long step, long now) {
+        synchronized (store) {
+            synchronized (this) {
+                Pending attempt=pending.get(player);
+                boolean eligible=attempt != null && store.experimentalGameCredentialValid(
+                        attempt.credential,player.getName(),player.getUniqueId());
+                boolean enabled=store.enableTotp(player.getName(),secret,step,now);
+                if (enabled && eligible)
+                    attempt.credential=store.experimentalGameCredential(player.getName(),player.getUniqueId());
+                return enabled;
+            }
+        }
+    }
     /** Only called after the game's completed-auth path, never on IP session restore. */
     void completed(Player player, boolean vkClear) {
         synchronized (store) {

@@ -93,7 +93,7 @@ class ExperimentalGameBindingsIntegrationTest {
             assertEquals(id,f.bindings.resolve("Alice").orElseThrow().id());
         }
     }
-    @Test void requiredEnrollmentDoesNotConfirmStalePasswordEvidence() {
+    @Test void registrationWithRequiredEnrollmentConfirmsAfterTotp() {
         try (var f=new Fixture(false,0,false,false,true)) {
             f.access.onPlayerJoin(f.player);
             assertTrue(f.access.handleRegisterCommand(f.player,"Safe-Secret-9876","Safe-Secret-9876"));
@@ -102,7 +102,40 @@ class ExperimentalGameBindingsIntegrationTest {
             String secret=f.access.getPendingTotpSecret(id).orElseThrow();
             assertTrue(f.access.handleTwoFactorConfirmSetup(f.player,TotpService.generateCode(secret,System.currentTimeMillis())));
             assertEquals(AccessManager.PlayerStage.AUTHENTICATED,f.access.getStage(f.player));
-            // Enabling TOTP changes the security revision; the old evidence must not be reused.
+            assertEquals(id,f.bindings.resolve("Alice").orElseThrow().id());
+        }
+    }
+    @Test void passwordLoginWithRequiredEnrollmentConfirmsAfterTotp() {
+        try (var f=new Fixture(false,0,false,true,true)) {
+            f.access.onPlayerJoin(f.player);
+            f.access.handleLoginCommand(f.player,"secret123");
+            assertEquals(AccessManager.PlayerStage.NEEDS_2FA_SETUP,f.access.getStage(f.player));
+            assertTrue(f.bindings.resolve("Alice").isEmpty());
+            String secret=f.access.getPendingTotpSecret(id).orElseThrow();
+            f.access.handleTwoFactorConfirmSetup(f.player,TotpService.generateCode(secret,System.currentTimeMillis()));
+            assertEquals(AccessManager.PlayerStage.AUTHENTICATED,f.access.getStage(f.player));
+            assertEquals(id,f.bindings.resolve("Alice").orElseThrow().id());
+        }
+    }
+    @Test void passwordChangedBeforeRequiredEnrollmentDoesNotRefreshEvidence() {
+        try (var f=new Fixture(false,0,false,true,true)) {
+            f.access.onPlayerJoin(f.player);
+            f.access.handleLoginCommand(f.player,"secret123");
+            assertEquals(AccessManager.PlayerStage.NEEDS_2FA_SETUP,f.access.getStage(f.player));
+            assertTrue(f.store.changePassword("Alice","secret123","new-secret"));
+            String secret=f.access.getPendingTotpSecret(id).orElseThrow();
+            f.access.handleTwoFactorConfirmSetup(f.player,TotpService.generateCode(secret,System.currentTimeMillis()));
+            assertTrue(f.store.isTotpEnabled("Alice"));
+            assertTrue(f.bindings.resolve("Alice").isEmpty());
+        }
+    }
+    @Test void ipRestorationWithRequiredEnrollmentDoesNotCreatePasswordEvidence() {
+        try (var f=new Fixture(false,30,true,true,true)) {
+            f.access.onPlayerJoin(f.player);
+            assertEquals(AccessManager.PlayerStage.NEEDS_2FA_SETUP,f.access.getStage(f.player));
+            String secret=f.access.getPendingTotpSecret(id).orElseThrow();
+            f.access.handleTwoFactorConfirmSetup(f.player,TotpService.generateCode(secret,System.currentTimeMillis()));
+            assertEquals(AccessManager.PlayerStage.AUTHENTICATED,f.access.getStage(f.player));
             assertTrue(f.bindings.resolve("Alice").isEmpty());
         }
     }

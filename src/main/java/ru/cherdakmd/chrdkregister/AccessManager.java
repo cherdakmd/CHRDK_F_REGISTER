@@ -1406,7 +1406,10 @@ public final class AccessManager {
             return true;
         }
 
-        if (!store.enableTotp(player.getName(), pendingSecret, matchedStep.getAsLong(), now)) {
+        boolean enabled = stage == PlayerStage.NEEDS_2FA_SETUP && experimentalGameBindings != null
+                ? experimentalGameBindings.enableRequiredTotp(player, pendingSecret, matchedStep.getAsLong(), now)
+                : store.enableTotp(player.getName(), pendingSecret, matchedStep.getAsLong(), now);
+        if (!enabled) {
             messages.send(player, "two-factor.confirm.failed");
             return true;
         }
