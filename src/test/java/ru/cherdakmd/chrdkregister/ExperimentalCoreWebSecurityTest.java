@@ -11,6 +11,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Logger;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -27,7 +28,9 @@ class ExperimentalCoreWebSecurityTest {
     RegistrationStore store;
     ExperimentalProfileBindings bindings;
     AuthThrottle throttle;
+    ExperimentalWebAttemptJournal attempts;
     VkSecondFactor vk;
+    @AfterEach void closeAttempts() throws Exception { if(attempts!=null) attempts.close(); }
     ExperimentalCoreWebSecurity security;
 
     static PluginConfig config(boolean totpRequired,int captcha) {
@@ -37,13 +40,14 @@ class ExperimentalCoreWebSecurityTest {
         yaml.set("auth.brute-force.backoff-seconds",List.of(0));
         return PluginConfig.fromBukkitConfig(yaml);
     }
-    void setup() {
+    void setup() throws Exception {
         store=new RegistrationStore(root.resolve("core"),Logger.getAnonymousLogger());
         assertTrue(store.registerPassword("Alice",id,"secret","",NOW));
         bindings=new ExperimentalProfileBindings(); confirm(); store.installExperimentalProfileBindings(bindings);
         throttle=new AuthThrottle(store,policy::get);
         vk=new VkSecondFactor(root,Logger.getAnonymousLogger());
-        security=new ExperimentalCoreWebSecurity(store,throttle,vk,policy::get,n -> pending.get(),i -> allowed.get(),time::get);
+        attempts=ExperimentalWebAttemptJournal.createNew(root.resolve("attempts"));
+        security=new ExperimentalCoreWebSecurity(store,throttle,attempts,vk,policy::get,n -> pending.get(),i -> allowed.get(),time::get);
     }
     void confirm() {
         synchronized (store) {
@@ -90,6 +94,23 @@ class ExperimentalCoreWebSecurityTest {
             assertNotNull(security.consume(proof("secret",null)));
         }
     }
+    @Test void webBudgetSurvivesGameSuccessAndJournalRestart() throws Exception {
+        setup(); policy.set(config(false,0));
+        try (var guard=TotpReplayBootstrap.provision(store,root.resolve("journal"))) {
+            for (int i=0;i<5;i++) {
+                assertNull(proof("wrong",null));
+                throttle.registerSuccess("Alice",peer.getHostAddress()); // game success clears only game counters
+            }
+            assertNull(proof("secret",null));
+            assertEquals(0,throttle.totalFailures("Alice"));
+            attempts.close(); attempts=ExperimentalWebAttemptJournal.openExisting(root.resolve("attempts"));
+            security=new ExperimentalCoreWebSecurity(store,throttle,attempts,vk,policy::get,n -> pending.get(),i -> allowed.get(),time::get);
+            assertNull(proof("secret",null));
+            time.addAndGet(600_000);
+            var p=proof("secret",null); assertNotNull(p);
+            attempts.close(); assertNull(security.consume(p));
+        }
+    }
     @Test void securityChangesAndVkInvalidateEvidence() throws Exception {
         setup();
         try (var guard=TotpReplayBootstrap.provision(store,root.resolve("journal"))) {
@@ -113,7 +134,7 @@ class ExperimentalCoreWebSecurityTest {
         setup();
         try (var guard=TotpReplayBootstrap.provision(store,root.resolve("journal")); var pool=Executors.newFixedThreadPool(6)) {
             var p=proof("secret",null); assertNotNull(p);
-            var other=new ExperimentalCoreWebSecurity(store,throttle,vk,policy::get,n -> false,i -> true,time::get);
+            var other=new ExperimentalCoreWebSecurity(store,throttle,attempts,vk,policy::get,n -> false,i -> true,time::get);
             assertNull(other.consume(p));
             var futures=new java.util.ArrayList<java.util.concurrent.Future<ExperimentalCoreWebSecurity.Verified>>();
             for(int i=0;i<6;i++) futures.add(pool.submit(() -> security.consume(p)));

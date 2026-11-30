@@ -11,12 +11,13 @@ import java.util.function.Supplier;
 
 /**
  * Isolated Core integration under development. NOT a Bukkit service or production login.
- * VK pending changes, bans, durable shared throttle, session issuance and publication
+ * VK pending changes, bans, the shared game throttle, session issuance and publication
  * are not atomically serialized with this class. Never expose it to real web traffic.
  */
 final class ExperimentalCoreWebSecurity {
     private final RegistrationStore store;
     private final AuthThrottle throttle;
+    private final ExperimentalWebAttemptJournal attempts;
     private final VkSecondFactor vk;
     private final Supplier<PluginConfig> config;
     private final Predicate<String> vkChangePending;
@@ -48,10 +49,11 @@ final class ExperimentalCoreWebSecurity {
         RegistrationStore.WebVerifiedIdentity identity() { return identity; }
         @Override public String toString() { return "CoreWebVerified[redacted]"; }
     }
-    ExperimentalCoreWebSecurity(RegistrationStore store, AuthThrottle throttle, VkSecondFactor vk,
+    ExperimentalCoreWebSecurity(RegistrationStore store, AuthThrottle throttle, ExperimentalWebAttemptJournal attempts, VkSecondFactor vk,
                                 Supplier<PluginConfig> config, Predicate<String> vkChangePending,
                                 Predicate<RegistrationStore.WebVerifiedIdentity> externalAllowed, LongSupplier clock) {
-        this.store=Objects.requireNonNull(store); this.throttle=Objects.requireNonNull(throttle); this.vk=Objects.requireNonNull(vk);
+        this.store=Objects.requireNonNull(store); this.throttle=Objects.requireNonNull(throttle);
+        this.attempts=Objects.requireNonNull(attempts); this.vk=Objects.requireNonNull(vk);
         this.config=Objects.requireNonNull(config); this.vkChangePending=Objects.requireNonNull(vkChangePending);
         this.externalAllowed=Objects.requireNonNull(externalAllowed); this.clock=Objects.requireNonNull(clock);
     }
@@ -64,7 +66,7 @@ final class ExperimentalCoreWebSecurity {
         }
         try {
             PluginConfig policy=config.get(); long now=clock.getAsLong();
-            if (policy==null || now<0 || !preflight(name,address,policy,now)) return null;
+            if (policy==null || now<0 || !attempts.reserve(name,peer,now) || !preflight(name,address,policy,now)) return null;
             var vkClear=vk.experimentalWebClear(name);
             if (vkClear==null || vkChangePending.test(key)) return null;
             // Actual password and, when configured, replay-protected TOTP in Core.
@@ -75,7 +77,7 @@ final class ExperimentalCoreWebSecurity {
                 return null;
             }
             return new Proof(this,core,vkClear,name,address,policy);
-        } catch (RuntimeException unavailable) { return null; }
+        } catch (java.io.IOException | RuntimeException unavailable) { return null; }
         finally { synchronized (active) { active.remove(key); } }
     }
     /** Consumes Core proof once. No cookie or actual session is issued here. */
@@ -86,6 +88,7 @@ final class ExperimentalCoreWebSecurity {
             proof.consumed=true;
         }
         try {
+            attempts.ensureUsable();
             long now=clock.getAsLong();
             if (now<0 || config.get()!=proof.config || !preflight(proof.name,proof.peer,proof.config,now)
                     || vkChangePending.test(proof.name.toLowerCase(Locale.ROOT)) || !vk.experimentalWebClearValid(proof.vk,proof.name)) return null;
@@ -93,16 +96,17 @@ final class ExperimentalCoreWebSecurity {
             if (identity==null || !externalAllowed.test(identity)) return null;
             var verified=new Verified(this,identity,proof.vk,proof.config);
             return valid(verified) ? verified : null;
-        } catch (RuntimeException unavailable) { return null; }
+        } catch (java.io.IOException | RuntimeException unavailable) { return null; }
     }
     boolean valid(Verified verified) {
         if (verified==null || verified.owner!=this) return false;
         try {
+            attempts.ensureUsable();
             var identity=verified.identity; String name=identity.playerName();
             return config.get()==verified.config && !vkChangePending.test(name.toLowerCase(Locale.ROOT))
                     && vk.experimentalWebClearValid(verified.vk,name) && externalAllowed.test(identity)
                     && store.experimentalWebIdentityValid(identity.accountId(),name,identity.securityRevision(),identity.coreEpoch());
-        } catch (RuntimeException unavailable) { return false; }
+        } catch (java.io.IOException | RuntimeException unavailable) { return false; }
     }
     private boolean preflight(String name,String peer,PluginConfig policy,long now) {
         // Shared game throttle/CAPTCHA checks are read twice, before and after hashing.
