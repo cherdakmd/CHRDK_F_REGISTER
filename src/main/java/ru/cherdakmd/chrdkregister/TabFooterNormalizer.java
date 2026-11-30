@@ -11,8 +11,7 @@ import java.util.regex.Pattern;
  *
  * <p>Раньше в {@code tablist.footer} было две строки про один и тот же срок:
  * крупный {@code %chrdksocial_status%} и «Привязка / Проход» с двумя счётчиками.
- * Теперь эталон использует одну строку {@code %chrdksocial_tab%}, а старые
- * шаблоны сливаются в неё при чтении конфига. Строка-подсказка
+ * Теперь все такие строки скрываются при чтении конфига без его перезаписи. Строка-подсказка
  * {@code %auth_hint%} скрывается, только если она состоит лишь из этой
  * подстановки и повторяет уже показанный статус «в игре».</p>
  */
@@ -31,28 +30,13 @@ public final class TabFooterNormalizer {
     private TabFooterNormalizer() {
     }
 
-    /** Заменяет все старые социальные строки одной цельной и убирает дубли. */
+    /** Скрывает снятые социальные строки при чтении, не меняя конфиг владельца. */
     public static List<String> normalizeFooter(List<String> footer) {
         if (footer == null || footer.isEmpty()) return List.of();
         List<String> out = new ArrayList<>(footer.size());
-        boolean socialWritten = false;
         for (String raw : footer) {
             String line = raw == null ? "" : raw;
-            if (line.contains(SOCIAL_LINE)) {
-                if (!socialWritten) {
-                    out.add(line);
-                    socialWritten = true;
-                }
-                continue;
-            }
-            if (isLegacySocialLine(line)) {
-                if (!socialWritten) {
-                    out.add(SOCIAL_LINE);
-                    socialWritten = true;
-                }
-                continue;
-            }
-            out.add(line);
+            if (!line.contains(SOCIAL_LINE) && !isLegacySocialLine(line)) out.add(line);
         }
         return List.copyOf(out);
     }

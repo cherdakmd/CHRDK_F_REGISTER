@@ -108,7 +108,7 @@ class AddonRetirement271Test {
         assertEquals(300, ((Number) fresh.getMapList("shop.products").stream()
                 .filter(p -> "rank-wanderer".equals(p.get("id"))).findFirst().orElseThrow().get("price")).intValue());
         assertEquals(44,fresh.getMapList("server-menu.items").size());
-        assertEquals(37,fresh.getMapList("auto-messages.messages").size());
+        assertEquals(36,fresh.getMapList("auto-messages.messages").size());
         for(String key:changes)old.set(key,fresh.get(key));
         assertTrue(PresentationMigration.replacements(old,List.of(yaml("presentation-legacy-1.4.270.yml")),fresh).isEmpty());
         assertEquals(777,old.getInt("auto-messages.interval-seconds"));assertEquals(List.of("Admin"),old.getStringList("tablist.pinned-names"));
@@ -132,7 +132,7 @@ class AddonRetirement271Test {
         var expected = new LinkedHashMap<String,String>();
         for (var e : legacy.entrySet()) expected.put(e.getKey(), fresh.getOrDefault(e.getKey(), e.getValue()));
         assertEquals(expected,overrides);
-        assertTrue(fresh.containsKey("vk-factor.prompt"));
+        assertFalse(fresh.containsKey("vk-factor.prompt"));
         overrides.put("guide.pages","Собственный путеводитель администратора");
         Messages.migrateStockOverrides(fresh,overrides,legacy);
         assertEquals("Собственный путеводитель администратора",overrides.get("guide.pages"));

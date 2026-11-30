@@ -12,6 +12,7 @@ class LabelMenuVisualsTest {
     @Test void allLabelsStatesAndControlsHaveDistinctFixedModels() {
         var keys=new HashSet<NamespacedKey>();
         for(var label:LabelPreferences.Label.values()) {
+            if(label == LabelPreferences.Label.VK) continue; // preserved storage ordinal only
             for(var state:LabelMenuVisuals.State.values())assertTrue(keys.add(LabelMenuVisuals.label(label,state)));
             for(var state:LabelMenuVisuals.Pick.values()) {
                 var key=LabelMenuVisuals.picker(label,state);
@@ -20,7 +21,7 @@ class LabelMenuVisualsTest {
         }
         for(var value:LabelMenuVisuals.Control.values())assertTrue(keys.add(LabelMenuVisuals.control(value)));
         for(var value:LabelMenuVisuals.Place.values())assertTrue(keys.add(LabelMenuVisuals.place(value)));
-        assertTrue(keys.add(LabelMenuVisuals.preset(true)));assertTrue(keys.add(LabelMenuVisuals.preset(false)));assertEquals(78,keys.size());
+        assertTrue(keys.add(LabelMenuVisuals.preset(true)));assertTrue(keys.add(LabelMenuVisuals.preset(false)));assertEquals(70,keys.size());
         var rank=LabelPreferences.Label.RANK;var guild=LabelPreferences.Label.GUILDS;var classes=LabelPreferences.Label.CLASSES;
         var a=new LabelStyleService.Decoration(rank,"rank");var b=new LabelStyleService.Decoration(guild,"guild");var c=new LabelStyleService.Decoration(classes,"classes");
         var selection=new LabelStyleService.Selection(List.of(a),List.of(b),1,List.of(a,b,c));

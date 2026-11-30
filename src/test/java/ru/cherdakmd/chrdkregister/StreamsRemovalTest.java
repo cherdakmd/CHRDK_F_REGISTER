@@ -38,11 +38,11 @@ class StreamsRemovalTest {
         assertNull(LabelPreferences.Label.byId("streams"));
         assertNull(LabelsCommandHandler.singleOf("streams"));
         assertNull(LabelsCommandHandler.singleOf("стример"));
-        assertEquals(7, LabelPreferences.Label.nameTags().size());
+        assertEquals(6, LabelPreferences.Label.nameTags().size());
         assertEquals(8, LabelPreferences.Label.values().length);
         var current = yaml("config.yml");
         var items = current.getMapList("server-menu.items");
-        assertEquals(45, items.size());
+        assertEquals(44, items.size());
         assertEquals(4, items.stream().filter(item -> "social".equals(item.get("category"))).count());
         assertFalse(items.stream().anyMatch(item -> RetiredAddons.command(String.valueOf(item.get("command")))
                 || RetiredAddons.plugin(String.valueOf(item.get("plugin")))));

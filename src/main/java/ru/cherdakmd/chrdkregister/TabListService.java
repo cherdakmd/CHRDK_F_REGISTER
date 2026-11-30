@@ -57,6 +57,9 @@ public final class TabListService implements Listener {
      */
     static String resolveExternalPlaceholders(String template, Player player) {
         if (template == null || template.indexOf('%') < 0) return template;
+        // Never ask an old expansion to resolve removed social placeholders.
+        if (template.contains(TabFooterNormalizer.SOCIAL_LINE) || TabFooterNormalizer.isLegacySocialLine(template))
+            return TabFooterNormalizer.HIDE_LINE;
         if (player == null) return TabFooterNormalizer.hideUnresolvedSocialLine(template);
         try {
             if (!Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI")) {

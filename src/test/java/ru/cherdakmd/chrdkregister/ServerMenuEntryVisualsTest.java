@@ -40,7 +40,7 @@ class ServerMenuEntryVisualsTest {
         var examples = resource("server-menu-visuals.yml");
         var registry = ServerMenuEntryVisuals.from(examples);
         var raw = examples.getMapList("server-menu.items");
-        assertEquals(45, entries.size());
+        assertEquals(44, entries.size());
         assertEquals(entries.size(), raw.size());
         var models = new HashSet<NamespacedKey>();
         for (int i = 0; i < entries.size(); i++) {
@@ -52,8 +52,8 @@ class ServerMenuEntryVisualsTest {
         }
         assertEquals("entry/main/help", registry.model(entries.get(2)).getKey());
         assertTrue(entries.get(2).info());
-        assertEquals("entry/world/home_hint", registry.model(entries.get(32)).getKey());
-        assertTrue(entries.get(32).info());
+        assertEquals("entry/world/home_hint", registry.model(entries.get(31)).getKey());
+        assertTrue(entries.get(31).info());
     }
 
     @Test void changedOwnerFieldsRemainConfiguredButMovedStockEntryIsRecognized() throws Exception {

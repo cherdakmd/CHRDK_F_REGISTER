@@ -32,7 +32,7 @@ class EventsRemovalTest {
         assertFalse(PluginUpdateService.MODULES.containsKey("CHRDK_Events"));
         assertEquals(19, PluginUpdateService.MODULES.size());
         var stock = yaml("config.yml"); var items = stock.getMapList("server-menu.items");
-        assertEquals(45, items.size());
+        assertEquals(44, items.size());
         assertFalse(items.stream().anyMatch(item -> RetiredAddons.plugin(String.valueOf(item.get("plugin")))
                 || RetiredAddons.command(String.valueOf(item.get("command")))));
         assertEquals(0, items.stream().filter(item -> "adventure".equals(item.get("category"))).count());

@@ -18,7 +18,7 @@ class TabFooterNormalizerTest {
     void twoLegacySocialLinesBecomeOneWholeLine() {
         List<String> out = TabFooterNormalizer.normalizeFooter(List.of(
                 "", OLD_STATUS, OLD_COUNTERS, "<gray>%auth_hint%</gray>", ""));
-        assertEquals(1, out.stream().filter(line -> line.contains("%chrdksocial_tab%")).count());
+        assertEquals(0, out.stream().filter(line -> line.contains("%chrdksocial_tab%")).count());
         assertFalse(out.stream().anyMatch(line -> line.contains("%chrdksocial_status%")
                 || line.contains("%chrdksocial_link%") || line.contains("%chrdksocial_access%")));
         assertTrue(out.contains("<gray>%auth_hint%</gray>"), "остальные строки сохраняются");
@@ -28,11 +28,11 @@ class TabFooterNormalizerTest {
 
     @Test
     void canonicalLineWinsAndDuplicateSocialLinesAreDropped() {
-        assertEquals(List.of("%chrdksocial_tab%"), TabFooterNormalizer.normalizeFooter(
+        assertEquals(List.of(), TabFooterNormalizer.normalizeFooter(
                 List.of("%chrdksocial_tab%", OLD_STATUS, "%chrdksocial_tab%")));
-        assertEquals(List.of("%chrdksocial_tab%"),
+        assertEquals(List.of(),
                 TabFooterNormalizer.normalizeFooter(List.of("%chrdksocial_tab%", "%chrdksocial_tab%")));
-        assertEquals(List.of("%chrdksocial_tab%"), TabFooterNormalizer.normalizeFooter(
+        assertEquals(List.of(), TabFooterNormalizer.normalizeFooter(
                 TabFooterNormalizer.normalizeFooter(List.of(OLD_STATUS, OLD_COUNTERS))));
     }
 

@@ -4,7 +4,7 @@ from pathlib import Path
 from PIL import Image,ImageDraw
 
 ROOT=Path(__file__).resolve().parents[1]/'resource-pack/assets/chrdk_core'
-LABELS=('rank','classes','guilds','quests','achievements','vk','header','expeditions')
+LABELS=('rank','classes','guilds','quests','achievements','header','expeditions')
 STATES=('on','off','unavailable','waiting','unassigned')
 PICKS=('available','selected','unavailable')
 CONTROLS=('preview','color','order','presets','enable','disable','profile','reset','cosmetics','close','back','info')
@@ -18,7 +18,6 @@ def symbol(d,label):
     elif label=='guilds':d.line((10,8,10,23),fill=LIGHT,width=2);d.polygon([(11,9),(23,9),(23,19),(17,17),(11,19)],fill='#97d0a7',outline=INK)
     elif label=='quests':d.rectangle((9,8,22,23),fill='#e4d1a4',outline=INK);d.line((12,12,19,12),fill=LIGHT,width=2);d.line((12,16,19,16),fill=LIGHT)
     elif label=='achievements':d.ellipse((10,8,22,20),fill='#e6c77b',outline=INK);d.polygon([(12,18),(12,24),(16,22),(20,24),(20,18)],fill='#a4c9dc',outline=INK)
-    elif label=='vk':d.polygon([(8,10),(11,20),(15,20),(17,15),(20,20),(24,20),(20,14),(23,10),(19,10),(16,14),(14,10)],fill='#9bc8e9',outline=INK)
     elif label=='header':d.rectangle((8,9,24,22),fill='#d6d9c5',outline=INK);d.rectangle((10,11,22,13),fill='#83c5d1');d.line((11,16,21,16),fill=LIGHT);d.line((11,19,21,19),fill=LIGHT)
     else:d.ellipse((8,8,24,24),fill='#c5d8c7',outline=INK);d.polygon([(16,9),(19,15),(16,22),(13,17)],fill='#d57c6c',outline=INK)
 

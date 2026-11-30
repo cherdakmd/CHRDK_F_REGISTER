@@ -97,7 +97,7 @@ class VkCoreBridgeTest {
         try {
             CountDownLatch latch = new CountDownLatch(1);
             AtomicReference<String> delivered = new AtomicReference<>();
-            service.registerListener("vk", (event, title, description, severity) -> {
+            service.registerListener("test-bridge", (event, title, description, severity) -> {
                 delivered.set(event + "|" + title + "|" + description + "|" + severity);
                 latch.countDown();
             });
@@ -157,16 +157,16 @@ class VkCoreBridgeTest {
         ChatService chat = new ChatService(null, null, chatCfg, null, LOGGER);
 
         assertEquals("привет ******* всем",
-                chat.moderateExternalMessage(store, "vk", "Steve", "Steve", "ПРИВЕТ badword ВСЕМ", now));
-        assertNull(chat.moderateExternalMessage(store, "vk", "Steve", "Steve", "привет badword всем", now + 1_000L),
+                chat.moderateExternalMessage(store, "test-bridge", "Steve", "Steve", "ПРИВЕТ badword ВСЕМ", now));
+        assertNull(chat.moderateExternalMessage(store, "test-bridge", "Steve", "Steve", "привет badword всем", now + 1_000L),
                 "дубликат от того же отправителя блокируется");
 
         // Замороженный или замученный аккаунт не может писать в игру через беседу ВК.
         store.setLoginFrozen("Steve", true, now + 2_000L);
-        assertNull(chat.moderateExternalMessage(store, "vk", "Steve", "Steve", "Обход заморозки", now + 3_000L));
+        assertNull(chat.moderateExternalMessage(store, "test-bridge", "Steve", "Steve", "Обход заморозки", now + 3_000L));
         store.setLoginFrozen("Steve", false, now + 4_000L);
 
         store.setMute("Steve", now + 60_000L, "флуд", "admin");
-        assertNull(chat.moderateExternalMessage(store, "vk", "Steve", "Steve", "Обход мута", now + 6_000L));
+        assertNull(chat.moderateExternalMessage(store, "test-bridge", "Steve", "Steve", "Обход мута", now + 6_000L));
     }
 }

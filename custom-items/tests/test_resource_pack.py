@@ -188,11 +188,11 @@ class ResourcePackTest(unittest.TestCase):
 
     def test_core_label_models_and_opt_in(self):
         root=PACK/'assets/chrdk_core'
-        labels=('rank','classes','guilds','quests','achievements','vk','header','expeditions')
+        labels=('rank','classes','guilds','quests','achievements','header','expeditions')
         names={'preview','color','order','presets','enable','disable','profile','reset','cosmetics','close','back','info','place_locked','place_empty','place_assigned','preset_empty','preset_filled'}
         names.update(f'label_{label}_{state}' for label in labels for state in ('on','off','unavailable','waiting','unassigned'))
         names.update(f'pick_{label}_{state}' for label in labels if label!='header' for state in ('available','selected','unavailable'))
-        self.assertEqual(78,len(names));hashes=set()
+        self.assertEqual(70,len(names));hashes=set()
         for name in names:
             path='menu/labels/'+name;ref='chrdk_core:item/'+path
             item=json.loads((root/'items'/(path+'.json')).read_text());model=json.loads((root/'models/item'/(path+'.json')).read_text())
