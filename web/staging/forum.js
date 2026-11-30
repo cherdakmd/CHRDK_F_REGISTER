@@ -26,6 +26,7 @@
       el('player-name').textContent = user ? user.name : '';
     }
     function parsedResponse(response) {
+      if (response && response.status === 429) throw new Error('rate-limit');
       if (!response || !response.ok || typeof response.json !== 'function') throw new Error('unavailable');
       return response.json();
     }
@@ -119,7 +120,9 @@
             void operation(async () => {
               forumStatus.textContent='Отправляем ответ…';
               try { await post('forum',{action:'reply',topicId:topic.id,body:input.value},user.csrf); await load(currentPage); forumStatus.textContent='Ответ опубликован.'; }
-              catch { forumStatus.textContent='Не удалось подтвердить отправку. Проверьте форум перед повторной попыткой.'; }
+              catch (error) { forumStatus.textContent=error && error.message==='rate-limit'
+                ? 'Слишком много действий. Подождите минуту и повторите.'
+                : 'Не удалось подтвердить отправку. Проверьте форум перед повторной попыткой.'; }
             });
           });
         }
@@ -151,7 +154,9 @@
           await post('forum',{action:'create',category,title,body},user.csrf);
           el('title').value=''; el('body').value=''; el('search').value=''; el('filter-category').value='';
           await load(1); forumStatus.textContent='Тема опубликована.';
-        } catch { forumStatus.textContent='Не удалось подтвердить создание. Проверьте форум перед повторной попыткой.'; }
+        } catch (error) { forumStatus.textContent=error && error.message==='rate-limit'
+          ? 'Слишком много действий. Подождите минуту и повторите.'
+          : 'Не удалось подтвердить создание. Проверьте форум перед повторной попыткой.'; }
       });
     });
     el('search-form').addEventListener('submit', event => { event.preventDefault(); if (!busy) void load(1); });

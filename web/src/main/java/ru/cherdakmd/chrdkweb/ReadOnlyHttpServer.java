@@ -194,7 +194,7 @@ final class ReadOnlyHttpServer implements AutoCloseable {
     }
     private static Response error(int status,String message) { return new Response(status,"text/plain; charset=utf-8",message.getBytes(StandardCharsets.UTF_8)); }
     private void write(Socket socket,Response response) throws IOException {
-        String reason=switch(response.status()) { case 200 -> "OK"; case 400 -> "Bad Request"; case 403 -> "Forbidden"; case 404 -> "Not Found"; case 405 -> "Method Not Allowed"; case 503 -> "Service Unavailable"; default -> "Error"; };
+        String reason=switch(response.status()) { case 200 -> "OK"; case 400 -> "Bad Request"; case 403 -> "Forbidden"; case 404 -> "Not Found"; case 405 -> "Method Not Allowed"; case 429 -> "Too Many Requests"; case 503 -> "Service Unavailable"; default -> "Error"; };
         String header="HTTP/1.1 "+response.status()+" "+reason+"\r\nContent-Type: "+response.type()+"\r\nContent-Length: "+response.body().length+"\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'\r\n"+(response.status()==405?(forumActions == null ? "Allow: GET\r\n" : "Allow: GET, POST\r\n"):"")+(response.setCookie()==null ? "" : "Set-Cookie: "+response.setCookie()+"\r\n")+"\r\n";
         var output=socket.getOutputStream(); output.write(header.getBytes(StandardCharsets.US_ASCII)); output.write(response.body()); output.flush();
     }

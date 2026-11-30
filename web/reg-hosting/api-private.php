@@ -110,7 +110,7 @@ $status = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
 $contentType = curl_getinfo($ch, CURLINFO_CONTENT_TYPE);
 curl_close($ch);
 // Do not emit details from curl, PHP, upstream headers or failed requests.
-if ($ok === false || $tooLarge || $badHeaders || !in_array($status, [200, 400, 403, 503], true)
+if ($ok === false || $tooLarge || $badHeaders || !in_array($status, [200, 400, 403, 429, 503], true)
     || !is_string($contentType) || !preg_match('~^application/json(?:\s*;|$)~i', $contentType)) reject(503);
 $data = json_decode($response, true, 64);
 if (!is_array($data) || json_last_error() !== JSON_ERROR_NONE || !isset($data['ok']) || !is_bool($data['ok'])

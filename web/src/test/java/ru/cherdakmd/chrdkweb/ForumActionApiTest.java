@@ -100,6 +100,29 @@ class ForumActionApiTest {
             assertEquals(0,JsonParser.parseString(f.store.publicJson()).getAsJsonObject().get("totalTopics").getAsInt());
         }
     }
+    @Test void writeLimitUsesVerifiedAccountAcrossSessionsAndLeavesReadsAvailable() throws Exception {
+        var clock=new java.util.concurrent.atomic.AtomicLong(0);
+        try (var store=new CommunityStore(folder); var sessions=new WebSessions(10,3)) {
+            var alice=sessions.issue(new WebSessions.Principal(aliceId,"Alice",0,epoch),Duration.ofHours(1));
+            var aliceSecond=sessions.issue(new WebSessions.Principal(aliceId,"Alice",0,epoch),Duration.ofHours(1));
+            var bob=sessions.issue(new WebSessions.Principal(bobId,"Bob",0,epoch),Duration.ofHours(1));
+            var api=new ForumActionApi(store,new WebOriginPolicy("https://example.org"),(token,csrf,operation) -> {
+                synchronized (sessions) {
+                    var principal=sessions.authenticate(token,p -> true);
+                    if (principal==null || !sessions.verifyCsrf(token,csrf)) return null;
+                    return operation.apply(new CommunityStore.Identity(principal.accountId(),principal.playerName()));
+                }
+            },new ForumWriteLimiter(clock::get));
+            String create="{\"action\":\"create\",\"category\":\"IDEAS\",\"title\":\"Topic\",\"body\":\"Body\"}";
+            for(int i=0;i<5;i++) assertEquals(200,api.post(req(alice,create)).status());
+            assertEquals(429,api.post(req(aliceSecond,create)).status());
+            assertEquals(200,api.post(req(alice,"{\"action\":\"notifications\"}")).status());
+            assertEquals(200,api.post(req(bob,create)).status());
+            assertEquals(6,JsonParser.parseString(store.publicJson()).getAsJsonObject().get("totalTopics").getAsInt());
+            clock.set(Duration.ofMinutes(1).toNanos());
+            assertEquals(200,api.post(req(aliceSecond,create)).status());
+        }
+    }
     @Test void strictJsonRejectsAmbiguityInvalidTypesAndOversizedInput() throws Exception {
         try (var f=new Fixture()) {
             for (String body : List.of("[]", "{}", "{\"action\":true}", "{\"action\":\"notifications\",\"action\":\"create\"}",

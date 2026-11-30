@@ -27,6 +27,7 @@ final class ForumActionApi {
     private final CommunityStore store;
     private final WebOriginPolicy origin;
     private final PublicationFence fence;
+    private final ForumWriteLimiter writeLimiter;
 
     /**
      * Must validate the session, session-bound CSRF and current Core identity,
@@ -47,7 +48,11 @@ final class ForumActionApi {
     record Result(int status, String json) { }
 
     ForumActionApi(CommunityStore store, WebOriginPolicy origin, PublicationFence fence) {
-        this.store=Objects.requireNonNull(store); this.origin=Objects.requireNonNull(origin); this.fence=Objects.requireNonNull(fence);
+        this(store,origin,fence,new ForumWriteLimiter());
+    }
+    ForumActionApi(CommunityStore store, WebOriginPolicy origin, PublicationFence fence, ForumWriteLimiter writeLimiter) {
+        this.store=Objects.requireNonNull(store); this.origin=Objects.requireNonNull(origin);
+        this.fence=Objects.requireNonNull(fence); this.writeLimiter=Objects.requireNonNull(writeLimiter);
     }
 
     Result post(Request request) {
@@ -70,6 +75,10 @@ final class ForumActionApi {
     }
     private Result perform(CommunityStore.Identity identity, String action, Map<String,Object> f) throws IOException {
         if (identity == null) throw new SecurityException("No identity");
+        // Throttle only after the fence supplies the verified identity. Admitted
+        // writes consume budget even if storage later rejects them; reads do not.
+        if (!action.equals("topicState") && !action.equals("notifications")
+                && !writeLimiter.allow(identity.accountId(),action.equals("create"))) return error(429);
         var actor=new CommunityStore.Actor(identity,false); // Moderation is deliberately not exposed here.
         switch (action) {
             case "create" -> {

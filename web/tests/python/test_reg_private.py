@@ -33,6 +33,7 @@ class Upstream(BaseHTTPRequestHandler):
         if self.path=='/api/auth/login': payload['csrf']=CSRF
         if self.path=='/api/auth/session': payload.update({'csrf':CSRF,'name':'Alice'})
         if self.server.mode=='failure': status=403; payload={'ok':False}
+        if self.server.mode=='rate-limit': status=429; payload={'ok':False}
         data=json.dumps(payload).encode()
         self.send_response(status); self.send_header('Content-Type','application/json')
         if self.path=='/api/auth/login' and status==200:
@@ -159,6 +160,10 @@ class PrivateBridgeTest(unittest.TestCase):
         self.backend.mode='bad-forum-cookie'
         status,headers,_=self.request(route='forum',headers={'Cookie':COOKIE,'X-CSRF-Token':CSRF})
         self.assertEqual(status,503); self.assertNotIn('Set-Cookie',headers)
+    def test_forum_rate_limit_passes_through_without_cookie(self):
+        self.backend.mode='rate-limit'
+        status,headers,body=self.request(route='forum',body=b'{"action":"notifications"}',headers={'Cookie':COOKIE,'X-CSRF-Token':CSRF})
+        self.assertEqual(status,429); self.assertEqual(json.loads(body),{'ok':False}); self.assertNotIn('Set-Cookie',headers)
     def test_login_failure_preserves_status_without_cookie(self):
         self.backend.mode='failure'
         status,headers,body=self.request(); self.assertEqual(status,403); self.assertEqual(json.loads(body),{'ok':False}); self.assertNotIn('Set-Cookie',headers)

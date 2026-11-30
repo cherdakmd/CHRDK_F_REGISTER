@@ -116,6 +116,19 @@ test('in-flight submission cannot be sent twice and ambiguous failure keeps the 
  assert.equal(d.querySelector('#title').value,'Черновик'); assert.equal(d.querySelector('#body').value,'Содержание');
  assert.equal(d.querySelector('#topic-fields').disabled,false); dom.window.close();
 });
+test('rate limited publication keeps the draft and gives a clear retry message',async()=>{
+ const dom=create(), d=dom.window.document, api=backend();
+ const send=(url,options)=>url==='/api-private.php?route=forum'
+   ? Promise.resolve({ok:false,status:429,json:async()=>({ok:false})}) : api.send(url,options);
+ dom.window.CHRDKPrivateForumStage.start(send); await waitFor(()=>d.querySelector('.topic'));
+ d.querySelector('#login-name').value='Alice'; d.querySelector('#login-password').value='fake-password'; d.querySelector('#login-totp').value='123456';
+ submit(dom,d.querySelector('#login-form')); await waitFor(()=>!d.querySelector('#topic-fields').disabled);
+ d.querySelector('#title').value='Черновик'; d.querySelector('#body').value='Содержание';
+ submit(dom,d.querySelector('#topic-form'));
+ await waitFor(()=>d.querySelector('#forum-status').textContent.startsWith('Слишком много действий'));
+ assert.equal(d.querySelector('#title').value,'Черновик'); assert.equal(d.querySelector('#body').value,'Содержание');
+ dom.window.close();
+});
 test('failed session bootstrap after login attempts logout with login CSRF',async()=>{
  const dom=create(), d=dom.window.document, calls=[];
  const send=async (url,options)=>{
