@@ -1271,6 +1271,36 @@ public final class RegistrationStore {
                 && revision != Long.MAX_VALUE && id.toString().equals(account.uuid) && name.equals(account.playerName)
                 && uniqueRegisteredUuid(id) && healthyReplayGuard(id);
     }
+    /** Internal, in-memory evidence of the exact account state at a freshly verified game password. */
+    static final class ExperimentalGameCredential {
+        private final RegistrationStore owner;
+        private final PlayerAccount account;
+        private final String name;
+        private final UUID id;
+        private final long revision;
+        private ExperimentalGameCredential(RegistrationStore owner, PlayerAccount account, String name, UUID id, long revision) {
+            this.owner=owner; this.account=account; this.name=name; this.id=id; this.revision=revision;
+        }
+        @Override public String toString() { return "ExperimentalGameCredential[redacted]"; }
+    }
+    // The caller must hold this store monitor across the ACTUAL password verification/registration
+    // and this call. This method by itself does not prove a password was verified.
+    synchronized ExperimentalGameCredential experimentalGameCredential(String name, UUID id) {
+        if (id == null || name == null || !name.matches("[A-Za-z0-9_]{1,16}")) return null;
+        PlayerAccount account=data.accounts.get(canonicalName(name));
+        if (account == null || !account.isRegistered() || account.loginFrozen || account.webSecurityRevision == Long.MAX_VALUE
+                || !id.toString().equals(account.uuid) || !name.equals(account.playerName) || !uniqueRegisteredUuid(id)) return null;
+        return new ExperimentalGameCredential(this, account, name, id, account.webSecurityRevision);
+    }
+    synchronized boolean experimentalGameCredentialValid(ExperimentalGameCredential evidence, String name, UUID id) {
+        if (evidence == null || evidence.owner != this || name == null || id == null
+                || !name.equals(evidence.name) || !id.equals(evidence.id)) return false;
+        PlayerAccount current=data.accounts.get(canonicalName(name));
+        return current == evidence.account && current.isRegistered() && !current.loginFrozen
+                && current.webSecurityRevision != Long.MAX_VALUE && current.webSecurityRevision == evidence.revision
+                && name.equals(current.playerName) && id.toString().equals(current.uuid) && uniqueRegisteredUuid(id);
+    }
+
     /** Test-only injection; no live login handler or addon can install a binding source. */
     synchronized void installExperimentalProfileBindings(ExperimentalProfileBindings bindings) {
         if (bindings == null || experimentalProfileBindings != null) throw new IllegalStateException("Invalid binding source");

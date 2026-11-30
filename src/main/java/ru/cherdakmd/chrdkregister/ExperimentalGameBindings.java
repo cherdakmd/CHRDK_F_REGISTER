@@ -1,0 +1,59 @@
+package ru.cherdakmd.chrdkregister;
+
+import java.util.IdentityHashMap;
+import java.util.Map;
+import org.bukkit.entity.Player;
+
+/**
+ * Test-only observer of the real game authentication flow. Not installed during
+ * normal startup, not an addon API, not persistent and not web authorization.
+ * Only a fresh password/registration on this exact Player connection qualifies.
+ * IP-session restoration never qualifies, even if it happens to request TOTP.
+ */
+final class ExperimentalGameBindings {
+    private final RegistrationStore store;
+    private final ExperimentalProfileBindings bindings;
+    private final Map<Player, Pending> pending = new IdentityHashMap<>();
+    private static final int MAX_PENDING = 4096;
+    private static final class Pending {
+        final ExperimentalProfileBindings.Ticket ticket;
+        RegistrationStore.ExperimentalGameCredential credential;
+        Pending(ExperimentalProfileBindings.Ticket ticket) { this.ticket=ticket; }
+    }
+    ExperimentalGameBindings(RegistrationStore store, ExperimentalProfileBindings bindings) {
+        this.store=java.util.Objects.requireNonNull(store); this.bindings=java.util.Objects.requireNonNull(bindings);
+    }
+    synchronized void join(Player player) {
+        if (player == null) return;
+        disconnect(player);
+        if (pending.size() >= MAX_PENDING) return;
+        bindings.begin(player.getName(), player.getUniqueId()).ifPresent(ticket -> pending.put(player,new Pending(ticket)));
+    }
+    /** Core monitor is held from the real password check through this callback. */
+    synchronized void passwordVerified(Player player) {
+        if (!Thread.holdsLock(store)) throw new IllegalStateException("Core monitor required");
+        Pending attempt=pending.get(player);
+        if (attempt != null) attempt.credential=store.experimentalGameCredential(player.getName(),player.getUniqueId());
+    }
+    /** Only called after the game's completed-auth path, never on IP session restore. */
+    void completed(Player player, boolean vkClear) {
+        synchronized (store) {
+            synchronized (this) {
+                Pending attempt=pending.remove(player);
+                if (attempt == null) return;
+                if (!vkClear || !player.isOnline() || !store.experimentalGameCredentialValid(attempt.credential,player.getName(),player.getUniqueId())) {
+                    bindings.abandon(attempt.ticket); return;
+                }
+                bindings.confirm(attempt.ticket);
+            }
+        }
+    }
+    synchronized void disconnect(Player player) {
+        Pending attempt=pending.remove(player);
+        if (attempt != null) bindings.abandon(attempt.ticket);
+    }
+    synchronized void close() {
+        for (Pending attempt : pending.values()) bindings.abandon(attempt.ticket);
+        pending.clear();
+    }
+}

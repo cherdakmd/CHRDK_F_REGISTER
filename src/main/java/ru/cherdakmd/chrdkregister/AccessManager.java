@@ -74,6 +74,12 @@ public final class AccessManager {
     private final RegisterPlugin plugin;
     private final RegistrationStore store;
     private final VkSecondFactor vkFactor;
+    // Installed only by isolated integration tests; normal startup leaves it null.
+    private ExperimentalGameBindings experimentalGameBindings;
+    void installExperimentalGameBindings(ExperimentalGameBindings observer) {
+        if (observer == null || experimentalGameBindings != null) throw new IllegalStateException("Invalid observer");
+        experimentalGameBindings = observer;
+    }
     private final Set<UUID> rankJoinAnnounced = ConcurrentHashMap.newKeySet();
     private volatile ru.cherdakmd.chrdkregister.api.ChrdkRegisterApi.VkCodeDelivery vkDelivery;
     private final Set<String> vkChangesInFlight = ConcurrentHashMap.newKeySet();
@@ -503,6 +509,7 @@ public final class AccessManager {
     }
 
     public synchronized void shutdown() {
+        if (experimentalGameBindings != null) experimentalGameBindings.close();
         stopTasks();
         long now = System.currentTimeMillis();
         for (UUID uuid : authenticatedPlayers) {
@@ -672,6 +679,7 @@ public final class AccessManager {
         authSource.remove(uuid);
         joinedAt.put(uuid, now);
         hideExpiryBar(uuid);
+        if (experimentalGameBindings != null) experimentalGameBindings.join(player);
 
         if (config.passEnabled() && !store.hasActivePass(name, now)
                 && !(config.trialEnabled() && store.isTrialEligible(name, uuid))) {
@@ -778,6 +786,7 @@ public final class AccessManager {
 
 
     public void onPlayerQuit(Player player) {
+        if (experimentalGameBindings != null) experimentalGameBindings.disconnect(player);
         UUID uuid = player.getUniqueId();
         rankJoinAnnounced.remove(uuid);
         if (removeAuthentication(uuid)) {
@@ -842,8 +851,13 @@ public final class AccessManager {
         }
         boolean welcomeEligible = store.isTrialEligible(player.getName(), player.getUniqueId());
         int welcomeDays = 0;
-        boolean registered = store.registerPassword(player.getName(), player.getUniqueId(), password, ip, now,
-                welcomeDays);
+        boolean registered;
+        if (experimentalGameBindings == null) {
+            registered = store.registerPassword(player.getName(), player.getUniqueId(), password, ip, now, welcomeDays);
+        } else synchronized (store) {
+            registered = store.registerPassword(player.getName(), player.getUniqueId(), password, ip, now, welcomeDays);
+            if (registered) experimentalGameBindings.passwordVerified(player);
+        }
         if (!registered) {
             messages.send(player, "register.failed");
             return true;
@@ -937,7 +951,14 @@ public final class AccessManager {
             return true;
         }
 
-        if (store.verifyPassword(player.getName(), password)) {
+        boolean passwordCorrect;
+        if (experimentalGameBindings == null) {
+            passwordCorrect = store.verifyPassword(player.getName(), password);
+        } else synchronized (store) {
+            passwordCorrect = store.verifyPassword(player.getName(), password);
+            if (passwordCorrect) experimentalGameBindings.passwordVerified(player);
+        }
+        if (passwordCorrect) {
             throttle.registerSuccess(player.getName(), getPlayerIp(player));
             if (config.totpEnabled() && store.isTotpEnabled(player.getName())) {
                 passwordVerifiedPlayers.add(uuid);
@@ -1905,6 +1926,11 @@ public final class AccessManager {
         // Карта с QR больше не нужна: секрет привязан, картинка на ней уже «закрыта».
         clearTotpQrMaps(player);
         authenticatedPlayers.add(uuid);
+        if (experimentalGameBindings != null) {
+            // Until VK transitions are integrated, the experiment accepts only a clear VK state.
+            experimentalGameBindings.completed(player, !vkTwoFactorEnabled(player.getName())
+                    && vkFactor.experimentalWebClear(player.getName()) != null);
+        }
         if (plugin.rewardBoosts() != null) plugin.rewardBoosts().resume(player);
         passwordVerifiedPlayers.remove(uuid);
         freezeLocations.remove(uuid);
