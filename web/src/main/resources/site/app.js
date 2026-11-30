@@ -116,12 +116,15 @@ async function loadForum(page = 1) {
     forumDemo.hidden = data.demo !== true;
     interactiveDemo = data.demo === true && data.interactiveDemo === true;
     demoEditor.hidden = !interactiveDemo;
+    document.getElementById('demo-storage-notice').textContent = data.persistentDemo === true
+      ? 'Это не действующий форум и не игровой вход. Записи общедоступны и сохраняются в тестовом хранилище; не вводите пароли и личные данные.'
+      : 'Это не действующий форум и не игровой вход. Записи общедоступны, исчезнут после перезапуска; не вводите пароли и личные данные.';
     forumFilterStatus.textContent = `Совпадений: ${data.totalMatches} из ${data.totalTopics}.`;
     forumPages.hidden = data.pages <= 1;
     forumPrev.disabled = data.page <= 1; forumNext.disabled = data.page >= data.pages;
     forumPageLabel.textContent = `Страница ${data.page} из ${data.pages}`;
     if (!data.topics.length) {
-      if (data.totalTopics === 0) forumMessage('Пока нет тем', 'Создание тем откроется после подключения авторизации.');
+      if (data.totalTopics === 0) forumMessage('Пока нет тем', interactiveDemo ? 'Создайте первую тему в демонстрационном макете выше.' : 'Создание тем откроется после подключения авторизации.');
       else forumMessage('Ничего не найдено', 'Попробуйте изменить поиск или раздел.');
       return;
     }

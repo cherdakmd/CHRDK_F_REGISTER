@@ -18,4 +18,39 @@ processResources { filesMatching('plugin.yml') { expand version: project.version
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8'; options.release = 25 }
 java { sourceCompatibility = JavaVersion.VERSION_25; targetCompatibility = JavaVersion.VERSION_25 }
 test { useJUnitPlatform() }
+
+// Separate fictional-identity preview: never included in the plugin JAR.
+sourceSets {
+    forumPreview {
+        java {
+            srcDirs = ['src/main/java', 'tools', 'src/forumPreviewTest/java']
+            include 'ru/cherdakmd/chrdkweb/CommunityStore.java'
+            include 'ru/cherdakmd/chrdkweb/ForumQuery.java'
+            include 'ru/cherdakmd/chrdkweb/ForumHttp.java'
+            include 'ru/cherdakmd/chrdkweb/ForumActionApi.java'
+            include 'ru/cherdakmd/chrdkweb/WebSessions.java'
+            include 'ru/cherdakmd/chrdkweb/WebSessionCookie.java'
+            include 'ru/cherdakmd/chrdkweb/WebOriginPolicy.java'
+            include 'ru/cherdakmd/chrdkweb/ReadOnlyHttpServer.java'
+            include 'ru/cherdakmd/chrdkweb/ForumDevServerTest.java'
+            include 'ForumDevServer.java'
+        }
+    }
+}
+configurations {
+    forumPreviewImplementation.extendsFrom testImplementation
+    forumPreviewRuntimeOnly.extendsFrom testRuntimeOnly
+}
+tasks.register('forumPreviewTest', Test) {
+    testClassesDirs = sourceSets.forumPreview.output.classesDirs
+    classpath = sourceSets.forumPreview.runtimeClasspath
+    useJUnitPlatform()
+}
+tasks.register('forumPreview', JavaExec) {
+    description = 'Fictional forum preview only; never deploy or enter real data.'
+    classpath = sourceSets.forumPreview.runtimeClasspath
+    mainClass = 'ru.cherdakmd.chrdkweb.ForumDevServer'
+    workingDir = projectDir
+    args '127.0.0.1', '4175', 'build/forum-preview-data', 'src/main/resources/site'
+}
 tasks.withType(AbstractArchiveTask).configureEach { preserveFileTimestamps = false; reproducibleFileOrder = true }
