@@ -46,7 +46,7 @@ class WebSessionApiTest {
             assertEquals(400,api.post(false,new WebSessionApi.Request(true,List.of(ORIGIN),List.of(),List.of(),"application/json","{\"x\":1}".getBytes(StandardCharsets.UTF_8))).status());
             assertEquals(400,api.post(false,new WebSessionApi.Request(true,List.of(ORIGIN),List.of(),List.of(),"text/plain",new byte[]{'{','}'})).status());
             assertEquals(403,api.post(true,req(issued,null)).status());
-            assertNotNull(sessions.authenticate(issued.sessionToken(),p -> true));
+            assertNull(sessions.authenticate(issued.sessionToken(),p -> true));
         }
     }
 }

@@ -281,40 +281,61 @@ class ForumCoreIntegrationTest {
                         "\r\nX-CSRF-Token: "+csrf+"\r\nContent-Type: application/json\r\nContent-Length: "+body.length()+"\r\n\r\n"+body;
                 assertTrue(httpsRequest(client,server.port(),raw).startsWith("HTTP/1.1 200"));
                 assertTrue(store.publicJson().contains("TLS forum"));
-                // These pending/ban inputs are simulated, not connected to Bukkit.
-                composite.pending(true);
-                assertTrue(httpsRequest(client,server.port(),raw).startsWith("HTTP/1.1 403"));
-                assertTrue(httpsRequest(client,server.port(),sessionRaw).startsWith("HTTP/1.1 403"));
-                composite.pending(false); composite.banned(true);
-                assertTrue(httpsRequest(client,server.port(),raw).startsWith("HTTP/1.1 403"));
-                composite.banned(false);
-                // Demonstrates a remaining gap: a transient simulated ban does not
-                // permanently revoke a session unless an actual revocation is recorded.
-                assertTrue(httpsRequest(client,server.port(),sessionRaw).startsWith("HTTP/1.1 200"));
-                composite.changeVk(true);
-                assertTrue(httpsRequest(client,server.port(),raw).startsWith("HTTP/1.1 403"));
-                assertTrue(httpsRequest(client,server.port(),loginRaw).startsWith("HTTP/1.1 403"));
-                composite.changeVk(false); // old VK generation cannot revive the session
-                assertTrue(httpsRequest(client,server.port(),raw).startsWith("HTTP/1.1 403"));
                 String logoutRaw=sessionRaw.replace("/api/auth/session", "/api/auth/logout")
                         .replace("Content-Type:", "X-CSRF-Token: "+restoredCsrf+"\r\nContent-Type:");
                 String loggedOut=httpsRequest(client,server.port(),logoutRaw);
                 assertTrue(loggedOut.startsWith("HTTP/1.1 200"));
                 assertTrue(loggedOut.contains("Set-Cookie: "+WebSessionCookie.clear()));
                 assertTrue(httpsRequest(client,server.port(),raw).startsWith("HTTP/1.1 403"));
+                // One live session at a time. The ban/pending values are simulated.
                 String second=httpsRequest(client,server.port(),loginRaw);
                 assertTrue(second.startsWith("HTTP/1.1 200"));
-                String cookie2=second.lines().filter(line -> line.startsWith("Set-Cookie: ")).findFirst().orElseThrow().substring("Set-Cookie: ".length()).split(";",2)[0];
-                String csrf2=JsonParser.parseString(second.substring(second.indexOf("\r\n\r\n")+4)).getAsJsonObject().get("csrf").getAsString();
+                String cookie2=cookieFrom(second), csrf2=csrfFrom(second);
                 String secondRaw=raw.replace(cookie.split(";",2)[0],cookie2).replace(csrf,csrf2);
-                core.changePassword();
+                String secondSession=sessionRaw.replace(cookie.split(";",2)[0],cookie2);
+                composite.pending(true);
                 assertTrue(httpsRequest(client,server.port(),secondRaw).startsWith("HTTP/1.1 403"));
+                composite.pending(false);
+                assertTrue(httpsRequest(client,server.port(),secondSession).startsWith("HTTP/1.1 403"));
+                String third=httpsRequest(client,server.port(),loginRaw);
+                assertTrue(third.startsWith("HTTP/1.1 200"));
+                String cookie3=cookieFrom(third), csrf3=csrfFrom(third);
+                String thirdRaw=raw.replace(cookie.split(";",2)[0],cookie3).replace(csrf,csrf3);
+                String thirdSession=sessionRaw.replace(cookie.split(";",2)[0],cookie3);
+                composite.banned(true);
+                assertTrue(httpsRequest(client,server.port(),thirdRaw).startsWith("HTTP/1.1 403"));
+                composite.banned(false);
+                assertTrue(httpsRequest(client,server.port(),thirdSession).startsWith("HTTP/1.1 403"));
+                // Advance the fixture clock to a new rate window, not a production policy.
+                composite.testClock(System.currentTimeMillis()+600_000L);
+                String fourth=httpsRequest(client,server.port(),loginRaw);
+                assertTrue(fourth.startsWith("HTTP/1.1 200"));
+                String cookie4=cookieFrom(fourth), csrf4=csrfFrom(fourth);
+                String fourthRaw=raw.replace(cookie.split(";",2)[0],cookie4).replace(csrf,csrf4);
+                composite.changeVk(true);
+                assertTrue(httpsRequest(client,server.port(),fourthRaw).startsWith("HTTP/1.1 403"));
+                String deniedVk=httpsRequest(client,server.port(),loginRaw);
+                assertTrue(deniedVk.startsWith("HTTP/1.1 403")); assertFalse(deniedVk.contains("Set-Cookie:"));
+                composite.changeVk(false);
+                assertTrue(httpsRequest(client,server.port(),fourthRaw).startsWith("HTTP/1.1 403"));
+                String fifth=httpsRequest(client,server.port(),loginRaw);
+                assertTrue(fifth.startsWith("HTTP/1.1 200"));
+                String fifthRaw=raw.replace(cookie.split(";",2)[0],cookieFrom(fifth)).replace(csrf,csrfFrom(fifth));
+                core.changePassword();
+                assertTrue(httpsRequest(client,server.port(),fifthRaw).startsWith("HTTP/1.1 403"));
                 assertEquals(1,JsonParser.parseString(store.publicJson()).getAsJsonObject().get("totalTopics").getAsInt());
             }
         }
         try (var restored=new CommunityStore(root.resolve("forum"))) {
             assertTrue(restored.publicJson().contains("TLS forum"));
         }
+    }
+    private static String cookieFrom(String response) {
+        return response.lines().filter(line -> line.startsWith("Set-Cookie: ")).findFirst().orElseThrow()
+                .substring("Set-Cookie: ".length()).split(";",2)[0];
+    }
+    private static String csrfFrom(String response) {
+        return JsonParser.parseString(response.substring(response.indexOf("\r\n\r\n")+4)).getAsJsonObject().get("csrf").getAsString();
     }
     private static String httpsRequest(javax.net.ssl.SSLContext client, int port, String request) throws Exception {
         var raw=new java.net.Socket(java.net.InetAddress.getLoopbackAddress(),port);

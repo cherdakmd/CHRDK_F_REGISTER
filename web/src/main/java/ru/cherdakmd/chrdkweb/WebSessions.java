@@ -91,8 +91,10 @@ final class WebSessions implements AutoCloseable {
         throw new IllegalStateException("Could not allocate unique session");
     }
     /**
-     * Fail closed on invalid tokens or unavailable Core. Mutation requests must supply
-     * and validate CSRF separately, and the caller must handle state-change races.
+     * Fail closed on invalid tokens or unavailable Core. A negative account verdict
+     * permanently removes this session; an exception only denies this request.
+     * Mutation requests must supply and validate CSRF separately, and the caller must
+     * handle state-change races and revocation events that happen between requests.
      */
     Principal authenticate(String token, AccountVerifier verifier) {
         Objects.requireNonNull(verifier, "verifier");
@@ -104,8 +106,9 @@ final class WebSessions implements AutoCloseable {
             if (entry == null) return null;
             if (expired(entry, clock.getAsLong())) { entries.remove(key); return null; }
         }
-        try { if (!verifier.isValid(entry.principal())) return null; }
-        catch (Exception e) { return null; }
+        try {
+            if (!verifier.isValid(entry.principal())) { invalidate(key,entry); return null; }
+        } catch (Exception e) { return null; }
         // A logout, expiry or account-wide revocation may have happened during verification.
         synchronized (this) {
             if (closed || entries.get(key) != entry || expired(entry, clock.getAsLong())) return null;
@@ -125,8 +128,9 @@ final class WebSessions implements AutoCloseable {
     }
     /**
      * Recover a fresh CSRF secret after page reload. The verifier runs without the
-     * session lock. Recheck expiry/revocation before returning. This is NOT a write
-     * authorization: every forum operation must still use its full Core fence.
+     * session lock. A negative account verdict permanently removes this session;
+     * an exception only denies this request. Recheck expiry/revocation before returning.
+     * This is NOT a write authorization: every forum operation must still use its full Core fence.
      * At most eight recent page tokens survive, so active tabs do not immediately
      * invalidate one another; the oldest must refresh again after eviction.
      */
@@ -139,8 +143,9 @@ final class WebSessions implements AutoCloseable {
             entry=entries.get(key);
             if (entry==null || expired(entry,clock.getAsLong())) { entries.remove(key); return null; }
         }
-        try { if (!verifier.isValid(entry.principal())) return null; }
-        catch (Exception unavailable) { return null; }
+        try {
+            if (!verifier.isValid(entry.principal())) { invalidate(key,entry); return null; }
+        } catch (Exception unavailable) { return null; }
         synchronized (this) {
             if (closed || entries.get(key)!=entry || expired(entry,clock.getAsLong())) return null;
             for (int i=0; i<4; i++) {
@@ -156,6 +161,9 @@ final class WebSessions implements AutoCloseable {
             throw new IllegalStateException("Could not allocate CSRF secret");
         }
     }
+    // A verifier runs outside the monitor; never remove a different entry if the
+    // original token was revoked and a new entry was installed in the meantime.
+    private synchronized void invalidate(String key,Entry entry) { if (entries.get(key)==entry) entries.remove(key); }
     /** Logout must serialize with a forum fence which also holds the session monitor. */
     synchronized boolean revokeWithCsrf(String sessionToken, String csrfToken) {
         if (!verifyCsrf(sessionToken,csrfToken)) return false;

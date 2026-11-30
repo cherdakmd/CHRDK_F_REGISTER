@@ -40,7 +40,9 @@ class WebOriginPolicyTest {
             var principal=new WebSessions.Principal(UUID.randomUUID(),"Steve",0,UUID.randomUUID());
             var issued=sessions.issue(principal,Duration.ofMinutes(2));
             assertTrue(policy.permits(true,List.of("https://example.org")));
-            assertNull(sessions.authenticate(issued.sessionToken(), ignored -> false));
+            var denied=sessions.issue(principal,Duration.ofMinutes(2));
+            assertNull(sessions.authenticate(denied.sessionToken(), ignored -> false));
+            assertNull(sessions.authenticate(denied.sessionToken(), ignored -> true));
             assertFalse(sessions.verifyCsrf(issued.sessionToken(),"wrong"));
             assertEquals(principal,sessions.authenticate(issued.sessionToken(), ignored -> true));
             assertTrue(sessions.verifyCsrf(issued.sessionToken(),issued.csrfToken()));

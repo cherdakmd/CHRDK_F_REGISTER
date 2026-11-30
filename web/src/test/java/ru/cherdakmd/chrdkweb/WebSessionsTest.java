@@ -23,14 +23,14 @@ class WebSessionsTest {
             assertNotEquals(one.csrfToken(), two.csrfToken());
             assertFalse(one.toString().contains(one.sessionToken()));
             assertEquals(alice, sessions.authenticate(one.sessionToken(), principal -> principal.equals(alice)));
-            assertNull(sessions.authenticate(one.sessionToken(), principal -> false));
             assertNull(sessions.authenticate(one.sessionToken(), principal -> { throw new IllegalStateException(); }));
+            assertNotNull(sessions.authenticate(one.sessionToken(), principal -> true));
             assertNull(sessions.authenticate("invalid", principal -> true));
             assertNull(sessions.authenticate(one.sessionToken() + "=", principal -> true));
             assertTrue(sessions.verifyCsrf(one.sessionToken(), one.csrfToken()));
             assertFalse(sessions.verifyCsrf(one.sessionToken(), two.csrfToken()));
             assertFalse(sessions.verifyCsrf(one.sessionToken(), "invalid"));
-            sessions.revoke(one.sessionToken());
+            assertNull(sessions.authenticate(one.sessionToken(), principal -> false));
             assertNull(sessions.authenticate(one.sessionToken(), principal -> true));
             assertFalse(sessions.verifyCsrf(one.sessionToken(), one.csrfToken()));
             assertNotNull(sessions.authenticate(two.sessionToken(), principal -> true));
@@ -64,6 +64,21 @@ class WebSessionsTest {
             assertTrue(started.await(5, TimeUnit.SECONDS));
             sessions.revokeAccount(alice.accountId()); release.countDown();
             assertNull(result.get(5, TimeUnit.SECONDS));
+        }
+    }
+    @Test void negativeVerdictRevokesBeforeConcurrentSuccessfulVerificationReturns() throws Exception {
+        try (var sessions=sessions(2,2); var executor=Executors.newSingleThreadExecutor()) {
+            var issued=sessions.issue(alice,Duration.ofHours(1));
+            var entered=new CountDownLatch(1); var release=new CountDownLatch(1);
+            var inProgress=executor.submit(() -> sessions.authenticate(issued.sessionToken(),p -> {
+                entered.countDown(); return release.await(5,TimeUnit.SECONDS);
+            }));
+            try {
+                assertTrue(entered.await(5,TimeUnit.SECONDS));
+                assertNull(sessions.refreshCsrf(issued.sessionToken(),p -> false));
+            } finally { release.countDown(); }
+            assertNull(inProgress.get(5,TimeUnit.SECONDS));
+            assertNull(sessions.authenticate(issued.sessionToken(),p -> true));
         }
     }
     @Test void monotonicCounterWrapDoesNotExtendSession() {
@@ -119,10 +134,14 @@ class WebSessionsTest {
             assertTrue(started.await(5,TimeUnit.SECONDS)); sessions.revoke(issued.sessionToken()); release.countDown();
             assertNull(refresh.get(5,TimeUnit.SECONDS));
             var another=sessions.issue(alice,Duration.ofSeconds(10));
-            assertNull(sessions.refreshCsrf(another.sessionToken(),p -> false));
             assertNull(sessions.refreshCsrf(another.sessionToken(),p -> { throw new IllegalStateException(); }));
-            time.set(Duration.ofSeconds(10).toNanos());
+            assertNotNull(sessions.refreshCsrf(another.sessionToken(),p -> true));
+            assertNull(sessions.refreshCsrf(another.sessionToken(),p -> false));
             assertNull(sessions.refreshCsrf(another.sessionToken(),p -> true));
+            assertFalse(sessions.verifyCsrf(another.sessionToken(),another.csrfToken()));
+            var expiring=sessions.issue(alice,Duration.ofSeconds(10));
+            time.set(Duration.ofSeconds(10).toNanos());
+            assertNull(sessions.refreshCsrf(expiring.sessionToken(),p -> true));
         }
     }
     @Test void restartOrCloseRevokesAll() {
