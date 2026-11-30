@@ -84,7 +84,7 @@ class CommunityOperationsTest {
             assertTrue(store.ticketsJson(a).contains("Private old ticket"));
             store.replyToTicket(a, ticket, "New message");
         }
-        assertTrue(Files.readString(directory.resolve("community.json")).contains("\"schema\":2"));
+        assertTrue(Files.readString(directory.resolve("community.json")).contains("\"schema\":3"));
         try (var store = new CommunityStore(directory)) {
             assertTrue(store.publicJson().contains("Old topic"));
             assertTrue(store.ticketsJson(a).contains("New message"));
