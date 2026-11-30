@@ -25,7 +25,20 @@ jobs:
       - name: Exercise both read-only bridges with real PHP and local upstream
         env:
           REQUIRE_PHP: '1'
-        run: python3 -m unittest discover -s web/tests/python -p 'test_reg*.py' -v
+        shell: bash
+        run: |
+          set -o pipefail
+          python3 -m unittest discover -s web/tests/python -p 'test_reg*.py' -v 2>&1 | tee web-bridge-test.log
+      - name: Surface bridge test failures
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          path=Path('web-bridge-test.log')
+          if path.exists():
+              text=path.read_text(errors='replace')[-12000:].replace('%','%25').replace('\r','%0D').replace('\n','%0A')
+              print(f'::error title=Bridge test output::{text}')
+          PY
       - name: Build read-only package
         run: |
           python3 web/tools/build_reg_hosting.py --output web/build/chrdk-web-shared-preview.zip
