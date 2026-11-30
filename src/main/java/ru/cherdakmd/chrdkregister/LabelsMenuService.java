@@ -119,7 +119,7 @@ public final class LabelsMenuService implements Listener {
         inventory.setItem(PREVIEW_SLOT, visual(preview(player),LabelMenuVisuals.control(LabelMenuVisuals.Control.PREVIEW)));
         for (int i = 0; i < PLACE_SLOTS.length; i++) inventory.setItem(PLACE_SLOTS[i], placeTile(player, i));
         // Шапка TAB — отдельный переключатель, не место возле ника.
-        List<LabelPreferences.Label> tiles = java.util.Arrays.stream(LabelPreferences.Label.values()).filter(label -> label != LabelPreferences.Label.VK).toList();
+        List<LabelPreferences.Label> tiles = java.util.Arrays.stream(LabelPreferences.Label.values()).filter(item -> item != LabelPreferences.Label.VK).toList();
         for (int index = 0; index < Math.min(ENTRY_SLOTS.length, tiles.size()); index++) {
             inventory.setItem(ENTRY_SLOTS[index], tile(player, tiles.get(index), selection));
         }
@@ -369,7 +369,7 @@ public final class LabelsMenuService implements Listener {
 
     /** Надпись в этом слоте; {@code null} — слот занят чем-то другим. */
     static LabelPreferences.Label labelAt(int slot) {
-        List<LabelPreferences.Label> tiles = java.util.Arrays.stream(LabelPreferences.Label.values()).filter(label -> label != LabelPreferences.Label.VK).toList();
+        List<LabelPreferences.Label> tiles = java.util.Arrays.stream(LabelPreferences.Label.values()).filter(item -> item != LabelPreferences.Label.VK).toList();
         for (int index = 0; index < ENTRY_SLOTS.length; index++) {
             if (ENTRY_SLOTS[index] == slot) {
                 return index < tiles.size() ? tiles.get(index) : null;
@@ -380,7 +380,7 @@ public final class LabelsMenuService implements Listener {
 
     /** Слот плитки надписи; {@code -1} — надписи нет в меню. */
     static int slotOf(LabelPreferences.Label label) {
-        List<LabelPreferences.Label> tiles = java.util.Arrays.stream(LabelPreferences.Label.values()).filter(label -> label != LabelPreferences.Label.VK).toList();
+        List<LabelPreferences.Label> tiles = java.util.Arrays.stream(LabelPreferences.Label.values()).filter(item -> item != LabelPreferences.Label.VK).toList();
         int index = tiles.indexOf(label);
         return index < 0 || index >= ENTRY_SLOTS.length ? -1 : ENTRY_SLOTS[index];
     }

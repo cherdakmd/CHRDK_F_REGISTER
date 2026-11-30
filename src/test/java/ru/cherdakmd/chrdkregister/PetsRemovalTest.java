@@ -70,7 +70,7 @@ class PetsRemovalTest {
                 .anyMatch(item -> String.valueOf(item.get("command")).startsWith("pet")));
         assertFalse(live.getList("auto-messages.messages").stream()
                 .anyMatch(raw -> String.valueOf(raw).contains("/pet list")));
-        assertEquals(45, live.getMapList("server-menu.items").size());
+        assertEquals(44, live.getMapList("server-menu.items").size());
         assertEquals(37, live.getList("auto-messages.messages").size());
     }
 }

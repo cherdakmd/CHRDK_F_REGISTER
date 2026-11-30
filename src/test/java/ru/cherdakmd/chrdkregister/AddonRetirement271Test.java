@@ -58,7 +58,7 @@ class AddonRetirement271Test {
         assertFalse(permissionOnly.available(p->true,permission->true));
         assertFalse(AutoMessage.parse(Map.of("text","Custom","permission","chrdkparty.use"))
                 .eligible(p->true,permission->true,false,false));
-        assertFalse(RetiredAddons.permission("chrdkguilds.use"));assertFalse(RetiredAddons.plugin("CHRDK_VK"));
+        assertFalse(RetiredAddons.permission("chrdkguilds.use"));assertTrue(RetiredAddons.plugin("CHRDK_VK"));
     }
     @Test void savedAnnouncementsAreSuppressedWithoutSuppressingOrdinaryGameplay() {
         for(String text:List.of("/lottery info","/pc текст","/ref use Steve","Реферальный бонус","Еженедельная лотерея","Чат отряда"))
@@ -107,7 +107,7 @@ class AddonRetirement271Test {
         }
         assertEquals(300, ((Number) fresh.getMapList("shop.products").stream()
                 .filter(p -> "rank-wanderer".equals(p.get("id"))).findFirst().orElseThrow().get("price")).intValue());
-        assertEquals(45,fresh.getMapList("server-menu.items").size());
+        assertEquals(44,fresh.getMapList("server-menu.items").size());
         assertEquals(37,fresh.getMapList("auto-messages.messages").size());
         for(String key:changes)old.set(key,fresh.get(key));
         assertTrue(PresentationMigration.replacements(old,List.of(yaml("presentation-legacy-1.4.270.yml")),fresh).isEmpty());

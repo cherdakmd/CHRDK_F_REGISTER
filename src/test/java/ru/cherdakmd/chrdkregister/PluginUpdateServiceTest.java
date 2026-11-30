@@ -513,7 +513,7 @@ class PluginUpdateServiceTest {
         assertEquals(actual, PluginUpdateService.MODULES.keySet());
     }
 
-    @Test void standaloneVkAssetAndInstalledJarDoNotBreakGeneralPackUpdater() throws Exception {
+    @Test void retiredVkInstalledJarBlocksUpdaterWithoutDeletingData() throws Exception {
         Fixture fixture = new Fixture();
         fixture.install("CHRDK_Core", "1.4.72");
         byte[] vkJar = jar("CHRDK_VK", VERSION);
@@ -521,9 +521,7 @@ class PluginUpdateServiceTest {
         Path installedVk = root.resolve("chrdk-vk-1.4.72.jar");
         Files.write(installedVk, jar("CHRDK_VK", "1.4.72"));
         try (var updater = fixture.service()) {
-            var result = updater.execute(true, "1.4.72");
-            assertTrue(result.staged());
-            assertEquals(1, result.count(), "обновляются установленные плагины общего комплекта, а отдельный CHRDK_VK не блокирует обновление");
+            assertThrows(java.io.IOException.class, () -> updater.execute(true, "1.4.72"));
             assertTrue(Files.exists(installedVk));
         }
     }

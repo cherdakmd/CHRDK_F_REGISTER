@@ -101,9 +101,9 @@ class LuckPermsBootstrapTest {
     @Test
     void socialPermissionsArePresentButBypassNeverLeaksIntoDefaultOrAdmin() throws Exception {
         List<LuckPermsBootstrap.GroupSpec> scheme = bootstrap("").scheme();
-        assertTrue(scheme.get(0).permissions().contains("chrdksocial.use"),
+        assertFalse(scheme.get(0).permissions().contains("chrdksocial.use"),
                 "базовые права социального плагина есть даже без загруженного CHRDK_VK");
-        assertTrue(scheme.get(3).permissions().contains("chrdksocial.admin"));
+        assertFalse(scheme.get(3).permissions().contains("chrdksocial.admin"));
         assertFalse(scheme.get(0).permissions().contains("chrdksocial.bypass"));
         assertFalse(scheme.get(3).permissions().contains("chrdksocial.bypass"));
 

@@ -39,7 +39,7 @@ class ClaimsChunksProductTest {
 
         ShopCatalog catalog = ShopCatalog.from(cfg);
         assertTrue(catalog.problems().isEmpty(), catalog.problems().toString());
-        assertEquals(33, catalog.products().size());
+        assertEquals(31, catalog.products().size());
         var product = catalog.products().stream()
                 .filter(p -> p.id().equals("claims-chunks-plus")).findFirst().orElseThrow();
         assertEquals(159, product.priceRubles());
