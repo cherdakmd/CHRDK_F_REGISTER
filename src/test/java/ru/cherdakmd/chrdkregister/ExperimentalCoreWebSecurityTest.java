@@ -34,7 +34,7 @@ class ExperimentalCoreWebSecurityTest {
         var yaml=new YamlConfiguration();
         yaml.set("totp.enabled",true); yaml.set("totp.required",totpRequired);
         yaml.set("totp.window-steps",0); yaml.set("auth.captcha-after-attempts",captcha);
-        yaml.set("auth.brute-force.backoff-seconds",List.of());
+        yaml.set("auth.brute-force.backoff-seconds",List.of(0));
         return PluginConfig.fromBukkitConfig(yaml);
     }
     void setup() {
@@ -74,6 +74,20 @@ class ExperimentalCoreWebSecurityTest {
             assertEquals(3,throttle.totalFailures("Alice"));
             assertNull(proof("secret",null)); // CAPTCHA cannot be completed through this experiment.
             assertEquals(3,throttle.totalFailures("Alice"));
+        }
+    }
+    @Test void delayRejectsWithoutDoingAnotherAttemptAndExpires() throws Exception {
+        setup();
+        var yaml=new YamlConfiguration();
+        yaml.set("auth.brute-force.backoff-seconds",List.of(0,5));
+        yaml.set("auth.captcha-after-attempts",0);
+        policy.set(PluginConfig.fromBukkitConfig(yaml));
+        try (var guard=TotpReplayBootstrap.provision(store,root.resolve("journal"))) {
+            assertNull(proof("wrong",null));
+            assertNull(proof("secret",null));
+            assertEquals(1,throttle.totalFailures("Alice"));
+            time.addAndGet(5_000);
+            assertNotNull(security.consume(proof("secret",null)));
         }
     }
     @Test void securityChangesAndVkInvalidateEvidence() throws Exception {
