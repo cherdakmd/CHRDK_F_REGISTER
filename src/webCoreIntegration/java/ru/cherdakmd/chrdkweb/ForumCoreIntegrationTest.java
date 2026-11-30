@@ -158,17 +158,35 @@ class ForumCoreIntegrationTest {
         UUID id=UUID.randomUUID();
         try (var core=new WebCoreTestBridge(root,id); var sessions=new WebSessions(10,3);
              var store=new CommunityStore(root.resolve("forum"));
-             var server=new ReadOnlyHttpServer(listener,target -> null,api(store,core,sessions,null),5000,3000)) {
+             var admission=new LoginAdmission(2,30,10,20,30,Duration.ofMinutes(1))) {
             assertTrue(core.actualGameLogin(id,"secret"));
-            var session=login(core,sessions); server.start();
-            String body="{\"action\":\"create\",\"category\":\"IDEAS\",\"title\":\"TLS forum\",\"body\":\"Saved\"}";
-            String raw="POST /api/forum/actions HTTP/1.1\r\nHost: example.org\r\nOrigin: https://example.org\r\nCookie: "+WebSessionCookie.NAME+"="+session.sessionToken()+
-                    "\r\nX-CSRF-Token: "+session.csrfToken()+"\r\nContent-Type: application/json\r\nContent-Length: "+body.length()+"\r\n\r\n"+body;
-            assertTrue(httpsRequest(client,server.port(),raw).startsWith("HTTP/1.1 200"));
-            assertTrue(store.publicJson().contains("TLS forum"));
-            core.changePassword();
-            assertTrue(httpsRequest(client,server.port(),raw).startsWith("HTTP/1.1 403"));
-            assertEquals(1,JsonParser.parseString(store.publicJson()).getAsJsonObject().get("totalTopics").getAsInt());
+            // Test-only Core gateway: missing VK, captcha, bans and durable throttle.
+            var loginApi=new WebLoginApi(new WebOriginPolicy("https://example.org"),admission,(name,pass,totp,peer,ttl) -> {
+                var proof=core.prepareLogin(name,pass,totp);
+                return core.complete(proof,identity -> sessions.issue(principal(identity),ttl));
+            },Duration.ofHours(1),Duration.ofDays(1));
+            try (var server=new ReadOnlyHttpServer(listener,target -> null,api(store,core,sessions,null),loginApi,5000,3000)) {
+                server.start();
+                String loginBody="{\"name\":\"Alice\",\"password\":\"secret\",\"totp\":\"\",\"remember\":false}";
+                String loginRaw="POST /api/auth/login HTTP/1.1\r\nHost: example.org\r\nOrigin: https://example.org\r\nContent-Type: application/json\r\nContent-Length: "+loginBody.length()+"\r\n\r\n"+loginBody;
+                String wrong=loginRaw.replace("secret","xxxxxx");
+                String failed=httpsRequest(client,server.port(),wrong);
+                assertTrue(failed.startsWith("HTTP/1.1 403")); assertFalse(failed.contains("Set-Cookie:"));
+                String result=httpsRequest(client,server.port(),loginRaw);
+                assertTrue(result.startsWith("HTTP/1.1 200"));
+                String cookie=result.lines().filter(line -> line.startsWith("Set-Cookie: ")).findFirst().orElseThrow().substring("Set-Cookie: ".length());
+                assertTrue(cookie.contains("; Secure; HttpOnly; SameSite=Strict"));
+                String csrf=JsonParser.parseString(result.substring(result.indexOf("\r\n\r\n")+4)).getAsJsonObject().get("csrf").getAsString();
+                assertFalse(result.substring(result.indexOf("\r\n\r\n")+4).contains(cookie.split(";",2)[0]));
+                String body="{\"action\":\"create\",\"category\":\"IDEAS\",\"title\":\"TLS forum\",\"body\":\"Saved\"}";
+                String raw="POST /api/forum/actions HTTP/1.1\r\nHost: example.org\r\nOrigin: https://example.org\r\nCookie: "+cookie.split(";",2)[0]+
+                        "\r\nX-CSRF-Token: "+csrf+"\r\nContent-Type: application/json\r\nContent-Length: "+body.length()+"\r\n\r\n"+body;
+                assertTrue(httpsRequest(client,server.port(),raw).startsWith("HTTP/1.1 200"));
+                assertTrue(store.publicJson().contains("TLS forum"));
+                core.changePassword();
+                assertTrue(httpsRequest(client,server.port(),raw).startsWith("HTTP/1.1 403"));
+                assertEquals(1,JsonParser.parseString(store.publicJson()).getAsJsonObject().get("totalTopics").getAsInt());
+            }
         }
         try (var restored=new CommunityStore(root.resolve("forum"))) {
             assertTrue(restored.publicJson().contains("TLS forum"));

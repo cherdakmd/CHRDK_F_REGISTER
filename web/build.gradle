@@ -29,6 +29,8 @@ sourceSets {
             include 'ru/cherdakmd/chrdkweb/ForumHttp.java'
             include 'ru/cherdakmd/chrdkweb/ForumActionApi.java'
             include 'ru/cherdakmd/chrdkweb/WebSessions.java'
+            include 'ru/cherdakmd/chrdkweb/WebLoginApi.java'
+            include 'ru/cherdakmd/chrdkweb/LoginAdmission.java'
             include 'ru/cherdakmd/chrdkweb/WebSessionCookie.java'
             include 'ru/cherdakmd/chrdkweb/WebOriginPolicy.java'
             include 'ru/cherdakmd/chrdkweb/ReadOnlyHttpServer.java'

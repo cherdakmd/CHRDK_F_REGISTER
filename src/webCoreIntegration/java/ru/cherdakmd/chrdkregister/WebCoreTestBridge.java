@@ -42,6 +42,11 @@ public final class WebCoreTestBridge implements AutoCloseable {
         var proof=store.createExperimentalWebProof("Alice",password,null,1_800_000_000_000L,0);
         return proof == null ? null : new Proof(proof);
     }
+    /** Test-only Core password and optional TOTP for the HTTPS login adapter. */
+    public Proof prepareLogin(String name, String password, String totp) {
+        var proof=store.createExperimentalWebProof(name,password,totp,System.currentTimeMillis(),1);
+        return proof == null ? null : new Proof(proof);
+    }
     /** Deterministic test-only TOTP setup; secret and time never originate from a browser. */
     public void enableTestTotp(String secret) {
         long now=System.currentTimeMillis();

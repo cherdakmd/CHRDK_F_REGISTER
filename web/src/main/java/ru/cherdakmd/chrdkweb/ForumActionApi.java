@@ -16,8 +16,8 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * Forum action handler for an eventual authenticated HTTP transport. Not registered
- * in WebPlugin or ReadOnlyHttpServer. The production security fence is not implemented.
+ * Forum action handler for authenticated HTTP transport. The HTTPS ingress supports it,
+ * but WebPlugin does not register it. The production security fence is not implemented.
  * Do not expose this handler before a trusted transport, identity, rate limiting,
  * moderation/audit and a tested atomic authorization fence are available.
  */
@@ -114,7 +114,7 @@ final class ForumActionApi {
         }
         return true;
     }
-    private static Map<String,Object> parse(byte[] body) throws IOException {
+    static Map<String,Object> parse(byte[] body) throws IOException {
         if (body == null || body.length == 0 || body.length > MAX_BODY) throw new IllegalArgumentException();
         String text;
         try { text=StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
