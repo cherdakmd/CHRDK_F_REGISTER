@@ -31,14 +31,12 @@ jobs:
           python3 -m unittest discover -s fishing/tests -p 'test_*.py' -v
           python3 -m unittest discover -s custom-items/tests -p 'test_*.py' -v
           python3 .github/scripts/prepare_papi.py
-      # The Core bank/Fishing recovery integration is deferred at the owner's
-      # request in existing candidate workflows; it is NOT a passed release gate.
-      - name: Build all core modules and test experimental web integration
+      - name: Build core and test isolated web and bank recovery integrations
         run: |
           ./gradlew --no-daemon --no-configuration-cache \
             -Pplugin_version="$CANDIDATE_VERSION" \
             -Pchrdk.papiJar=build/dependencies/PlaceholderAPI-2.12.3.jar \
-            build webCoreIntegrationTest
+            build fishingRecoveryTest webCoreIntegrationTest
       - name: Test Fishing and prevent accidental stable builds
         run: |
           if ./gradlew -p fishing --no-daemon -PfishingVersion=2.0.26 help > /dev/null 2>&1; then
@@ -46,12 +44,13 @@ jobs:
           fi
           ./gradlew -p fishing --no-daemon --no-configuration-cache \
             -PfishingVersion="$CANDIDATE_VERSION" clean test jar fishingResourcePack
-      - name: Require nonempty unskipped web integration and Fishing test reports
+      - name: Require nonempty unskipped web, bank recovery and Fishing test reports
         run: |
           python3 - <<'PY'
           from pathlib import Path
           from xml.etree import ElementTree as ET
           for folder, required in {
+              'build/test-results/fishingRecoveryTest': {'FishingBankRecoveryIntegrationTest'},
               'build/test-results/webCoreIntegrationTest': {'WebCoreIntegrationTest', 'ForumCoreIntegrationTest', 'GlobalChatIntegrationTest'},
               'fishing/build/test-results/test': {'FishSaleJournalTest', 'RodUpgradeGuiTest'},
           }.items():
@@ -65,6 +64,16 @@ jobs:
                   if int(suite.get('tests', 0)):
                       seen.add(suite.get('name', '').split('.')[-1])
               if required - seen: raise SystemExit(f'Missing required tests: {sorted(required-seen)}')
+          recovery = ET.parse('build/test-results/fishingRecoveryTest/TEST-ru.cherdakmd.chrdkfishing.bukkit.FishingBankRecoveryIntegrationTest.xml').getroot()
+          required_cases = {
+              'mixedSaleSurvivesUncertainInventoryAndRealBankCreditWithoutSecondPayout',
+              'conflictingInventoryDoesNotCreditBank',
+              'olderJournalSnapshotIsRejectedAgainstRealNewerBankHistory',
+              'fullBankWaitsAfterRemovalAndCreditsOnceWhenRoomIsAvailable',
+              'offlineAuditorReconcilesRealCoreAndFishingFilesAndDetectsOldJournal',
+          }
+          actual = {case.get('name', '').removesuffix('()') for case in recovery.findall('testcase')}
+          if required_cases - actual: raise SystemExit(f'Missing recovery scenarios: {sorted(required_cases - actual)}')
           PY
       - name: Verify and package non-release rehearsal
         run: |
