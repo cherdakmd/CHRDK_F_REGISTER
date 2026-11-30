@@ -107,7 +107,7 @@ final class PublicSocialLinks {
 
     /** Сначала сохраняем на диск, и только при успехе сообщаем игроку об изменении. */
     synchronized boolean update(UUID playerId, Platform platform, String url) {
-        if (playerId == null || platform == null) return false;
+        if (playerId == null || platform == null || platform == Platform.VK) return false;
         Optional<Map<Platform, String>> old = read(playerId);
         if (old.isEmpty()) return false;
         EnumMap<Platform, String> next = new EnumMap<>(Platform.class);

@@ -101,6 +101,7 @@ messages:
     "pass-approve": "<yellow>Использование: /%label% approve <id> [ник] [дней]</yellow>"
     "pass-check": "<yellow>Использование: /%label% check <ник></yellow>"
     "pass-claim": "<yellow>Использование: /%label% claim <id доната></yellow>"
+    "pass-unfreeze": "<yellow>Использование: /%label% unfreeze <ник> confirm — только после проверки владельца аккаунта.</yellow>"
     "pass-logoutall": "<yellow>Использование: /%label% logoutall <ник></yellow>"
     "pass-reject": "<yellow>Использование: /%label% reject <id> [причина]</yellow>"
     "pass-donations": "<yellow>Использование: /%label% donations [all|granted|pending|rejected|name|amount|review] [лимит]</yellow>"
@@ -176,7 +177,7 @@ messages:
     "all-off": "<gray>Все надписи скрыты</gray> <dark_gray>·</dark_gray> <gray>в табе и чате останется только ник. Настройка личная и не влияет на права.</gray>"
     "reset": "<green>Оформление сброшено</green> <gray>— обычный цвет, порядок и лимит вашей ступени.</gray>"
     "hint": "<gray>Тонко: <yellow>/labels</yellow> — меню, где каждая надпись включается отдельно.</gray>"
-    "usage": "<yellow>Использование: /%label% [меню|rank|classes|guilds|quests|achievements|vk|header|badges|all|on|off|reset|status]</yellow>"
+    "usage": "<yellow>Использование: /%label% [меню|rank|classes|guilds|quests|achievements|header|badges|all|on|off|reset|status]</yellow>"
     # ---- меню «Оформление ника» (1.4.186) ----
     "menu-title": "<gold>Оформление ника</gold>"
     "menu-head": "<gold>%player%</gold> <dark_gray>·</dark_gray> <gray>надписей %visible% / %total%</gray>"
@@ -589,6 +590,7 @@ messages:
       <yellow>/%label% approve <id> [ник] [дней]</yellow><gray> — подтвердить платёж и выдать ранг</gray>
       <yellow>/%label% reject <id> [причина]</yellow><gray> — отклонить платёж</gray>
       <yellow>/%label% sessions <ник></yellow><gray> — активные сессии и IP игрока</gray>
+      <yellow>/%label% unfreeze <ник> confirm</yellow><gray> — снять заморозку после проверки владельца</gray>
       <yellow>/%label% logoutall <ник></yellow><gray> — завершить все сессии игрока</gray>
       <yellow>/%label% stats</yellow><gray> — выручка, конверсия и тарифы</gray>
       <yellow>/%label% doctor</yellow><gray> — самопроверка конфигурации</gray>
@@ -598,6 +600,9 @@ messages:
       <yellow>/%label% luckperms [setup|status]</yellow><gray> — авто-настройка групп LuckPerms (default → ранг → admin)</gray>
       <yellow>/%label% update check|download</yellow><gray> — проверить релиз / подготовить обновление (download только из консоли)</gray>
       <yellow>/%label% reload</yellow><gray> — перезагрузить config.yml</gray>
+    "unfreeze-success": "<green>Заморозка входа %target_name% снята. Пароль и TOTP не изменены.</green>"
+    "unfreeze-not-frozen": "<yellow>Аккаунт %target_name% не заморожен или не найден.</yellow>"
+    "unfreeze-failed": "<red>Не удалось снять заморозку %target_name%.</red>"
     "claim-success": "<green>✓ Платёж #%id% подтверждён, ранг активирован!</green>"
     "expired": "<red>Срок вашего ранга истёк! Продлить можно в витрине: /rank</red>"
     "expiring": "<gold>Внимание! Ранг заканчивается через %remaining% (до %until%). Продлить: %renew%</gold>"
@@ -1332,7 +1337,7 @@ messages:
     "social-title": "Публичные соцсети"
     "social-line": "<gray>%platform%: </gray><aqua>%url%</aqua>"
     "social-player-only": "<red>Управлять ссылками можно только в игре.</red>"
-    "social-usage": "<yellow>/profile social set платформа ссылка</yellow><newline><yellow>/profile social remove платформа</yellow><newline><gray>Платформы: vk, discord, telegram, youtube, twitch, tiktok, other. Ссылки видны всем, кто может открыть ваш профиль.</gray>"
+    "social-usage": "<yellow>/profile social set платформа ссылка</yellow><newline><yellow>/profile social remove платформа</yellow><newline><gray>Платформы: discord, telegram, youtube, twitch, tiktok, other. Ссылки видны всем, кто может открыть ваш профиль.</gray>"
     "social-invalid": "<red>Недопустимая ссылка. Нужна HTTPS-ссылка на профиль выбранной платформы, без параметров и переадресаций.</red>"
     "social-save-error": "<red>Не удалось сохранить публичную ссылку. Сообщите администрации.</red>"
     "social-saved": "<green>%platform% опубликован в вашем профиле.</green>"

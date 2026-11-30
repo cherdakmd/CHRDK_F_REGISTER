@@ -252,8 +252,7 @@ class LabelStyleServiceTest {
     @Test
     void defaultOrderIsStableAndRankHasPriority(@TempDir Path dir) {
         assertEquals(List.of(R, C, G,
-                LabelPreferences.Label.QUESTS, LabelPreferences.Label.ACHIEVEMENTS,
-                LabelPreferences.Label.VK),
+                LabelPreferences.Label.QUESTS, LabelPreferences.Label.ACHIEVEMENTS),
                 with(fresh(dir)).defaultOrder());
     }
 

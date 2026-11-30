@@ -84,9 +84,8 @@ class ShopConfigConsistencyTest {
         ShopCatalog catalog = catalog();
         assertTrue(catalog.usable(), "витрина должна быть включена");
         assertTrue(catalog.problems().isEmpty(), "каталог разбирается с ошибками: " + catalog.problems());
-        assertEquals(33, catalog.products().size(),
-                "три личные лицензии, клановый комплект с бонусом, social-access, "
-                        + "social-access-day и claims-chunks-plus");
+        assertEquals(31, catalog.products().size(),
+                "три личные лицензии, клановый комплект и claims-chunks-plus");
     }
 
     @Test

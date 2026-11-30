@@ -45,9 +45,7 @@ public final class LuckPermsBootstrap {
             "chrdkshop.use",
             "chrdkenchants.use",
             "chrdkranks.use",
-            "chrdktele.use",
-            "chrdkvk.use",
-            "chrdksocial.use"
+            "chrdktele.use"
     );
 
     /** Админские права семейства + модераторские права чата. */
@@ -72,9 +70,7 @@ public final class LuckPermsBootstrap {
             "chrdkshop.admin",
             "chrdkenchants.admin",
             "chrdkranks.admin",
-            "chrdktele.admin",
-            "chrdkvk.admin",
-            "chrdksocial.admin"
+            "chrdktele.admin"
     );
 
     /** Описание одной группы схемы: имя, вес, родитель, список нод-прав. */

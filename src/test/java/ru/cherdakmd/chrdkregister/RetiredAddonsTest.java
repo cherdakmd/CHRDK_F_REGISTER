@@ -31,6 +31,14 @@ class RetiredAddonsTest {
         for (String command : List.of("minecraft:bossbar list", "hunt_other", "treasures_other", "", "shop buy boss"))
             assertFalse(RetiredAddons.command(command), command);
     }
+    @Test void removedSocialIntegrationIsHiddenEvenFromOldConfiguration() {
+        assertTrue(RetiredAddons.plugin("CHRDK_VK"));
+        assertTrue(RetiredAddons.permission("chrdksocial.use"));
+        assertTrue(RetiredAddons.command("/vk link"));
+        assertTrue(RetiredAddons.command("/social status"));
+        assertTrue(RetiredAddons.announcement("Связать аккаунт: /vk link"));
+        assertFalse(RetiredAddons.command("socialspy"));
+    }
     @Test void customizedMenuHidesRetiredEntriesEvenWhenOldPluginAndPermissionsArePresent() {
         for (String plugin : List.of("CHRDK_Bosses", "CHRDK_Treasures")) {
             var entry = new ServerMenuSettings.Entry(-1, Material.PAPER, "custom", "", "custom", plugin, "");

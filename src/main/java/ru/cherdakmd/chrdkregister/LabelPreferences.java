@@ -69,7 +69,7 @@ public final class LabelPreferences {
         QUESTS("quests", Group.NAME),
         /** Значок за собранные достижения. */
         ACHIEVEMENTS("achievements", Group.NAME),
-        /** Метка привязанного сообщества ВКонтакте или подписчика VK Donut. */
+        /** Устаревший слот: сохраняет позиции битов в старых файлах, не показывается. */
         VK("vk", Group.NAME),
         /** Шапка и подвал таб-листа. */
         HEADER("header", Group.TAB),
@@ -115,14 +115,14 @@ public final class LabelPreferences {
             Label label = byId(raw);
             // Шапка таба не рисуется рядом с ником, значит и провайдером
             // оформления быть не может: чужой вызов с таким id — «видно».
-            return label != null && label.group == Group.NAME ? label : null;
+            return label != null && label != VK && label.group == Group.NAME ? label : null;
         }
 
         /** Все надписи, которые рисуются рядом с ником (без шапки таба). */
         public static List<Label> nameTags() {
             List<Label> out = new ArrayList<>();
             for (Label label : values()) {
-                if (label.group == Group.NAME) {
+                if (label != VK && label.group == Group.NAME) {
                     out.add(label);
                 }
             }

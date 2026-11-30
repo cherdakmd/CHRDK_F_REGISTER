@@ -49,16 +49,27 @@ class PublicSocialLinksTest {
         var store = new PublicSocialLinks(folder, Logger.getAnonymousLogger());
         UUID other = UUID.randomUUID();
         assertEquals(Map.of(), store.read(id).orElseThrow());
-        assertTrue(store.update(id, VK, "https://vk.ru/example"));
+        assertFalse(store.update(id, VK, "https://vk.ru/example"));
         assertTrue(store.update(id, TELEGRAM, "https://t.me/example_user"));
         assertTrue(store.update(id, TIKTOK, "https://tiktok.com/@example"));
         assertTrue(store.update(id, OTHER, "https://example.com/my-page"));
         assertFalse(store.update(id, VK, "https://evil.test/example"));
         var restarted = new PublicSocialLinks(folder, Logger.getAnonymousLogger());
-        assertEquals("https://vk.ru/example", restarted.read(id).orElseThrow().get(VK));
+        assertNull(restarted.read(id).orElseThrow().get(VK));
         assertEquals(Map.of(), restarted.read(other).orElseThrow());
-        assertTrue(restarted.update(id, VK, null));
+        assertFalse(restarted.update(id, VK, null));
         assertEquals(Map.of(TELEGRAM, "https://t.me/example_user", TIKTOK, "https://tiktok.com/@example", OTHER, "https://example.com/my-page"), store.read(id).orElseThrow());
+    }
+
+    @Test void oldSocialLinkIsPreservedWhenEditingOtherLinks() throws Exception {
+        var file = folder.resolve("players/public-social/" + id + ".json");
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, "{\"version\":1,\"links\":{\"vk\":\"https://vk.ru/example\"}}");
+        var store = new PublicSocialLinks(folder, Logger.getAnonymousLogger());
+        assertFalse(store.update(id, VK, null));
+        assertTrue(store.update(id, TELEGRAM, "https://t.me/example_user"));
+        assertEquals("https://vk.ru/example", store.read(id).orElseThrow().get(VK));
+        assertTrue(Files.readString(file).contains("https://vk.ru/example"));
     }
 
     @Test void failedWriteDoesNotReportSuccess() throws Exception {

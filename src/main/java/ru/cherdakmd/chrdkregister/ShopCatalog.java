@@ -86,6 +86,9 @@ public final class ShopCatalog {
                 continue;
             }
             String id = text(entry.get("id")).toLowerCase(Locale.ROOT);
+            // Старые товары больше не продаются, даже если владелец сохранил конфиг.
+            // Данные ранее оплаченных entitlement не изменяются.
+            if (id.equals("social-access") || id.equals("social-access-day")) continue;
             if (id.isEmpty()) {
                 problems.add("shop.products[" + index + "]: не задан id — пропущен");
                 continue;

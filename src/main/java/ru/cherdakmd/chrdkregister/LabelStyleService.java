@@ -208,7 +208,7 @@ public final class LabelStyleService {
                 ? LabelPreferences.Label.nameTags() : order;
         Set<LabelPreferences.Label> seen = new LinkedHashSet<>();
         for (LabelPreferences.Label label : effective) {
-            if (label == null || label.group() != LabelPreferences.Group.NAME || !seen.add(label)
+            if (label == null || label == LabelPreferences.Label.VK || label.group() != LabelPreferences.Group.NAME || !seen.add(label)
                     || (hidden != null && hidden.contains(label))) {
                 continue;
             }
@@ -313,7 +313,7 @@ public final class LabelStyleService {
         List<LabelPreferences.Label> source = explicit == null ? preferences.order(playerName)
                 : explicit.stream().map(LabelPreferences.Label::byNameTagId).filter(java.util.Objects::nonNull).toList();
         for (LabelPreferences.Label label : source) {
-            if (label != null && label.group() == LabelPreferences.Group.NAME) kept.add(label);
+            if (label != null && label != LabelPreferences.Label.VK && label.group() == LabelPreferences.Group.NAME) kept.add(label);
         }
         kept.addAll(defaultOrder());
         return List.copyOf(kept);
@@ -323,8 +323,7 @@ public final class LabelStyleService {
     public List<LabelPreferences.Label> defaultOrder() {
         return List.of(LabelPreferences.Label.RANK, LabelPreferences.Label.CLASSES,
                 LabelPreferences.Label.GUILDS,
-                LabelPreferences.Label.QUESTS, LabelPreferences.Label.ACHIEVEMENTS,
-                LabelPreferences.Label.VK);
+                LabelPreferences.Label.QUESTS, LabelPreferences.Label.ACHIEVEMENTS);
     }
 
     /**

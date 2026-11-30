@@ -112,10 +112,10 @@ class VkCoreBridgeTest {
 
     @Test
     void vkLabelHasAliasesAndMenuSlotAndStock261MigratesOnce() throws Exception {
-        assertEquals(LabelPreferences.Label.VK, LabelsCommandHandler.singleOf("vk"));
-        assertEquals(LabelPreferences.Label.VK, LabelsCommandHandler.singleOf("вк"));
-        assertEquals(LabelPreferences.Label.VK, LabelsCommandHandler.singleOf("вконтакте"));
-        assertTrue(LabelsMenuService.slotOf(LabelPreferences.Label.VK) >= 0);
+        assertNull(LabelsCommandHandler.singleOf("vk"));
+        assertNull(LabelsCommandHandler.singleOf("вк"));
+        assertNull(LabelsCommandHandler.singleOf("вконтакте"));
+        assertEquals(-1, LabelsMenuService.slotOf(LabelPreferences.Label.VK));
 
         YamlConfiguration legacy;
         YamlConfiguration fresh;

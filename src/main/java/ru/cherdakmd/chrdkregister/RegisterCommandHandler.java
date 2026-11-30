@@ -28,7 +28,7 @@ import java.util.Set;
 public final class RegisterCommandHandler implements CommandExecutor, TabCompleter {
     private static final List<String> ADMIN_SUBCOMMANDS =
             List.of("add", "remove", "check", "unregister", "reset2fa", "status", "tabcheck", "reload",
-                    "pending", "donations", "health", "approve", "reject", "sessions", "logoutall", "stats", "doctor", "audit",
+                    "pending", "donations", "health", "approve", "reject", "sessions", "logoutall", "unfreeze", "stats", "doctor", "audit",
                     "backup", "gift", "testpay", "testpay-live", "shoppay", "recheck", "donationsgui",
                     "luckperms", "moderator", "update", "shopbuy", "shoprevoke", "shopgift");
     private static final List<String> MUTE_DURATIONS = List.of("10m", "30m", "1h", "6h", "1d", "7d");
@@ -664,6 +664,21 @@ public final class RegisterCommandHandler implements CommandExecutor, TabComplet
                         "pending", pendingCount,
                         "stale", pendingCount == 0 ? "" : " (разбор: /" + label + " pending)");
                 messages.send(sender, "donation.health-footer", "label", label);
+                return true;
+            }
+            case "unfreeze" -> {
+                if (args.length != 3 || !args[1].matches("[A-Za-z0-9_]{1,16}") || !args[2].equalsIgnoreCase("confirm")) {
+                    messages.send(sender, "usage.pass-unfreeze", "label", label);
+                    return true;
+                }
+                String targetName = args[1];
+                if (!accessManager.store().isLoginFrozen(targetName)) {
+                    messages.send(sender, "pass.unfreeze-not-frozen", "target_name", targetName);
+                } else if (accessManager.setLoginFrozen(targetName, false, "admin:" + sender.getName())) {
+                    messages.send(sender, "pass.unfreeze-success", "target_name", targetName);
+                } else {
+                    messages.send(sender, "pass.unfreeze-failed", "target_name", targetName);
+                }
                 return true;
             }
             case "sessions" -> {
@@ -1913,7 +1928,7 @@ public final class RegisterCommandHandler implements CommandExecutor, TabComplet
                     || "check".equals(sub) || "info".equals(sub)
                     || "unregister".equals(sub) || "resetpass".equals(sub)
                     || "reset2fa".equals(sub) || "disable2fa".equals(sub) || "un2fa".equals(sub)
-                    || "sessions".equals(sub) || "logoutall".equals(sub) || "tabcheck".equals(sub)) {
+                    || "sessions".equals(sub) || "logoutall".equals(sub) || "unfreeze".equals(sub) || "tabcheck".equals(sub)) {
                 return completePlayerNames(args[1]);
             }
             if ("gift".equals(sub)) {

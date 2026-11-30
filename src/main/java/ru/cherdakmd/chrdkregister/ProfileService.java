@@ -278,7 +278,7 @@ public final class ProfileService implements Listener {
         boolean set = args.length == 4 && args[1].equalsIgnoreCase("set");
         boolean remove = args.length == 3 && args[1].equalsIgnoreCase("remove");
         PublicSocialLinks.Platform platform = args.length >= 3 ? PublicSocialLinks.Platform.parse(args[2]) : null;
-        if ((!set && !remove) || platform == null) {
+        if ((!set && !remove) || platform == null || platform == PublicSocialLinks.Platform.VK) {
             plugin.messages().send(player, "profile.social-usage");
             return true;
         }
@@ -299,12 +299,14 @@ public final class ProfileService implements Listener {
         if (links.isEmpty() || links.get().isEmpty()) return null;
         List<Component> lines = new ArrayList<>();
         for (PublicSocialLinks.Platform platform : PublicSocialLinks.Platform.values()) {
+            if (platform == PublicSocialLinks.Platform.VK) continue;
             String url = links.get().get(platform);
             if (url != null) {
                 lines.add(plugin.messages().get("profile.social-line", "platform", platform.label, "url", url)
                         .clickEvent(net.kyori.adventure.text.event.ClickEvent.openUrl(url)));
             }
         }
+        if (lines.isEmpty()) return null;
         return new ChrdkRegisterApi.ProfileSection(plugin.messages().raw("profile.social-title"), Material.WRITABLE_BOOK, lines);
     }
 
@@ -326,7 +328,7 @@ public final class ProfileService implements Listener {
         if (args.length >= 2 && args[0].equalsIgnoreCase("social")) {
             List<String> options = args.length == 2 ? List.of("set", "remove", "help")
                     : args.length == 3 && (args[1].equalsIgnoreCase("set") || args[1].equalsIgnoreCase("remove"))
-                    ? List.of("vk", "discord", "telegram", "youtube", "twitch", "tiktok", "other") : List.of();
+                    ? List.of("discord", "telegram", "youtube", "twitch", "tiktok", "other") : List.of();
             String prefix = args[args.length - 1].toLowerCase(Locale.ROOT);
             return options.stream().filter(option -> option.startsWith(prefix)).toList();
         }

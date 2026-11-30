@@ -51,5 +51,4 @@ review: [core]
 ## Как связаться
 
 - **Телеграм:** [t.me/cherdakmd](https://t.me/cherdakmd)
-- **ВК:** [vk.ru/chrdk_reborn](https://vk.ru/chrdk_reborn)
 - **Твич:** [twitch.tv/dedworkshop](https://www.twitch.tv/dedworkshop)

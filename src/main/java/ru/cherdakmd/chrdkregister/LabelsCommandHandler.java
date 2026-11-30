@@ -136,7 +136,7 @@ public final class LabelsCommandHandler implements CommandExecutor, TabCompleter
             case "квесты", "квест" -> LabelPreferences.Label.QUESTS;
             case "достижения" -> LabelPreferences.Label.ACHIEVEMENTS;
             case "экспедиции", "батлпасс" -> LabelPreferences.Label.EXPEDITIONS;
-            case "вк", "вконтакте" -> LabelPreferences.Label.VK;
+            case "vk", "вк", "вконтакте" -> null;
             case "шапка", "таб" -> LabelPreferences.Label.HEADER;
             default -> LabelPreferences.Label.byId(key);
         };
@@ -325,6 +325,7 @@ public final class LabelsCommandHandler implements CommandExecutor, TabCompleter
         LabelStyleService.Selection selection = LabelsMenuService.selectionOf(plugin, player.getName());
         if (selection != null) player.sendMessage(LabelsMenuService.summary(messages, selection));
         for (LabelPreferences.Label label : LabelPreferences.Label.values()) {
+            if (label == LabelPreferences.Label.VK) continue;
             messages.send(player, "labels.status-line",
                     "name", LabelsMenuService.nameOf(messages, label),
                     "value", LabelsMenuService.stateOf(messages, preferences, player.getName(), label, selection));

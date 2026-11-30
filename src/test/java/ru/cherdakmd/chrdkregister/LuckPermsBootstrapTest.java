@@ -141,7 +141,7 @@ class LuckPermsBootstrapTest {
     }
 
     @Test
-    void dayPassCreatesTemporaryLuckPermsGroupWithBypassOnly() throws Exception {
+    void retiredDayPassDoesNotCreateLuckPermsGroup() throws Exception {
         String yaml = """
                 shop:
                   enabled: true
@@ -159,12 +159,8 @@ class LuckPermsBootstrapTest {
                 """;
         List<LuckPermsBootstrap.GroupSpec> scheme = bootstrap(yaml).scheme();
         var group = scheme.stream().filter(spec -> spec.name().equals("social-day")).findFirst();
-        assertTrue(group.isPresent(), "временная группа товара создаётся /pass luckperms setup");
-        assertEquals(20, group.get().weight());
-        assertEquals("default", group.get().parent());
-        assertEquals(List.of("chrdksocial.bypass"), group.get().permissions());
-        assertFalse(scheme.get(0).permissions().contains("chrdksocial.bypass"),
-                "default не наследует обход привязки");
+        assertTrue(group.isEmpty(), "снятый товар не создаёт новую группу");
+        assertFalse(scheme.get(0).permissions().contains("chrdksocial.bypass"));
     }
 
     @Test
