@@ -71,8 +71,8 @@
       "text": "47ddad14851508ac6f0c0ea526b035d854b645324715f642041ec2c9e85e45cd"
     },
     "fishing": {
-      "reason": "Сверены изменения GUI и опции новых предметов после последней сверки Fishing",
-      "sources": "831b4c885f2fac02acb43e5a0616c1b2206285acb8cf091b3ee638a0fd82c129",
+      "reason": "Сверены миграция SQLite журнала продаж и opt-in визуалов без изменения правил рыбалки",
+      "sources": "3b6ff203add760833f601982542a627dc952914d521f04f95acfabe282901698",
       "text": "15cb6bebe07a5e04e5ec43487035036a6bfa14b072341e64a5c25490d99c5733"
     },
     "generator": {
@@ -111,9 +111,9 @@
       "text": "c812385dc7c2ecb222169994ea31c68c5840a46c4c3d69d2e51fa831327458ea"
     },
     "mobs": {
-      "reason": "Сверены настройки и создание лута, расход при недоступном Skills",
-      "sources": "e779cca8f5882458b596fcd2d412b0c9a72eab3a79e416d6c164e71d6f8f0603",
-      "text": "63e96c7a18676a9d027ea48799b6051ac8e06d3b7997df9c0fb0d4983fddd0a1"
+      "reason": "Сверены потолок защиты, удалённое упоминание кузни и opt-in визуалов",
+      "sources": "d91e8bc0e6f1c8ba3ae1ed30a66d834241cdf7a73dd080fbeafee688ffdd0c0e",
+      "text": "304676015bd8f94a8051e3cbf66579044a66ef7d2006b57604fba859a672d21c"
     },
     "moderation": {
       "reason": "Сверены панель, актуальность записей и ограничение внешнего бана",
