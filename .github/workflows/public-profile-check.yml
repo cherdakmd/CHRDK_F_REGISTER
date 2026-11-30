@@ -19,10 +19,12 @@ jobs:
       - run: python3 .github/scripts/prepare_papi.py
       - name: Test privacy projection and achievement storage
         run: |
-          ./gradlew --no-daemon --no-configuration-cache -Pchrdk.papiJar=build/dependencies/PlaceholderAPI-2.12.3.jar :achievements:test --tests 'ru.cherdakmd.chrdkachievements.PublicAchievementsTest' --tests 'ru.cherdakmd.chrdkachievements.AchievementRegistryTest' --tests 'ru.cherdakmd.chrdkachievements.AchievementStoreTest' :achievements:jar
+          set -o pipefail
+          ./gradlew --no-daemon --no-configuration-cache -Pchrdk.papiJar=build/dependencies/PlaceholderAPI-2.12.3.jar :achievements:test --tests 'ru.cherdakmd.chrdkachievements.PublicAchievementsTest' --tests 'ru.cherdakmd.chrdkachievements.AchievementRegistryTest' --tests 'ru.cherdakmd.chrdkachievements.AchievementStoreTest' :achievements:jar 2>&1 | tee achievements-test.log
       - name: Test public skills and existing storage
         run: |
-          ./gradlew --no-daemon --no-configuration-cache -Pchrdk.papiJar=build/dependencies/PlaceholderAPI-2.12.3.jar :skills:test --tests 'ru.cherdakmd.chrdkskills.PublicSkillsTest' --tests 'ru.cherdakmd.chrdkskills.SkillStoreTest' --tests 'ru.cherdakmd.chrdkskills.SkillCurveTest' :skills:jar
+          set -o pipefail
+          ./gradlew --no-daemon --no-configuration-cache -Pchrdk.papiJar=build/dependencies/PlaceholderAPI-2.12.3.jar :skills:test --tests 'ru.cherdakmd.chrdkskills.PublicSkillsTest' --tests 'ru.cherdakmd.chrdkskills.SkillStoreTest' --tests 'ru.cherdakmd.chrdkskills.SkillCurveTest' :skills:jar 2>&1 | tee skills-test.log
       - name: Verify test reports
         run: |
           python3 - <<'PY'
@@ -48,4 +50,11 @@ jobs:
                   for failure in case.findall('failure') + case.findall('error'):
                       text=(failure.text or failure.get('message','failure'))[:6000].replace('%','%25').replace('\n','%0A').replace('\r','%0D')
                       print(f'::error title={case.get("classname")}.{case.get("name")}::{text}')
+          for logfile in (Path('achievements-test.log'), Path('skills-test.log')):
+              if logfile.exists():
+                  lines=logfile.read_text(errors='replace').splitlines()
+                  for i,line in enumerate(lines):
+                      if 'error:' in line or ' FAILED' in line or 'What went wrong:' in line or 'Could not ' in line:
+                          text=' | '.join(lines[i:i+5])[:3000].replace('%','%25').replace('\r','%0D')
+                          print(f'::error title=Gradle::{text}')
           PY
