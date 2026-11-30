@@ -73,7 +73,12 @@ sourceSets {
             srcDirs = ['web/src/main/java', 'src/webCoreIntegration/java']
             include 'ru/cherdakmd/chrdkweb/WebSessions.java'
             include 'ru/cherdakmd/chrdkweb/WebCoreIntegrationTest.java'
+            include 'ru/cherdakmd/chrdkweb/GlobalChatIntegrationTest.java'
+            include 'ru/cherdakmd/chrdkweb/GlobalChatBuffer.java'
+            include 'ru/cherdakmd/chrdkweb/ChatHttp.java'
+            include 'ru/cherdakmd/chrdkweb/ReadOnlyHttpServer.java'
             include 'ru/cherdakmd/chrdkregister/WebCoreTestBridge.java'
+            include 'ru/cherdakmd/chrdkregister/GlobalChatTestBridge.java'
         }
         compileClasspath += sourceSets.main.output
         runtimeClasspath += sourceSets.main.output
