@@ -33,7 +33,8 @@ class ExperimentalGameBindingsIntegrationTest {
             yaml.set("anti-multialt.enabled",false); yaml.set("ranks.enabled",false);
             var config=PluginConfig.fromBukkitConfig(yaml);
             var plugin=mock(RegisterPlugin.class); when(plugin.getDataFolder()).thenReturn(directory.toFile());
-            when(plugin.getName()).thenReturn("CHRDK_Core"); when(plugin.getConfig()).thenReturn(yaml);
+            when(plugin.getName()).thenReturn("CHRDK_Core"); when(plugin.namespace()).thenReturn("chrdk_core");
+            when(plugin.getConfig()).thenReturn(yaml);
             when(plugin.externalHooks()).thenReturn(mock(ExternalHooks.class));
             var location=mock(Location.class); when(location.clone()).thenReturn(location);
             when(player.getName()).thenReturn("Alice"); when(player.getUniqueId()).thenReturn(id);
