@@ -105,7 +105,10 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           for path in sorted(Path('build/purpur-smoke-logs').glob('*.log')):
-              text=path.read_text(errors='replace')[-24000:]
+              lines=path.read_text(errors='replace').splitlines()
+              first=next((i for i,line in enumerate(lines) if 'Error occurred while enabling CHRDK_Core' in line),
+                         next((i for i,line in enumerate(lines) if 'ERROR' in line or 'Exception' in line), 0))
+              text='\n'.join(lines[max(0,first-8):first+100])[:24000]
               escaped=text.replace('%','%25').replace('\r','%0D').replace('\n','%0A')
               print(f'::error title={path.name}::{escaped}')
           PY
