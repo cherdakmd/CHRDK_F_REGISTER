@@ -22,9 +22,9 @@ class Upstream(BaseHTTPRequestHandler):
     def do_GET(self):
         self.server.seen.append((self.path,dict(self.headers)))
         if self.server.redirect:
-            self.send_response(302); self.send_header('Location','http://example.invalid/'); self.end_headers(); return
+            self.send_response(302); self.send_header('Location','http://example.invalid/'); self.send_header('Content-Length','0'); self.end_headers(); return
         body=json.dumps({'path':self.path}).encode()
-        self.send_response(200); self.send_header('Content-Type','application/json'); self.end_headers(); self.wfile.write(body)
+        self.send_response(200); self.send_header('Content-Type','application/json'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
     def log_message(self,*args): pass
 
 class QuietTestServer(ThreadingHTTPServer):
