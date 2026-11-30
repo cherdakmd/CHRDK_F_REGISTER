@@ -33,8 +33,7 @@ public final class VisualConfigMigration {
             Map.entry("CHRDK_Guilds", List.of("textures.party-menu", "textures.recruit-menu", "textures.guild-menu", "textures.style-menu")),
             Map.entry("CHRDK_Mobs", List.of("textures.loot-items")),
             Map.entry("CHRDK_Quests", List.of("textures.menu")),
-            Map.entry("CHRDK_Skills", List.of("textures.menu", "textures.crystals", "textures.rebirth-items")),
-            Map.entry("CHRDK_VK", List.of("textures.menu"))
+            Map.entry("CHRDK_Skills", List.of("textures.menu", "textures.crystals", "textures.rebirth-items"))
     );
     private VisualConfigMigration() { }
 

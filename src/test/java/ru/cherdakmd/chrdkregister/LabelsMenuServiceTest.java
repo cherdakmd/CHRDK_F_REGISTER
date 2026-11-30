@@ -37,9 +37,11 @@ class LabelsMenuServiceTest {
             assertNotNull(label, "пустая плитка в слоте " + slot);
             tiles.add(label);
         }
-        assertEquals(LabelPreferences.Label.values().length, tiles.size(),
+        assertEquals(LabelPreferences.Label.values().length - 1, tiles.size(),
                 "плиток ровно столько, сколько надписей");
-        assertEquals(EnumSet.allOf(LabelPreferences.Label.class), EnumSet.copyOf(tiles),
+        var active = EnumSet.allOf(LabelPreferences.Label.class);
+        active.remove(LabelPreferences.Label.VK);
+        assertEquals(active, EnumSet.copyOf(tiles),
                 "каждая надпись — ровно один раз");
     }
 
@@ -80,7 +82,9 @@ class LabelsMenuServiceTest {
 
     @Test
     void slotLookupRoundTrips() {
+        assertEquals(-1, LabelsMenuService.slotOf(LabelPreferences.Label.VK));
         for (LabelPreferences.Label label : LabelPreferences.Label.values()) {
+            if (label == LabelPreferences.Label.VK) continue;
             int slot = LabelsMenuService.slotOf(label);
             assertTrue(slot >= 0, "у надписи нет плитки: " + label.id());
             assertEquals(label, LabelsMenuService.labelAt(slot), "слот не совпал: " + label.id());
@@ -94,6 +98,7 @@ class LabelsMenuServiceTest {
         try (InputStream stream = Files.newInputStream(Path.of("src/main/resources/messages.yml"))) {
             Messages messages = Messages.from(stream, null, LOGGER);
             for (LabelPreferences.Label label : LabelPreferences.Label.values()) {
+                if (label == LabelPreferences.Label.VK) continue;
                 assertFalse(LabelsMenuService.nameOf(messages, label).text().isBlank(),
                         "нет названия: " + label.id());
                 assertFalse(label.id().isBlank(), "нет ида: " + label);
@@ -116,7 +121,9 @@ class LabelsMenuServiceTest {
 
     @Test
     void commandAcceptsEveryIdAndRussianAlias() {
+        assertNull(LabelsCommandHandler.singleOf("vk"));
         for (LabelPreferences.Label label : LabelPreferences.Label.values()) {
+            if (label == LabelPreferences.Label.VK) continue;
             assertEquals(label, LabelsCommandHandler.singleOf(label.id()),
                     "ид не разобран: " + label.id());
             assertEquals(label, LabelsCommandHandler.singleOf(label.id().toUpperCase()),

@@ -53,8 +53,7 @@ class VisualConfigMigrationTest {
                 java.util.Map.entry("CHRDK_DiamondShop", "diamond-shop"), java.util.Map.entry("CHRDK_Enchants", "enchants"),
                 java.util.Map.entry("CHRDK_Fishing", "fishing"), java.util.Map.entry("CHRDK_Generator", "generator"),
                 java.util.Map.entry("CHRDK_Guilds", "guilds"), java.util.Map.entry("CHRDK_Mobs", "mobs"),
-                java.util.Map.entry("CHRDK_Quests", "quests"), java.util.Map.entry("CHRDK_Skills", "skills"),
-                java.util.Map.entry("CHRDK_VK", "vk"));
+                java.util.Map.entry("CHRDK_Quests", "quests"), java.util.Map.entry("CHRDK_Skills", "skills"));
         assertEquals(VisualConfigMigration.PATHS.keySet(), directories.keySet());
         for (var entry : directories.entrySet()) {
             Path folder = dir.resolve(entry.getKey()); Files.createDirectory(folder);
