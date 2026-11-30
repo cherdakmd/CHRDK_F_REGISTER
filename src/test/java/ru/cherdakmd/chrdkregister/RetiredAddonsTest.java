@@ -38,6 +38,11 @@ class RetiredAddonsTest {
         assertTrue(RetiredAddons.command("/social status"));
         assertTrue(RetiredAddons.announcement("Связать аккаунт: /vk link"));
         assertFalse(RetiredAddons.command("socialspy"));
+        assertFalse(RetiredAddons.command("otherplugin:link"));
+        assertFalse(RetiredAddons.command("unlink"));
+        assertFalse(RetiredAddons.command("link"));
+        assertTrue(RetiredAddons.command("chrdk_vk:link"));
+        assertFalse(RetiredAddons.announcement("/otherplugin:link"));
     }
     @Test void customizedMenuHidesRetiredEntriesEvenWhenOldPluginAndPermissionsArePresent() {
         for (String plugin : List.of("CHRDK_Bosses", "CHRDK_Treasures")) {

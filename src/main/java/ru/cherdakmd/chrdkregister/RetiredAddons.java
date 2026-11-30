@@ -19,7 +19,7 @@ final class RetiredAddons {
             "pet", "pets", "petadmin", "petsadmin", "pitomec", "pitomcy",
             "order", "orders", "orderadmin", "ordersadmin", "zakaz", "zakazy",
             "tiers", "tiersadmin", "tier", "tieradmin", "disasters", "disastersadmin",
-            "vk", "vkontakte", "вк", "vkadmin", "social", "socialadmin", "max", "maxadmin", "link", "unlink");
+            "vk", "vkontakte", "вк", "vkadmin", "social", "socialadmin", "max", "maxadmin");
     private static final java.util.regex.Pattern ANNOUNCEMENT = java.util.regex.Pattern.compile(
             "(?i)(?:^|[^a-z0-9_])/+(?:[a-z0-9_.-]+:)?(?:" + String.join("|", COMMANDS) + ")(?![a-z0-9_/-])");
     // Только реклама снятой программы, а не общий совет о безопасном входе при записи экрана.
@@ -40,7 +40,12 @@ final class RetiredAddons {
         while (id.startsWith("/")) id = id.substring(1);
         id = id.split("\\s+", 2)[0];
         int colon = id.indexOf(':');
-        if (colon >= 0) id = id.substring(colon + 1);
+        if (colon >= 0) {
+            String namespace = id.substring(0, colon);
+            String command = id.substring(colon + 1);
+            if (namespace.equals("chrdk_vk") && command.equals("link")) return true;
+            id = command;
+        }
         return COMMANDS.contains(id);
     }
     /** Старые права не выдаются повторно при обнаружении оставленного аддона. */

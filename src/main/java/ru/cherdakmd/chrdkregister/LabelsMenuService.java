@@ -303,7 +303,7 @@ public final class LabelsMenuService implements Listener {
             case GUILDS -> messages.mini("labels.name-guilds");
             case QUESTS -> messages.mini("labels.name-quests");
             case ACHIEVEMENTS -> messages.mini("labels.name-achievements");
-            case VK -> messages.mini("labels.name-vk");
+            case VK -> throw new IllegalArgumentException("Retired label");
             case EXPEDITIONS -> messages.mini("labels.name-bp-expeditions");
             case HEADER -> messages.mini("labels.name-header");
         };
@@ -317,7 +317,7 @@ public final class LabelsMenuService implements Listener {
             case GUILDS -> plugin.messages().get("labels.desc-guilds");
             case QUESTS -> plugin.messages().get("labels.desc-quests");
             case ACHIEVEMENTS -> plugin.messages().get("labels.desc-achievements");
-            case VK -> plugin.messages().get("labels.desc-vk");
+            case VK -> throw new IllegalArgumentException("Retired label");
             case EXPEDITIONS -> plugin.messages().get("labels.desc-bp-expeditions");
             case HEADER -> plugin.messages().get("labels.desc-header");
         };
