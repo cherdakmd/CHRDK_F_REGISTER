@@ -1,8 +1,5 @@
 package ru.cherdakmd.chrdkregister;
 
-import net.luckperms.api.LuckPerms;
-import net.luckperms.api.node.Node;
-
 import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.logging.Logger;
@@ -88,25 +85,15 @@ public final class LuckPermsPassSync {
     private void apply(String playerName, boolean add) {
         String group = configuredGroup();
         if (group == null) return;
-        LuckPerms luckPerms = hooks.luckPerms().orElse(null);
-        if (luckPerms == null) {
+        if (hooks.luckPerms().isEmpty()) {
             logger.warning("integrations.pass-group задан (" + group + "), но LuckPerms не найден — "
                     + "синхронизация пропущена.");
             return;
         }
         store.getAccount(playerName)
                 .flatMap(account -> parseUuid(account.uuid))
-                .ifPresentOrElse(uuid -> luckPerms.getUserManager().modifyUser(uuid, user -> {
-                    if (add) {
-                        user.data().add(Node.builder(groupNodeName(group)).build());
-                    } else {
-                        user.data().remove(Node.builder(groupNodeName(group)).build());
-                    }
-                }).exceptionally(error -> {
-                    logger.warning("LuckPerms: не удалось " + (add ? "выдать" : "снять")
-                            + " группу " + group + " игроку " + playerName + ": " + error.getMessage());
-                    return null;
-                }), () -> logger.fine("LuckPerms: у " + playerName + " нет сохранённого UUID — пропуск."));
+                .ifPresentOrElse(uuid -> LuckPermsGroupAdapter.syncPass(hooks, uuid, group, add, playerName, logger),
+                        () -> logger.fine("LuckPerms: у " + playerName + " нет сохранённого UUID — пропуск."));
     }
 
     private static java.util.Optional<UUID> parseUuid(String value) {

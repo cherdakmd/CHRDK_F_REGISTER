@@ -1,11 +1,8 @@
 package ru.cherdakmd.chrdkregister;
 
-import net.luckperms.api.LuckPerms;
-import net.luckperms.api.node.Node;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -519,8 +516,7 @@ public final class ShopService {
         if (!product.hasGroup()) {
             return;
         }
-        LuckPerms luckPerms = hooks == null ? null : hooks.luckPerms().orElse(null);
-        if (luckPerms == null) {
+        if (hooks == null || hooks.luckPerms().isEmpty()) {
             if ("homes-plus".equals(product.id())) return; // LP не участвует в лимите домов
             logger.warning("Товар '" + product.id() + "' требует LuckPerms (группа '"
                     + product.group() + "'), но LuckPerms не найден — покупка сохранена без группы.");
@@ -534,21 +530,12 @@ public final class ShopService {
                     + " ещё нет UUID — группа будет выдана при первом входе.");
             return;
         }
-        String nodeKey = "group." + product.group();
         long millis = Math.max(1_000L, until - now);
-        luckPerms.getUserManager().modifyUser(uuid, user -> {
-            user.data().clear(node -> node.getKey().equalsIgnoreCase(nodeKey));
-            user.data().add(Node.builder(nodeKey).expiry(Duration.ofMillis(millis)).build());
-        }).exceptionally(error -> {
-            logger.warning("LuckPerms: не удалось выдать группу " + product.group()
-                    + " игроку " + playerName + ": " + error.getMessage());
-            return null;
-        });
+        LuckPermsGroupAdapter.grantShop(hooks, uuid, product.group(), millis, playerName, logger);
     }
 
     private void removeGroup(String playerName, ShopProduct product) {
-        LuckPerms luckPerms = hooks == null ? null : hooks.luckPerms().orElse(null);
-        if (luckPerms == null) {
+        if (hooks == null || hooks.luckPerms().isEmpty()) {
             return;
         }
         UUID uuid = parseUuid(access.store().getAccount(playerName)
@@ -557,14 +544,7 @@ public final class ShopService {
         if (uuid == null) {
             return;
         }
-        String nodeKey = "group." + product.group();
-        luckPerms.getUserManager().modifyUser(uuid, user ->
-                user.data().clear(node -> node.getKey().equalsIgnoreCase(nodeKey)))
-                .exceptionally(error -> {
-                    logger.warning("LuckPerms: не удалось снять группу " + product.group()
-                            + " у " + playerName + ": " + error.getMessage());
-                    return null;
-                });
+        LuckPermsGroupAdapter.removeShop(hooks, uuid, product.group(), playerName, logger);
     }
 
     private void runCommands(String playerName, ShopProduct product) {
