@@ -1,0 +1,113 @@
+package ru.cherdakmd.chrdkregister;
+
+import java.net.InetAddress;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.logging.Logger;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Isolated composite checks; these are not production authorization guarantees. */
+class ExperimentalCoreWebSecurityTest {
+    @TempDir Path root;
+    static final long NOW=1_800_000_000_000L;
+    static final String SECRET="JBSWY3DPEHPK3PXP";
+    final UUID id=UUID.randomUUID();
+    final AtomicLong time=new AtomicLong(NOW);
+    final AtomicBoolean pending=new AtomicBoolean(), allowed=new AtomicBoolean(true);
+    final AtomicReference<PluginConfig> policy=new AtomicReference<>(config(false,3));
+    final InetAddress peer=InetAddress.getLoopbackAddress();
+    RegistrationStore store;
+    ExperimentalProfileBindings bindings;
+    AuthThrottle throttle;
+    VkSecondFactor vk;
+    ExperimentalCoreWebSecurity security;
+
+    static PluginConfig config(boolean totpRequired,int captcha) {
+        var yaml=new YamlConfiguration();
+        yaml.set("totp.enabled",true); yaml.set("totp.required",totpRequired);
+        yaml.set("totp.window-steps",0); yaml.set("auth.captcha-after-attempts",captcha);
+        yaml.set("auth.brute-force.backoff-seconds",List.of());
+        return PluginConfig.fromBukkitConfig(yaml);
+    }
+    void setup() {
+        store=new RegistrationStore(root.resolve("core"),Logger.getAnonymousLogger());
+        assertTrue(store.registerPassword("Alice",id,"secret","",NOW));
+        bindings=new ExperimentalProfileBindings(); confirm(); store.installExperimentalProfileBindings(bindings);
+        throttle=new AuthThrottle(store,policy::get);
+        vk=new VkSecondFactor(root,Logger.getAnonymousLogger());
+        security=new ExperimentalCoreWebSecurity(store,throttle,vk,policy::get,n -> pending.get(),i -> allowed.get(),time::get);
+    }
+    void confirm() {
+        synchronized (store) {
+            assertTrue(bindings.confirm(bindings.begin("Alice",id).orElseThrow(),store.experimentalGameCredential("Alice",id)));
+        }
+    }
+    ExperimentalCoreWebSecurity.Proof proof(String password,String code) { return security.prepare("Alice",password,code,peer); }
+
+    @Test void passwordAndTotpAreRequiredAndReplaysFail() throws Exception {
+        setup(); assertTrue(store.enableTotp("Alice",SECRET,TotpService.getTimeStep(NOW)-1,NOW)); confirm();
+        try (var guard=TotpReplayBootstrap.provision(store,root.resolve("journal"))) {
+            assertNull(proof("secret",null));
+            var code=TotpService.generateCode(SECRET,NOW);
+            var p=proof("secret",code); assertNotNull(p);
+            assertFalse(p.toString().contains("secret"));
+            assertNull(proof("secret",code));
+            var verified=security.consume(p); assertNotNull(verified); assertTrue(security.valid(verified));
+            assertNull(security.consume(p));
+            assertFalse(verified.toString().contains(id.toString()));
+        }
+    }
+    @Test void throttleCaptchaAndRequiredEnrollmentFailClosed() throws Exception {
+        setup();
+        try (var guard=TotpReplayBootstrap.provision(store,root.resolve("journal"))) {
+            policy.set(config(true,3)); assertNull(proof("secret",null));
+            policy.set(config(false,3));
+            for (int i=0;i<3;i++) assertNull(proof("wrong",null));
+            assertEquals(3,throttle.totalFailures("Alice"));
+            assertNull(proof("secret",null)); // CAPTCHA cannot be completed through this experiment.
+            assertEquals(3,throttle.totalFailures("Alice"));
+        }
+    }
+    @Test void securityChangesAndVkInvalidateEvidence() throws Exception {
+        setup();
+        try (var guard=TotpReplayBootstrap.provision(store,root.resolve("journal"))) {
+            var first=security.consume(proof("secret",null)); assertNotNull(first);
+            assertTrue(store.changePassword("Alice","secret","new"));
+            assertFalse(security.valid(first));
+            confirm();
+            var p=proof("new",null); assertNotNull(p);
+            pending.set(true); assertNull(security.consume(p)); pending.set(false);
+            assertNull(security.consume(p)); // failed consumption cannot later be retried
+            var second=security.consume(proof("new",null)); assertNotNull(second);
+            var session=UUID.randomUUID();
+            var issued=vk.issue("Alice",session,77,VkSecondFactor.Purpose.ENABLE,NOW);
+            vk.delivered(issued.ticket,true);
+            var ticket=vk.verify("Alice",session,VkSecondFactor.Purpose.ENABLE,issued.code,NOW+1);
+            assertTrue(vk.commit(ticket));
+            assertFalse(security.valid(second)); assertNull(proof("new",null));
+        }
+    }
+    @Test void proofIsSingleUseAndBoundToInstanceAndPolicy() throws Exception {
+        setup();
+        try (var guard=TotpReplayBootstrap.provision(store,root.resolve("journal")); var pool=Executors.newFixedThreadPool(6)) {
+            var p=proof("secret",null); assertNotNull(p);
+            var other=new ExperimentalCoreWebSecurity(store,throttle,vk,policy::get,n -> false,i -> true,time::get);
+            assertNull(other.consume(p));
+            var futures=new java.util.ArrayList<java.util.concurrent.Future<ExperimentalCoreWebSecurity.Verified>>();
+            for(int i=0;i<6;i++) futures.add(pool.submit(() -> security.consume(p)));
+            int winners=0; ExperimentalCoreWebSecurity.Verified winner=null;
+            for(var f:futures) { var v=f.get(); if(v!=null) { winners++; winner=v; } }
+            assertEquals(1,winners); assertFalse(other.valid(winner));
+            allowed.set(false); assertFalse(security.valid(winner)); allowed.set(true);
+            policy.set(config(false,3)); assertFalse(security.valid(winner));
+        }
+    }
+}
