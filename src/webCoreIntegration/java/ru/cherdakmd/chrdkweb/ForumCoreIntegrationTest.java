@@ -135,6 +135,53 @@ class ForumCoreIntegrationTest {
             } finally { server.stop(0); }
         }
     }
+    @Test void actualGameLoginThroughHttpsParserAndFileStoreRevokesOnPasswordChange() throws Exception {
+        // Isolated certificate, with an explicit test trust store; never a deployment credential.
+        Path key=root.resolve("test.p12"); char[] password="unit-test-pass".toCharArray();
+        String keytool=Path.of(System.getProperty("java.home"),"bin","keytool").toString();
+        Process process=new ProcessBuilder(keytool,"-genkeypair","-alias","test","-keyalg","RSA","-keysize","2048",
+                "-validity","3","-dname","CN=example.org","-ext","SAN=dns:example.org",
+                "-storetype","PKCS12","-keystore",key.toString(),"-storepass",new String(password),"-noprompt")
+                .redirectErrorStream(true).start();
+        assertTrue(process.waitFor(30,TimeUnit.SECONDS));
+        assertEquals(0,process.exitValue(),new String(process.getInputStream().readAllBytes(),StandardCharsets.UTF_8));
+        try { java.nio.file.Files.setPosixFilePermissions(key,java.nio.file.attribute.PosixFilePermissions.fromString("rw-------")); }
+        catch (UnsupportedOperationException ignored) { }
+        var keys=java.security.KeyStore.getInstance("PKCS12");
+        try(var in=java.nio.file.Files.newInputStream(key)) { keys.load(in,password); }
+        var trust=java.security.KeyStore.getInstance(java.security.KeyStore.getDefaultType()); trust.load(null,null);
+        trust.setCertificateEntry("test",keys.getCertificate("test"));
+        var listener=SecureTransport.bind(java.net.InetAddress.getLoopbackAddress(),0,key,password,"example.org",trust);
+        java.util.Arrays.fill(password,'\0');
+        var tm=javax.net.ssl.TrustManagerFactory.getInstance(javax.net.ssl.TrustManagerFactory.getDefaultAlgorithm()); tm.init(trust);
+        var client=javax.net.ssl.SSLContext.getInstance("TLS"); client.init(null,tm.getTrustManagers(),null);
+        UUID id=UUID.randomUUID();
+        try (var core=new WebCoreTestBridge(root,id); var sessions=new WebSessions(10,3);
+             var store=new CommunityStore(root.resolve("forum"));
+             var server=new ReadOnlyHttpServer(listener,target -> null,api(store,core,sessions,null),5000,3000)) {
+            assertTrue(core.actualGameLogin(id,"secret"));
+            var session=login(core,sessions); server.start();
+            String body="{\"action\":\"create\",\"category\":\"IDEAS\",\"title\":\"TLS forum\",\"body\":\"Saved\"}";
+            String raw="POST /api/forum/actions HTTP/1.1\r\nHost: example.org\r\nOrigin: https://example.org\r\nCookie: "+WebSessionCookie.NAME+"="+session.sessionToken()+
+                    "\r\nX-CSRF-Token: "+session.csrfToken()+"\r\nContent-Type: application/json\r\nContent-Length: "+body.length()+"\r\n\r\n"+body;
+            assertTrue(httpsRequest(client,server.port(),raw).startsWith("HTTP/1.1 200"));
+            assertTrue(store.publicJson().contains("TLS forum"));
+            core.changePassword();
+            assertTrue(httpsRequest(client,server.port(),raw).startsWith("HTTP/1.1 403"));
+            assertEquals(1,JsonParser.parseString(store.publicJson()).getAsJsonObject().get("totalTopics").getAsInt());
+        }
+        try (var restored=new CommunityStore(root.resolve("forum"))) {
+            assertTrue(restored.publicJson().contains("TLS forum"));
+        }
+    }
+    private static String httpsRequest(javax.net.ssl.SSLContext client, int port, String request) throws Exception {
+        var raw=new java.net.Socket(java.net.InetAddress.getLoopbackAddress(),port);
+        try (var socket=(javax.net.ssl.SSLSocket)client.getSocketFactory().createSocket(raw,"example.org",port,true)) {
+            socket.setSoTimeout(5000); var params=socket.getSSLParameters(); params.setEndpointIdentificationAlgorithm("HTTPS"); socket.setSSLParameters(params);
+            socket.startHandshake(); socket.getOutputStream().write(request.getBytes(StandardCharsets.US_ASCII));
+            return new String(socket.getInputStream().readAllBytes(),StandardCharsets.UTF_8);
+        }
+    }
     @Test void logoutAndForgedIdentityCannotPublish() throws Exception {
         UUID id=UUID.randomUUID();
         try (var core=new WebCoreTestBridge(root,id); var sessions=new WebSessions(10,3);

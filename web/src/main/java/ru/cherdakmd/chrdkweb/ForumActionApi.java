@@ -23,7 +23,7 @@ import java.util.Set;
  */
 final class ForumActionApi {
     private static final Gson JSON = new Gson();
-    private static final int MAX_BODY = 24_000;
+    static final int MAX_BODY = 24_000;
     private final CommunityStore store;
     private final WebOriginPolicy origin;
     private final PublicationFence fence;

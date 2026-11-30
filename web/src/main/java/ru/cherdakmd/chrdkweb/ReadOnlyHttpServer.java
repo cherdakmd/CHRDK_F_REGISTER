@@ -19,13 +19,18 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 
-/** Small, deliberately limited public read-only HTTP service. Never handles secrets or writes. */
+/**
+ * The deployed constructor remains read-only. A separate HTTPS-only constructor can
+ * route forum actions when a real authorization fence exists; it is not enabled by
+ * WebPlugin and must never be given a synthetic or check-then-act fence in production.
+ */
 final class ReadOnlyHttpServer implements AutoCloseable {
     static final int MAX_HEADER = 8192;
     static final long LIFETIME_MILLIS = 8000;
     record Response(int status, String type, byte[] body) { }
     private final ServerSocket listener;
     private final Function<String, Response> router;
+    private final ForumActionApi forumActions;
     private final long lifetimeMillis;
     private final int idleTimeoutMillis;
     private final ThreadPoolExecutor workers;
@@ -42,9 +47,21 @@ final class ReadOnlyHttpServer implements AutoCloseable {
         this(bind(address, port), router, lifetimeMillis, idleTimeoutMillis);
     }
     ReadOnlyHttpServer(ServerSocket boundListener, Function<String, Response> router) {
-        this(boundListener, router, LIFETIME_MILLIS, 3000);
+        this(boundListener, router, null, LIFETIME_MILLIS, 3000);
     }
     ReadOnlyHttpServer(ServerSocket boundListener, Function<String, Response> router, long lifetimeMillis, int idleTimeoutMillis) {
+        this(boundListener, router, null, lifetimeMillis, idleTimeoutMillis);
+    }
+    /** Internal HTTPS ingress, not installed in WebPlugin until the real security fence exists. */
+    ReadOnlyHttpServer(javax.net.ssl.SSLServerSocket boundListener, Function<String, Response> router,
+                       ForumActionApi forumActions, long lifetimeMillis, int idleTimeoutMillis) {
+        this((ServerSocket) boundListener, router, java.util.Objects.requireNonNull(forumActions), lifetimeMillis, idleTimeoutMillis);
+    }
+    private ReadOnlyHttpServer(ServerSocket boundListener, Function<String, Response> router, ForumActionApi forumActions, long lifetimeMillis, int idleTimeoutMillis) {
+        if (forumActions != null && !(boundListener instanceof javax.net.ssl.SSLServerSocket)) {
+            if (boundListener != null) try { boundListener.close(); } catch (IOException ignored) { }
+            throw new IllegalArgumentException("Forum actions require direct TLS");
+        }
         if (boundListener == null || !boundListener.isBound() || boundListener.isClosed() || router == null || lifetimeMillis <= 0 || idleTimeoutMillis <= 0) {
             if (boundListener != null) try { boundListener.close(); } catch (IOException ignored) { }
             throw new IllegalArgumentException("Invalid server settings");
@@ -52,6 +69,7 @@ final class ReadOnlyHttpServer implements AutoCloseable {
         this.lifetimeMillis=lifetimeMillis;
         this.idleTimeoutMillis=idleTimeoutMillis;
         this.router=router;
+        this.forumActions=forumActions;
         this.listener=boundListener;
         workers = new ThreadPoolExecutor(4,4,0,TimeUnit.SECONDS,new ArrayBlockingQueue<>(16),r -> daemon(r,"chrdk-web-client"));
         deadlines = Executors.newSingleThreadScheduledExecutor(r -> daemon(r,"chrdk-web-deadline"));
@@ -89,22 +107,40 @@ final class ReadOnlyHttpServer implements AutoCloseable {
             String[] lines=header.split("\r\n",-1);
             String[] request=lines[0].split(" ",-1);
             if (request.length!=3 || !request[2].equals("HTTP/1.1") && !request[2].equals("HTTP/1.0") || !request[1].startsWith("/") || request[1].startsWith("//") || request[1].indexOf('#')>=0 || request[1].length()>2048) { write(socket,error(400,"Bad request")); return; }
-            if (!request[0].equals("GET")) { write(socket,error(405,"Method not allowed")); return; }
-            boolean host=false;
+            boolean post=request[0].equals("POST") && forumActions!=null && request[1].equals("/api/forum/actions");
+            if (!request[0].equals("GET") && !post) { write(socket,error(405,"Method not allowed")); return; }
+            if (post && (!(socket instanceof javax.net.ssl.SSLSocket) || !request[2].equals("HTTP/1.1"))) { write(socket,error(403,"Forbidden")); return; }
+            Map<String,String> headers=new java.util.HashMap<>();
             for (int i=1;i<lines.length;i++) {
                 String line=lines[i]; if (line.isEmpty()) continue;
                 int colon=line.indexOf(':');
-                if (colon<1 || line.charAt(0)==' ' || line.charAt(0)=='\t') { write(socket,error(400,"Bad request")); return; }
+                if (colon<1 || line.charAt(0)==' ' || line.charAt(0)=='\t' || line.indexOf('\r')>=0 || line.indexOf('\n')>=0) { write(socket,error(400,"Bad request")); return; }
                 String key=line.substring(0,colon).toLowerCase(Locale.ROOT);
-                if (!key.matches("[a-z0-9-]+")) { write(socket,error(400,"Bad request")); return; }
-                if (key.equals("host")) { if (host || line.substring(colon+1).isBlank()) { write(socket,error(400,"Bad request")); return; } host=true; }
-                if (key.equals("transfer-encoding") || key.equals("content-length") && !line.substring(colon+1).trim().equals("0")) { write(socket,error(400,"Request body not allowed")); return; }
+                String value=line.substring(colon+1).trim();
+                if (!key.matches("[a-z0-9-]+") || value.indexOf('\r')>=0 || value.indexOf('\n')>=0) { write(socket,error(400,"Bad request")); return; }
+                if (headers.putIfAbsent(key,value)!=null) { write(socket,error(400,"Bad request")); return; }
             }
-            if (request[2].equals("HTTP/1.1") && !host) { write(socket,error(400,"Host required")); return; }
-            // Preserve the raw query for the router; the endpoint validates it strictly.
-            Response response=router.apply(request[1]);
-            write(socket,response == null ? error(404,"Not found") : response);
+            if (request[2].equals("HTTP/1.1") && (!headers.containsKey("host") || headers.get("host").isBlank())) { write(socket,error(400,"Host required")); return; }
+            if (headers.containsKey("transfer-encoding") || headers.containsKey("content-encoding") || headers.containsKey("expect")) { write(socket,error(400,"Bad request")); return; }
+            String length=headers.get("content-length");
+            if (!post) {
+                if (length != null && !length.equals("0")) { write(socket,error(400,"Request body not allowed")); return; }
+                Response response=router.apply(request[1]);
+                write(socket,response == null ? error(404,"Not found") : response); return;
+            }
+            // One canonical length, no chunking/compression; read only within the configured deadline.
+            if (length == null || !length.matches("[1-9][0-9]{0,4}")) { write(socket,error(400,"Bad request")); return; }
+            int size=Integer.parseInt(length);
+            if (size>ForumActionApi.MAX_BODY) { write(socket,error(400,"Bad request")); return; }
+            byte[] body=socket.getInputStream().readNBytes(size);
+            if (body.length!=size) { write(socket,error(400,"Bad request")); return; }
+            var result=forumActions.post(new ForumActionApi.Request(true, headerValues(headers,"origin"), headerValues(headers,"cookie"),
+                    headerValues(headers,"x-csrf-token"),headers.get("content-type"),body));
+            write(socket,new Response(result.status(),"application/json; charset=utf-8",result.json().getBytes(StandardCharsets.UTF_8)));
         } catch (IOException | RuntimeException ignored) { /* client failure; no sensitive request logging */ }
+    }
+    private static java.util.List<String> headerValues(Map<String,String> headers, String name) {
+        return headers.containsKey(name) ? java.util.List.of(headers.get(name)) : java.util.List.of();
     }
     private static String readHeader(InputStream input) throws IOException {
         ByteArrayOutputStream out=new ByteArrayOutputStream();
@@ -119,9 +155,9 @@ final class ReadOnlyHttpServer implements AutoCloseable {
         return null;
     }
     private static Response error(int status,String message) { return new Response(status,"text/plain; charset=utf-8",message.getBytes(StandardCharsets.UTF_8)); }
-    private static void write(Socket socket,Response response) throws IOException {
-        String reason=switch(response.status()) { case 200 -> "OK"; case 400 -> "Bad Request"; case 404 -> "Not Found"; case 405 -> "Method Not Allowed"; case 503 -> "Service Unavailable"; default -> "Error"; };
-        String header="HTTP/1.1 "+response.status()+" "+reason+"\r\nContent-Type: "+response.type()+"\r\nContent-Length: "+response.body().length+"\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'\r\n"+(response.status()==405?"Allow: GET\r\n":"")+"\r\n";
+    private void write(Socket socket,Response response) throws IOException {
+        String reason=switch(response.status()) { case 200 -> "OK"; case 400 -> "Bad Request"; case 403 -> "Forbidden"; case 404 -> "Not Found"; case 405 -> "Method Not Allowed"; case 503 -> "Service Unavailable"; default -> "Error"; };
+        String header="HTTP/1.1 "+response.status()+" "+reason+"\r\nContent-Type: "+response.type()+"\r\nContent-Length: "+response.body().length+"\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'\r\n"+(response.status()==405?(forumActions == null ? "Allow: GET\r\n" : "Allow: GET, POST\r\n"):"")+"\r\n";
         var output=socket.getOutputStream(); output.write(header.getBytes(StandardCharsets.US_ASCII)); output.write(response.body()); output.flush();
     }
     private static void closeQuietly(Socket socket) { try {socket.close();} catch(IOException ignored){} }

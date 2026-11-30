@@ -20,8 +20,8 @@ import static org.junit.jupiter.api.Assertions.*;
 class SecureTransportTest {
     @TempDir Path dir;
     // This is a newly generated throwaway test key, never a deployment credential.
-    private static final char[] PASS="unit-test-pass".toCharArray();
-    private KeyStore makeKeys(Path path) throws Exception {
+    static final char[] PASS="unit-test-pass".toCharArray();
+    static KeyStore makeKeys(Path path) throws Exception {
         String tool=Path.of(System.getProperty("java.home"), "bin", "keytool").toString();
         Process process=new ProcessBuilder(tool,"-genkeypair","-alias","test","-keyalg","RSA","-keysize","2048",
                 "-validity","3","-dname","CN=site.example.test","-ext","SAN=dns:site.example.test,dns:*.example.test",
@@ -34,14 +34,14 @@ class SecureTransportTest {
         try(var input=Files.newInputStream(path)) { keys.load(input,PASS); }
         return keys;
     }
-    private static KeyStore trust(X509Certificate certificate) throws Exception {
+    static KeyStore trust(X509Certificate certificate) throws Exception {
         KeyStore trust=KeyStore.getInstance(KeyStore.getDefaultType()); trust.load(null,null); trust.setCertificateEntry("test",certificate); return trust;
     }
-    private static SSLContext client(KeyStore trust) throws Exception {
+    static SSLContext client(KeyStore trust) throws Exception {
         var tm=TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()); tm.init(trust);
         var result=SSLContext.getInstance("TLS"); result.init(null,tm.getTrustManagers(),null); return result;
     }
-    private static String request(SSLContext context, int port, String host, String request) throws Exception {
+    static String request(SSLContext context, int port, String host, String request) throws Exception {
         Socket raw=new Socket(InetAddress.getLoopbackAddress(),port);
         try (SSLSocket socket=(SSLSocket)context.getSocketFactory().createSocket(raw,host,port,true)) {
             socket.setSoTimeout(4000); var options=socket.getSSLParameters(); options.setEndpointIdentificationAlgorithm("HTTPS"); socket.setSSLParameters(options);

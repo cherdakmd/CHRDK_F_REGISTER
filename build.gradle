@@ -83,6 +83,7 @@ sourceSets {
             include 'ru/cherdakmd/chrdkweb/GlobalChatBuffer.java'
             include 'ru/cherdakmd/chrdkweb/ChatHttp.java'
             include 'ru/cherdakmd/chrdkweb/ReadOnlyHttpServer.java'
+            include 'ru/cherdakmd/chrdkweb/SecureTransport.java'
             include 'ru/cherdakmd/chrdkregister/WebCoreTestBridge.java'
             include 'ru/cherdakmd/chrdkregister/GlobalChatTestBridge.java'
         }
