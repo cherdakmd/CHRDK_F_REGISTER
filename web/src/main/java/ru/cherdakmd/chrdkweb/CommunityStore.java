@@ -37,6 +37,8 @@ final class CommunityStore implements Closeable {
     private final FileLock lock;
     private Snapshot state;
     private boolean closed;
+    private int experimentalDrafts;
+    private static final int MAX_EXPERIMENTAL_DRAFTS = 16;
 
     record Identity(UUID accountId, String playerName) {
         Identity { if (accountId == null || playerName == null || !NAME.matcher(playerName).matches()) throw new IllegalArgumentException("Invalid account identity"); }
@@ -150,6 +152,78 @@ final class CommunityStore implements Closeable {
         var topics = new ArrayList<>(state.topics());
         Topic topic = new Topic(UUID.randomUUID().toString(), actor.accountId().toString(), actor.playerName(), title, body, Instant.now().toString(), List.of(), category, false, false);
         topics.add(topic); save(new Snapshot(SCHEMA, List.copyOf(topics), state.feedback(), state.social(), state.moderation())); return topic.id();
+    }
+    /**
+     * EXPERIMENT ONLY: stage one create-topic snapshot outside any Core lock.
+     * A caller MUST establish its own complete authorization fence around commit;
+     * checking a session before calling this method is not sufficient.
+     * This is not used by HTTP or WebPlugin and does not implement that fence.
+     */
+    ExperimentalTopicDraft prepareExperimentalTopic(Identity actor, Category category, String title, String body) throws IOException {
+        final Snapshot expected, next;
+        final String id;
+        synchronized (this) {
+            ensureOpen(); requireIdentity(actor); title=validText(title,120); body=validText(body,4000);
+            if (category==null) throw new IllegalArgumentException("Category required");
+            if (state.topics().size()>=MAX_TOPICS) throw new IOException("Forum capacity reached");
+            if (experimentalDrafts>=MAX_EXPERIMENTAL_DRAFTS) throw new IOException("Draft capacity reached");
+            var topics=new ArrayList<>(state.topics());
+            var topic=new Topic(UUID.randomUUID().toString(),actor.accountId().toString(),actor.playerName(),title,body,
+                    Instant.now().toString(),List.of(),category,false,false);
+            topics.add(topic); id=topic.id(); expected=state;
+            next=new Snapshot(SCHEMA,List.copyOf(topics),state.feedback(),state.social(),state.moderation());
+            experimentalDrafts++;
+        }
+        Path temporary=null; boolean success=false;
+        try {
+            validate(next);
+            byte[] data=GSON.toJson(next).getBytes(StandardCharsets.UTF_8);
+            if (data.length>MAX_BYTES) throw new IOException("Community data capacity reached");
+            temporary=Files.createTempFile(directory,".community-draft-",".tmp");
+            restrict(temporary,false);
+            try (FileChannel channel=FileChannel.open(temporary,StandardOpenOption.WRITE,StandardOpenOption.TRUNCATE_EXISTING)) {
+                ByteBuffer buffer=ByteBuffer.wrap(data);
+                while (buffer.hasRemaining()) channel.write(buffer);
+                channel.force(true);
+            }
+            synchronized (this) { ensureOpen(); }
+            var draft=new ExperimentalTopicDraft(expected,next,temporary,id);
+            success=true; return draft;
+        } finally {
+            if (!success) {
+                try { if (temporary!=null) Files.deleteIfExists(temporary); }
+                finally { synchronized (this) { experimentalDrafts--; } }
+            }
+        }
+    }
+    /** Opaque, one-shot, AutoCloseable; no public path or browser-supplied identity. */
+    final class ExperimentalTopicDraft implements AutoCloseable {
+        private final Snapshot expected,next;
+        private final Path temporary;
+        private final String id;
+        private boolean attempted, released;
+        private ExperimentalTopicDraft(Snapshot expected,Snapshot next,Path temporary,String id) {
+            this.expected=expected; this.next=next; this.temporary=temporary; this.id=id;
+        }
+        /** Must only be called inside the caller's complete authorization fence. */
+        String commit() throws IOException {
+            synchronized (CommunityStore.this) {
+                if (attempted || released) throw new IOException("Draft already consumed");
+                attempted=true; ensureOpen();
+                if (state!=expected) throw new IOException("Forum changed; retry required");
+                try { Files.move(temporary,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING); }
+                catch (AtomicMoveNotSupportedException e) { throw new IOException("Atomic storage unavailable; refusing update",e); }
+                state=next; return id;
+            }
+        }
+        @Override public void close() throws IOException {
+            synchronized (CommunityStore.this) {
+                if (released) return;
+                released=true; experimentalDrafts--;
+            }
+            Files.deleteIfExists(temporary);
+        }
+        @Override public String toString() { return "ExperimentalTopicDraft[redacted]"; }
     }
     synchronized void addReply(Identity actor, String topicId, String body) throws IOException {
         ensureOpen(); requireIdentity(actor); body = validText(body, 4000); requireUuid(topicId);
