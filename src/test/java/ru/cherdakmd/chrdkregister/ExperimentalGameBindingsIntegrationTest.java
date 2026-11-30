@@ -28,10 +28,13 @@ class ExperimentalGameBindingsIntegrationTest {
         final Player player=mock(Player.class);
         final MockedStatic<Bukkit> bukkit;
         final MockedStatic<io.papermc.paper.registry.RegistryAccess> registryAccess;
-        Fixture(boolean totp, int sessionMinutes, boolean restoreSession) {
+        Fixture(boolean totp, int sessionMinutes, boolean restoreSession) { this(totp, sessionMinutes, restoreSession, true, false); }
+        Fixture(boolean totp, int sessionMinutes, boolean restoreSession, boolean registered, boolean requiredTotp) {
             var yaml=new YamlConfiguration();
             yaml.set("auth.session-minutes",sessionMinutes); yaml.set("auth.dialogs",false);
+            yaml.set("totp.required",requiredTotp);
             yaml.set("anti-multialt.enabled",false); yaml.set("ranks.enabled",false);
+            yaml.set("reward-boost.welcome-hours",0);
             var config=PluginConfig.fromBukkitConfig(yaml);
             var plugin=mock(RegisterPlugin.class); when(plugin.getDataFolder()).thenReturn(directory.toFile());
             when(plugin.getName()).thenReturn("CHRDK_Core"); when(plugin.namespace()).thenReturn("chrdk_core");
@@ -45,8 +48,8 @@ class ExperimentalGameBindingsIntegrationTest {
             when(player.getInventory()).thenReturn(inventory);
             when(player.getAddress()).thenReturn(new InetSocketAddress("192.0.2.7",25565));
             store=new RegistrationStore(directory,Logger.getAnonymousLogger());
-            assertTrue(store.registerPassword("Alice",id,"secret123",restoreSession ? "192.0.2.7" : "",System.currentTimeMillis()));
-            if (restoreSession) store.grantPassManual("Alice",System.currentTimeMillis(),86_400_000L);
+            if (registered) assertTrue(store.registerPassword("Alice",id,"secret123",restoreSession ? "192.0.2.7" : "",System.currentTimeMillis()));
+            if (restoreSession || !registered) store.grantPassManual("Alice",System.currentTimeMillis(),86_400_000L);
             if (totp) assertTrue(store.enableTotp("Alice",SECRET,TotpService.getTimeStep(System.currentTimeMillis())-1,System.currentTimeMillis()));
             var messages=Messages.from(getClass().getResourceAsStream("/messages.yml"),null,Logger.getAnonymousLogger());
             bukkit=mockStatic(Bukkit.class); bukkit.when(Bukkit::isPrimaryThread).thenReturn(true);
@@ -79,6 +82,28 @@ class ExperimentalGameBindingsIntegrationTest {
             assertTrue(f.access.handleLoginCommand(f.player,"secret123"));
             assertEquals(AccessManager.PlayerStage.AUTHENTICATED,f.access.getStage(f.player));
             assertEquals(id,f.bindings.resolve("Alice").orElseThrow().id());
+        }
+    }
+    @Test void actualRegistrationConfirmsOnlyAfterCompletion() {
+        try (var f=new Fixture(false,0,false,false,false)) {
+            f.access.onPlayerJoin(f.player);
+            assertEquals(AccessManager.PlayerStage.NEEDS_REGISTER,f.access.getStage(f.player));
+            assertTrue(f.access.handleRegisterCommand(f.player,"Safe-Secret-9876","Safe-Secret-9876"));
+            assertEquals(AccessManager.PlayerStage.AUTHENTICATED,f.access.getStage(f.player));
+            assertEquals(id,f.bindings.resolve("Alice").orElseThrow().id());
+        }
+    }
+    @Test void requiredEnrollmentDoesNotConfirmStalePasswordEvidence() {
+        try (var f=new Fixture(false,0,false,false,true)) {
+            f.access.onPlayerJoin(f.player);
+            assertTrue(f.access.handleRegisterCommand(f.player,"Safe-Secret-9876","Safe-Secret-9876"));
+            assertEquals(AccessManager.PlayerStage.NEEDS_2FA_SETUP,f.access.getStage(f.player));
+            assertTrue(f.bindings.resolve("Alice").isEmpty());
+            String secret=f.access.getPendingTotpSecret(id).orElseThrow();
+            assertTrue(f.access.handleTwoFactorConfirmSetup(f.player,TotpService.generateCode(secret,System.currentTimeMillis())));
+            assertEquals(AccessManager.PlayerStage.AUTHENTICATED,f.access.getStage(f.player));
+            // Enabling TOTP changes the security revision; the old evidence must not be reused.
+            assertTrue(f.bindings.resolve("Alice").isEmpty());
         }
     }
     @Test void actualTotpLoginWaitsForSecondFactor() {
