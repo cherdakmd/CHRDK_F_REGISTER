@@ -26,6 +26,7 @@ class ExperimentalGameBindingsIntegrationTest {
         final ExperimentalProfileBindings bindings=new ExperimentalProfileBindings();
         final AccessManager access;
         final Player player=mock(Player.class);
+        final RegisterPlugin plugin=mock(RegisterPlugin.class);
         final MockedStatic<Bukkit> bukkit;
         final MockedStatic<io.papermc.paper.registry.RegistryAccess> registryAccess;
         Fixture(boolean totp, int sessionMinutes, boolean restoreSession) { this(totp, sessionMinutes, restoreSession, true, false); }
@@ -36,7 +37,7 @@ class ExperimentalGameBindingsIntegrationTest {
             yaml.set("anti-multialt.enabled",false); yaml.set("ranks.enabled",false);
             yaml.set("reward-boost.welcome-hours",0);
             var config=PluginConfig.fromBukkitConfig(yaml);
-            var plugin=mock(RegisterPlugin.class); when(plugin.getDataFolder()).thenReturn(directory.toFile());
+            when(plugin.getDataFolder()).thenReturn(directory.toFile());
             when(plugin.getName()).thenReturn("CHRDK_Core"); when(plugin.namespace()).thenReturn("chrdk_core");
             when(plugin.getConfig()).thenReturn(yaml);
             when(plugin.externalHooks()).thenReturn(mock(ExternalHooks.class));
@@ -156,6 +157,41 @@ class ExperimentalGameBindingsIntegrationTest {
             assertTrue(f.access.handleLoginCommand(f.player,"secret123"));
             assertTrue(f.store.changePassword("Alice","secret123","new-secret"));
             assertTrue(f.access.handleTwoFactorLoginCode(f.player,TotpService.generateCode(SECRET,System.currentTimeMillis())));
+            assertTrue(f.bindings.resolve("Alice").isEmpty());
+        }
+    }
+    @Test void vkLoginWaitsForDeliveredCodeButExperimentStillRefusesBinding() throws Exception {
+        java.nio.file.Files.writeString(directory.resolve("vk-second-factor.json"), "{\"schema\":1,\"accounts\":{\"alice\":77}}");
+        try (var f=new Fixture(false,0,false)) {
+            var scheduler=mock(org.bukkit.scheduler.BukkitScheduler.class);
+            when(f.plugin.isEnabled()).thenReturn(true);
+            when(scheduler.runTask(eq(f.plugin),any(Runnable.class))).thenAnswer(invocation -> {
+                invocation.getArgument(1,Runnable.class).run();
+                return mock(org.bukkit.scheduler.BukkitTask.class);
+            });
+            f.bukkit.when(Bukkit::getScheduler).thenReturn(scheduler);
+            var code=new java.util.concurrent.atomic.AtomicReference<String>();
+            f.access.registerVkCodeDelivery((recipient,name,value,purpose,ack) -> {
+                assertEquals(77,recipient); assertEquals("Alice",name); assertEquals("LOGIN",purpose);
+                code.set(value); ack.accept(true);
+            });
+            f.access.onPlayerJoin(f.player);
+            f.access.handleLoginCommand(f.player,"secret123");
+            assertTrue(f.access.vkLoginPending(f.player));
+            assertEquals(AccessManager.PlayerStage.NEEDS_2FA,f.access.getStage(f.player));
+            assertTrue(f.bindings.resolve("Alice").isEmpty());
+            assertNotNull(code.get());
+            f.access.handleTwoFactorLoginCode(f.player,code.get());
+            assertEquals(AccessManager.PlayerStage.AUTHENTICATED,f.access.getStage(f.player));
+            assertTrue(f.bindings.resolve("Alice").isEmpty()); // VK transitions are deliberately not trusted yet.
+        }
+    }
+    @Test void corruptVkStateDoesNotConfirmBinding() throws Exception {
+        java.nio.file.Files.writeString(directory.resolve("vk-second-factor.json"), "broken");
+        try (var f=new Fixture(false,0,false)) {
+            f.access.onPlayerJoin(f.player);
+            f.access.handleLoginCommand(f.player,"secret123");
+            assertNotEquals(AccessManager.PlayerStage.AUTHENTICATED,f.access.getStage(f.player));
             assertTrue(f.bindings.resolve("Alice").isEmpty());
         }
     }
