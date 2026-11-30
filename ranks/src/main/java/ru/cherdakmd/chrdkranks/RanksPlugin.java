@@ -56,6 +56,8 @@ public final class RanksPlugin extends JavaPlugin implements Listener {
             }
         }
 
+        Bukkit.getServicesManager().register(ChrdkRanksApi.class, new RanksApiImpl(this), this,
+                org.bukkit.plugin.ServicePriority.Normal);
         Bukkit.getPluginManager().registerEvents(this, this);
 
         PluginCommand ranks = getCommand("ranks");
@@ -78,6 +80,7 @@ public final class RanksPlugin extends JavaPlugin implements Listener {
 
     @Override
     public void onDisable() {
+        Bukkit.getServicesManager().unregisterAll(this);
         if (coreApi != null) {
             try {
                 coreApi.unregisterProfile("ranks");
@@ -173,6 +176,15 @@ public final class RanksPlugin extends JavaPlugin implements Listener {
         } catch (RuntimeException | LinkageError ignored) {
             // Старое ядро или сбой реестра — сортировка по стажу остаётся.
             return 0;
+        }
+    }
+
+    /** Read-only API service; no Bukkit calls are made while obtaining a store snapshot. */
+    record RanksApiImpl(RanksPlugin plugin) implements ChrdkRanksApi {
+        @Override public java.util.Optional<PublicTitle> publicTitle(java.util.UUID playerId) {
+            if (plugin == null || !plugin.isEnabled()) return java.util.Optional.empty();
+            RanksConfig config = plugin.config();
+            return config == null ? java.util.Optional.empty() : PublicRankSource.read(plugin.store(), config.ladder(), playerId);
         }
     }
 

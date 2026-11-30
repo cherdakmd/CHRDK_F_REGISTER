@@ -146,6 +146,13 @@ final class PlaytimeStore {
         return seconds.containsKey(uuid);
     }
 
+    /** Single read: unknown or corrupt negative values are not a zero-playtime player. */
+    synchronized java.util.OptionalLong secondsSnapshot(UUID uuid) {
+        if (uuid == null) return java.util.OptionalLong.empty();
+        Long value = seconds.get(uuid);
+        return value == null || value < 0 ? java.util.OptionalLong.empty() : java.util.OptionalLong.of(value);
+    }
+
     boolean isDirty() {
         return dirty;
     }
