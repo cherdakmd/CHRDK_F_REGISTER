@@ -27,6 +27,11 @@ public final class WebPlugin extends JavaPlugin {
     }
     @Override public void onEnable() {
         saveDefaultConfig();
+        // The empty, non-secret marker explicitly opts into a metadata-only storage check.
+        if (java.nio.file.Files.exists(getDataFolder().toPath().resolve(TlsStorageDiagnostics.PROBE), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            var result=TlsStorageDiagnostics.inspect(getDataFolder().toPath());
+            getLogger().info("TLS storage check (POSIX only): directory="+result.directory()+", probe="+result.probe()+", keystore="+result.keystore());
+        }
         if (!getConfig().getBoolean("enabled", false)) { getLogger().info("CHRDK_Web OBT disabled by default."); return; }
         try {
             String host = getConfig().getString("host", "127.0.0.1");

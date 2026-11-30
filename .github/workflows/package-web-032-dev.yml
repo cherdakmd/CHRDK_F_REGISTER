@@ -1,0 +1,78 @@
+name: Package Web 0.3.2 development candidate
+on:
+  push:
+    branches: ['arena/a18c6cc7-chrdk-f-register']
+    paths: ['.github/workflows/package-web-032-dev.yml']
+permissions:
+  contents: write
+jobs:
+  package:
+    if: startsWith(github.event.head_commit.message, 'Package Web 0.3.2 development candidate')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Test website interface and preview
+        run: |
+          npm ci --prefix web --ignore-scripts --no-audit --no-fund
+          npm test --prefix web
+          python3 -m unittest discover -s web/tests/python -p 'test_*.py' -v
+      - name: Build and test against the actual Purpur API
+        run: ./gradlew --no-daemon --no-configuration-cache -p web clean test jar
+      - name: Verify tests and safe packaged defaults
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re, zipfile, hashlib, xml.etree.ElementTree as ET
+          for cls in ('CommunityStoreTest','CommunityOperationsTest','ForumHttpTest','WebSessionsTest','WebSessionCookieTest','WebOriginPolicyTest','LoginAdmissionTest','SecureTransportTest','TlsPasswordFileTest','TlsStorageDiagnosticsTest','ReleaseFeedTest','ReadOnlyHttpServerTest'):
+              path=Path('web/build/test-results/test') / f'TEST-ru.cherdakmd.chrdkweb.{cls}.xml'
+              report=ET.parse(path).getroot()
+              if int(report.get('tests','0')) < 1 or any(int(report.get(k,'0')) for k in ('failures','errors','skipped')):
+                  raise SystemExit(f'Missing or failed test: {cls}')
+          jar=Path('web/build/libs/chrdk-web-0.3.2-dev.jar')
+          with zipfile.ZipFile(jar) as z:
+              if z.testzip(): raise SystemExit('Corrupt jar')
+              names=z.namelist()
+              required={'plugin.yml','config.yml','site/index.html','site/style.css','site/app.js','site/hero.png','ru/cherdakmd/chrdkweb/WebPlugin.class','ru/cherdakmd/chrdkweb/CommunityStore.class','ru/cherdakmd/chrdkweb/ReadOnlyHttpServer.class','ru/cherdakmd/chrdkweb/TlsPasswordFile.class','ru/cherdakmd/chrdkweb/TlsStorageDiagnostics.class'}
+              if not required.issubset(names) or any(names.count(n)!=1 for n in required): raise SystemExit('Missing or duplicate required jar entries')
+              if any(n.startswith(('org/bukkit/','com/google/gson/')) for n in names): raise SystemExit('Unexpected shaded API')
+              config=z.read('config.yml').decode()
+              for pattern in (r'(?m)^enabled: false$',r'(?m)^public-read-only: false$',r"(?m)^host: '127.0.0.1'$",r'(?m)^tls:\n  enabled: false$'):
+                  if not re.search(pattern,config): raise SystemExit('Unsafe default configuration')
+              if 'version: 0.3.2-dev' not in z.read('plugin.yml').decode(): raise SystemExit('Wrong version')
+          print('SHA256',hashlib.sha256(jar.read_bytes()).hexdigest())
+          PY
+      - name: Record candidate on this branch only
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+          TARGET_BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          test "$TARGET_BRANCH" = 'arena/a18c6cc7-chrdk-f-register'
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          mkdir -p deliverables
+          cp web/build/libs/chrdk-web-0.3.2-dev.jar deliverables/chrdk-web-0.3.2-dev.jar
+          (cd deliverables && sha256sum chrdk-web-0.3.2-dev.jar > SHA256SUMS-web-0.3.2-dev.txt && sha256sum -c SHA256SUMS-web-0.3.2-dev.txt)
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- deliverables/chrdk-web-0.3.2-dev.jar deliverables/SHA256SUMS-web-0.3.2-dev.txt
+          git diff --cached --quiet && exit 0
+          git commit -m "Add Web 0.3.2 read-only candidate from $SOURCE_SHA"
+          git push origin HEAD:refs/heads/arena/a18c6cc7-chrdk-f-register
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chrdk-web-0.3.2-dev-read-only
+          path: |
+            web/build/libs/chrdk-web-0.3.2-dev.jar
+            deliverables/SHA256SUMS-web-0.3.2-dev.txt
+          if-no-files-found: error
+          retention-days: 14
