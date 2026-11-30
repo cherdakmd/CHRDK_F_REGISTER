@@ -27,6 +27,7 @@ jobs:
       - name: Test candidate verifier and offline Fishing checks
         run: |
           python3 -m unittest discover -s .github/scripts -p 'test_prepare_combined_candidate.py' -v
+          python3 -m unittest discover -s .github/scripts -p 'test_purpur_smoke.py' -v
           python3 -m unittest discover -s .github/scripts -p 'test_verify_fishing_bundle.py' -v
           python3 -m unittest discover -s fishing/tests -p 'test_*.py' -v
           python3 -m unittest discover -s custom-items/tests -p 'test_*.py' -v
@@ -87,6 +88,24 @@ jobs:
             custom-items/build/resource-packs/chrdk-custom-items-prototype.zip \
             "$CANDIDATE_VERSION" "$GITHUB_SHA" build/combined-rehearsal/fishing-pack-NOT-RELEASE.zip
           sha256sum build/combined-rehearsal/*.zip
+      # Owner accepted the Minecraft EULA for this disposable, synthetic-data CI server.
+      # It binds loopback only and is destroyed after the test; never points at production.
+      - name: Start and restart isolated Purpur with the complete plugin set
+        run: |
+          curl --fail --location --retry 3 --max-time 180 \
+            https://api.purpurmc.org/v2/purpur/26.3/2647/download -o build/purpur-26.3-2647.jar
+          echo '95a58b3088cac65601f6cab363c2315b  build/purpur-26.3-2647.jar' | md5sum -c -
+          sha256sum build/purpur-26.3-2647.jar
+          python3 .github/scripts/purpur_smoke.py \
+            --server-jar build/purpur-26.3-2647.jar --plugins build/rehearsal-inputs \
+            --version "$CANDIDATE_VERSION" --logs build/purpur-smoke-logs --accept-eula
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: isolated-purpur-smoke-logs-${{ github.sha }}
+          path: build/purpur-smoke-logs/
+          if-no-files-found: ignore
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         with:
           name: NOT-RELEASE-plugins-and-fishing-${{ github.sha }}
