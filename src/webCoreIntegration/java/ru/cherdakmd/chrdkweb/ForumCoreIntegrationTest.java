@@ -19,7 +19,9 @@ import static org.junit.jupiter.api.Assertions.*;
  * Test-only composition of real game handlers, Core proof, web session and disk forum.
  * The fence below intentionally holds the Core and session monitors over disk I/O.
  * That is a blocking test probe, NOT a production adapter or a safe server design.
- * VK, CAPTCHA, bans, moderation and independent binding changes are not integrated.
+ * The composite fixture has an independent test VK instance and simulated ban/pending
+ * inputs; it is not wired to AccessManager's VK state or actual server bans. The
+ * session evidence holder and issuance are not safe for a real multi-session gateway.
  */
 class ForumCoreIntegrationTest {
     @TempDir Path root;
@@ -34,10 +36,13 @@ class ForumCoreIntegrationTest {
                 List.of(WebSessionCookie.NAME+"="+session.sessionToken()),List.of(csrf),"application/json",body.getBytes(StandardCharsets.UTF_8));
     }
     private static ForumActionApi api(CommunityStore store,WebCoreTestBridge core,WebSessions sessions,Runnable probe) {
+        return api(store,core,sessions,probe,p -> valid(core,p));
+    }
+    private static ForumActionApi api(CommunityStore store,WebCoreTestBridge core,WebSessions sessions,Runnable probe,WebSessions.AccountVerifier verifier) {
         return new ForumActionApi(store,new WebOriginPolicy("https://example.org"),(token,csrf,operation) ->
             core.probeWithCoreMonitor(() -> {
                 synchronized (sessions) {
-                    var player=sessions.authenticate(token,p -> valid(core,p));
+                    var player=sessions.authenticate(token,verifier);
                     if (player==null || !sessions.verifyCsrf(token,csrf)) return null;
                     if (probe!=null) probe.run();
                     // Deliberately performs disk I/O under Core monitor in a TEST ONLY harness.
@@ -93,6 +98,84 @@ class ForumCoreIntegrationTest {
             String create="{\"action\":\"create\",\"category\":\"IDEAS\",\"title\":\"TOTP\",\"body\":\"Запись\"}";
             assertEquals(200,api.post(request(session,session.csrfToken(),create)).status());
             assertTrue(store.publicJson().contains("TOTP"));
+        }
+    }
+    @Test void compositeLoginAdapterRequiresFreshGameTotpBeforeForumWrite() throws Exception {
+        UUID id=UUID.randomUUID(); String secret="JBSWY3DPEHPK3PXP";
+        try (var core=new WebCoreTestBridge(root,id); var sessions=new WebSessions(10,1);
+             var store=new CommunityStore(root.resolve("forum"));
+             var admission=new LoginAdmission(2,30,10,20,30,Duration.ofMinutes(1));
+             var composite=core.composite(root.resolve("web-attempts"))) {
+            core.enableTestTotp(secret);
+            assertTrue(core.actualGameLogin(id,"secret",secret));
+            long usedTime=core.lastTestTotpStep()*30_000L+1_000;
+            composite.testClock(usedTime);
+            var evidence=new java.util.concurrent.atomic.AtomicReference<WebCoreTestBridge.CompositeSecurity.Evidence>();
+            WebSessions.AccountVerifier verifier=p -> composite.valid(evidence.get(),
+                    new WebCoreTestBridge.Identity(p.accountId(),p.playerName(),p.securityRevision(),p.coreEpoch()));
+            var login=new WebLoginApi(new WebOriginPolicy("https://example.org"),admission,(name,pass,totp,peer,ttl) -> {
+                var verified=composite.login(name,pass,totp,peer);
+                if (verified==null) return null;
+                var issued=sessions.issue(principal(verified.identity()),ttl); evidence.set(verified); return issued;
+            },Duration.ofHours(1),Duration.ofDays(1));
+            var peer=java.net.InetAddress.getLoopbackAddress();
+            java.util.function.Function<String,WebLoginApi.Request> request=code -> {
+                String body="{\"name\":\"Alice\",\"password\":\"secret\",\"totp\":\""+code+"\",\"remember\":false}";
+                return new WebLoginApi.Request(true,List.of("https://example.org"),"application/json",body.getBytes(StandardCharsets.UTF_8),peer);
+            };
+            // Direct adapter calls use a synthetic secure-transport flag, not TLS.
+            assertEquals(403,login.post(request.apply("")).status());
+            assertEquals(403,login.post(request.apply(composite.testCode(secret,usedTime))).status());
+            composite.testClock(usedTime+30_000L);
+            var result=login.post(request.apply(composite.testCode(secret,usedTime+30_000L)));
+            assertEquals(200,result.status());
+            String csrf=JsonParser.parseString(result.json()).getAsJsonObject().get("csrf").getAsString();
+            String cookie=result.setCookie().split(";",2)[0];
+            String body="{\"action\":\"create\",\"category\":\"IDEAS\",\"title\":\"TOTP composite\",\"body\":\"Saved\"}";
+            var action=new ForumActionApi.Request(true,List.of("https://example.org"),List.of(cookie),List.of(csrf),"application/json",body.getBytes(StandardCharsets.UTF_8));
+            assertEquals(200,api(store,core,sessions,null,verifier).post(action).status());
+            var replay=login.post(request.apply(composite.testCode(secret,usedTime+30_000L)));
+            assertEquals(403,replay.status()); assertNull(replay.setCookie());
+            assertTrue(store.publicJson().contains("TOTP composite"));
+        }
+    }
+    @Test void compositeAdapterKeepsAttemptBudgetAcrossJournalReopen() throws Exception {
+        UUID id=UUID.randomUUID(); long now=1_800_000_000_000L;
+        Path attempts=root.resolve("web-attempts");
+        try (var core=new WebCoreTestBridge(root,id); var sessions=new WebSessions(10,1);
+             var store=new CommunityStore(root.resolve("forum"));
+             var admission=new LoginAdmission(2,30,10,20,30,Duration.ofMinutes(1))) {
+            assertTrue(core.actualGameLogin(id,"secret"));
+            var fixture=new java.util.concurrent.atomic.AtomicReference<>(core.composite(attempts));
+            var evidence=new java.util.concurrent.atomic.AtomicReference<WebCoreTestBridge.CompositeSecurity.Evidence>();
+            fixture.get().testClock(now);
+            WebSessions.AccountVerifier verifier=p -> fixture.get().valid(evidence.get(),
+                    new WebCoreTestBridge.Identity(p.accountId(),p.playerName(),p.securityRevision(),p.coreEpoch()));
+            var login=new WebLoginApi(new WebOriginPolicy("https://example.org"),admission,(name,pass,totp,peer,ttl) -> {
+                var verified=fixture.get().login(name,pass,totp,peer);
+                if (verified==null) return null;
+                var issued=sessions.issue(principal(verified.identity()),ttl); evidence.set(verified); return issued;
+            },Duration.ofHours(1),Duration.ofDays(1));
+            var peer=java.net.InetAddress.getLoopbackAddress();
+            java.util.function.Function<String,WebLoginApi.Request> request=password -> {
+                String body="{\"name\":\"Alice\",\"password\":\""+password+"\",\"totp\":\"\",\"remember\":false}";
+                return new WebLoginApi.Request(true,List.of("https://example.org"),"application/json",body.getBytes(StandardCharsets.UTF_8),peer);
+            };
+            try {
+                for(int i=0;i<5;i++) {
+                    var result=login.post(request.apply("wrong")); assertEquals(403,result.status()); assertNull(result.setCookie());
+                    fixture.get().simulateGameThrottleSuccess(peer);
+                }
+                fixture.get().close(); fixture.set(core.reopenComposite(attempts)); fixture.get().testClock(now+1);
+                assertEquals(403,login.post(request.apply("secret")).status());
+                fixture.get().testClock(now+600_000L);
+                var result=login.post(request.apply("secret")); assertEquals(200,result.status());
+                String csrf=JsonParser.parseString(result.json()).getAsJsonObject().get("csrf").getAsString();
+                String body="{\"action\":\"create\",\"category\":\"IDEAS\",\"title\":\"After budget\",\"body\":\"Saved\"}";
+                var action=new ForumActionApi.Request(true,List.of("https://example.org"),List.of(result.setCookie().split(";",2)[0]),
+                        List.of(csrf),"application/json",body.getBytes(StandardCharsets.UTF_8));
+                assertEquals(200,api(store,core,sessions,null,verifier).post(action).status());
+            } finally { fixture.get().close(); }
         }
     }
     @Test void isolatedHttpRoundTripPublishesWithRealCoreAndSession() throws Exception {
@@ -156,17 +239,25 @@ class ForumCoreIntegrationTest {
         var tm=javax.net.ssl.TrustManagerFactory.getInstance(javax.net.ssl.TrustManagerFactory.getDefaultAlgorithm()); tm.init(trust);
         var client=javax.net.ssl.SSLContext.getInstance("TLS"); client.init(null,tm.getTrustManagers(),null);
         UUID id=UUID.randomUUID();
-        try (var core=new WebCoreTestBridge(root,id); var sessions=new WebSessions(10,3);
+        try (var core=new WebCoreTestBridge(root,id); var sessions=new WebSessions(10,1);
              var store=new CommunityStore(root.resolve("forum"));
-             var admission=new LoginAdmission(2,30,10,20,30,Duration.ofMinutes(1))) {
+             var admission=new LoginAdmission(2,30,10,20,30,Duration.ofMinutes(1));
+             var composite=core.composite(root.resolve("web-attempts"))) {
             assertTrue(core.actualGameLogin(id,"secret"));
-            // Test-only Core gateway: missing VK, captcha, bans and durable throttle.
+            // One live session at a time, test-only evidence holder. Neither this holder
+            // nor the unfenced issuance is a production session/evidence design.
+            var evidence=new java.util.concurrent.atomic.AtomicReference<WebCoreTestBridge.CompositeSecurity.Evidence>();
+            WebSessions.AccountVerifier verifier=p -> composite.valid(evidence.get(),
+                    new WebCoreTestBridge.Identity(p.accountId(),p.playerName(),p.securityRevision(),p.coreEpoch()));
             var loginApi=new WebLoginApi(new WebOriginPolicy("https://example.org"),admission,(name,pass,totp,peer,ttl) -> {
-                var proof=core.prepareLogin(name,pass,totp);
-                return core.complete(proof,identity -> sessions.issue(principal(identity),ttl));
+                var verified=composite.login(name,pass,totp,peer);
+                if (verified==null) return null;
+                var issued=sessions.issue(principal(verified.identity()),ttl);
+                evidence.set(verified);
+                return issued;
             },Duration.ofHours(1),Duration.ofDays(1));
-            var sessionApi=new WebSessionApi(new WebOriginPolicy("https://example.org"),sessions,p -> valid(core,p));
-            try (var server=new ReadOnlyHttpServer(listener,target -> null,api(store,core,sessions,null),loginApi,sessionApi,5000,3000)) {
+            var sessionApi=new WebSessionApi(new WebOriginPolicy("https://example.org"),sessions,verifier);
+            try (var server=new ReadOnlyHttpServer(listener,target -> null,api(store,core,sessions,null,verifier),loginApi,sessionApi,5000,3000)) {
                 server.start();
                 String loginBody="{\"name\":\"Alice\",\"password\":\"secret\",\"totp\":\"\",\"remember\":false}";
                 String loginRaw="POST /api/auth/login HTTP/1.1\r\nHost: example.org\r\nOrigin: https://example.org\r\nContent-Type: application/json\r\nContent-Length: "+loginBody.length()+"\r\n\r\n"+loginBody;
@@ -190,6 +281,21 @@ class ForumCoreIntegrationTest {
                         "\r\nX-CSRF-Token: "+csrf+"\r\nContent-Type: application/json\r\nContent-Length: "+body.length()+"\r\n\r\n"+body;
                 assertTrue(httpsRequest(client,server.port(),raw).startsWith("HTTP/1.1 200"));
                 assertTrue(store.publicJson().contains("TLS forum"));
+                // These pending/ban inputs are simulated, not connected to Bukkit.
+                composite.pending(true);
+                assertTrue(httpsRequest(client,server.port(),raw).startsWith("HTTP/1.1 403"));
+                assertTrue(httpsRequest(client,server.port(),sessionRaw).startsWith("HTTP/1.1 403"));
+                composite.pending(false); composite.banned(true);
+                assertTrue(httpsRequest(client,server.port(),raw).startsWith("HTTP/1.1 403"));
+                composite.banned(false);
+                // Demonstrates a remaining gap: a transient simulated ban does not
+                // permanently revoke a session unless an actual revocation is recorded.
+                assertTrue(httpsRequest(client,server.port(),sessionRaw).startsWith("HTTP/1.1 200"));
+                composite.changeVk(true);
+                assertTrue(httpsRequest(client,server.port(),raw).startsWith("HTTP/1.1 403"));
+                assertTrue(httpsRequest(client,server.port(),loginRaw).startsWith("HTTP/1.1 403"));
+                composite.changeVk(false); // old VK generation cannot revive the session
+                assertTrue(httpsRequest(client,server.port(),raw).startsWith("HTTP/1.1 403"));
                 String logoutRaw=sessionRaw.replace("/api/auth/session", "/api/auth/logout")
                         .replace("Content-Type:", "X-CSRF-Token: "+restoredCsrf+"\r\nContent-Type:");
                 String loggedOut=httpsRequest(client,server.port(),logoutRaw);

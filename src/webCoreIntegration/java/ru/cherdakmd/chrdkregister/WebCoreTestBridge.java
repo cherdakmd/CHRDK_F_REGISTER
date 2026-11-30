@@ -79,6 +79,65 @@ public final class WebCoreTestBridge implements AutoCloseable {
     public <T> T probeWithCoreMonitor(java.util.concurrent.Callable<T> action) throws Exception {
         synchronized (store) { return action.call(); }
     }
+    /** Composite security fixture: not a service, not connected to the live AccessManager. */
+    public CompositeSecurity composite(Path attemptDirectory) throws IOException { return new CompositeSecurity(attemptDirectory,false); }
+    public CompositeSecurity reopenComposite(Path attemptDirectory) throws IOException { return new CompositeSecurity(attemptDirectory,true); }
+    public final class CompositeSecurity implements AutoCloseable {
+        private final ExperimentalWebAttemptJournal journal;
+        private final VkSecondFactor vk;
+        private final java.util.concurrent.atomic.AtomicBoolean pending=new java.util.concurrent.atomic.AtomicBoolean();
+        private final java.util.concurrent.atomic.AtomicBoolean banned=new java.util.concurrent.atomic.AtomicBoolean();
+        private final java.util.concurrent.atomic.AtomicLong clock=new java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis());
+        private final ExperimentalCoreWebSecurity security;
+        private final AuthThrottle throttle;
+        private long vkTime=1_800_000_000_000L;
+        private CompositeSecurity(Path directory,boolean reopen) throws IOException {
+            // Explicit test-only provisioning/reopen; not a deployment lifecycle.
+            journal=reopen ? ExperimentalWebAttemptJournal.openExisting(directory) : ExperimentalWebAttemptJournal.createNew(directory);
+            vk=new VkSecondFactor(coreFolder,Logger.getAnonymousLogger());
+            var yaml=new org.bukkit.configuration.file.YamlConfiguration();
+            yaml.set("auth.brute-force.backoff-seconds",java.util.List.of(0));
+            yaml.set("auth.captcha-after-attempts",0);
+            var config=PluginConfig.fromBukkitConfig(yaml);
+            throttle=new AuthThrottle(store,() -> config);
+            security=new ExperimentalCoreWebSecurity(store,throttle,journal,vk,() -> config,
+                    name -> pending.get(), identity -> !banned.get(),clock::get);
+        }
+        public final class Evidence {
+            private final ExperimentalCoreWebSecurity.Verified value;
+            private Evidence(ExperimentalCoreWebSecurity.Verified value) { this.value=value; }
+            public Identity identity() {
+                var i=value.identity();
+                return new Identity(i.accountId(),i.playerName(),i.securityRevision(),i.coreEpoch());
+            }
+            @Override public String toString() { return "Evidence[redacted]"; }
+        }
+        /** Test only: no session issuance fence. */
+        public Evidence login(String name,String password,String totp,java.net.InetAddress peer) {
+            var proof=security.prepare(name,password,totp,peer);
+            var value=security.consume(proof);
+            return value==null ? null : new Evidence(value);
+        }
+        public boolean valid(Evidence evidence,Identity identity) {
+            return evidence!=null && evidence.identity().equals(identity) && security.valid(evidence.value);
+        }
+        public void simulateGameThrottleSuccess(java.net.InetAddress peer) { throttle.registerSuccess("Alice",peer.getHostAddress()); }
+        public void testClock(long millis) { clock.set(millis); }
+        public String testCode(String secret,long millis) { return TotpService.generateCode(secret,millis); }
+        public void pending(boolean value) { pending.set(value); }
+        public void banned(boolean value) { banned.set(value); }
+        public void changeVk(boolean enable) {
+            var session=UUID.randomUUID();
+            var purpose=enable ? VkSecondFactor.Purpose.ENABLE : VkSecondFactor.Purpose.DISABLE;
+            var issued=vk.issue("Alice",session,77,purpose,vkTime);
+            if (issued==null) throw new AssertionError("Cannot issue test VK code");
+            vk.delivered(issued.ticket,true);
+            var ticket=vk.verify("Alice",session,purpose,issued.code,vkTime+1);
+            if (ticket==null || !vk.commit(ticket)) throw new AssertionError("Cannot change test VK state");
+            vkTime+=31_000;
+        }
+        @Override public void close() throws IOException { journal.close(); }
+    }
     public void invalidateBinding() { bindings.invalidate("Alice"); }
     /** Test actual game password login on mocked Bukkit, with an in-memory observer. */
     public boolean actualGameLogin(UUID id, String password) { return actualGameLogin(id,password,null); }
