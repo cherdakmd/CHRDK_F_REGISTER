@@ -64,6 +64,9 @@ const forumFilterStatus = document.getElementById('forum-filter-status');
 const forumPages = document.getElementById('forum-pages');
 const forumPrev = document.getElementById('forum-prev'), forumNext = document.getElementById('forum-next');
 const forumPageLabel = document.getElementById('forum-page-label');
+const demoEditor = document.getElementById('forum-demo-editor'), demoActor = document.getElementById('demo-actor');
+const demoTopicForm = document.getElementById('demo-topic-form'), demoStatus = document.getElementById('demo-status');
+let interactiveDemo = false;
 let forumPage = 1, forumPageCount = 1, forumRequest = 0, forumTimer;
 const categoryNames = {DISCUSSION:'Обсуждения', QUESTIONS:'Вопросы', IDEAS:'Идеи', BUILDS:'Постройки', COMPLAINTS:'Жалобы'};
 function reloadForumAfterFilter() {
@@ -101,6 +104,7 @@ async function loadForum(page = 1) {
     const data = await res.json();
     if (request !== forumRequest) return;
     if (data.available === false) {
+      interactiveDemo = false; demoEditor.hidden = true;
       forumDemo.hidden = true; forumPages.hidden = true; forumFilterStatus.textContent = '';
       forumMessage('Форум ещё не подключён', 'Раздел появится после запуска серверной части.'); return;
     }
@@ -110,6 +114,8 @@ async function loadForum(page = 1) {
         || !Number.isSafeInteger(data.page) || data.page < 1 || data.page > data.pages) throw new Error('invalid forum response');
     forumPage = data.page; forumPageCount = data.pages;
     forumDemo.hidden = data.demo !== true;
+    interactiveDemo = data.demo === true && data.interactiveDemo === true;
+    demoEditor.hidden = !interactiveDemo;
     forumFilterStatus.textContent = `Совпадений: ${data.totalMatches} из ${data.totalTopics}.`;
     forumPages.hidden = data.pages <= 1;
     forumPrev.disabled = data.page <= 1; forumNext.disabled = data.page >= data.pages;
@@ -136,6 +142,7 @@ async function loadForum(page = 1) {
       const h = document.createElement('h3'); h.textContent = topic.title;
       const body = document.createElement('p'); body.textContent = topic.body; body.className = 'topic-body';
       card.append(meta,h,body);
+      if (interactiveDemo) addDemoControls(card,topic);
       if (Array.isArray(topic.replies) && topic.replies.length) {
         const details = document.createElement('details'), summary = document.createElement('summary');
         summary.textContent = 'Ответы: ' + topic.replies.length; details.append(summary);
@@ -151,7 +158,75 @@ async function loadForum(page = 1) {
       forumFeed.append(card);
     }
     if (!forumFeed.childElementCount) forumMessage('Темы недоступны', 'Ответ сервера не содержит подходящих записей.');
-  } catch { if (request === forumRequest) { forumDemo.hidden = true; forumPages.hidden = true; forumFilterStatus.textContent = ''; forumMessage('Форум временно недоступен', 'Проверить подключение можно позже.'); } }
+  } catch { if (request === forumRequest) { interactiveDemo = false; demoEditor.hidden = true; forumDemo.hidden = true; forumPages.hidden = true; forumFilterStatus.textContent = ''; forumMessage('Форум временно недоступен', 'Проверить подключение можно позже.'); } }
+}
+// Fictional, in-memory preview only. The live read-only server has no /api/forum-demo route.
+// This is deliberately not an authentication flow and never sends credentials or cookies.
+async function demoAction(action, fields) {
+  if (!interactiveDemo || !['Demo','Alice','Bob'].includes(demoActor.value)) return false;
+  demoStatus.textContent = 'Сохраняем в макете…';
+  try {
+    const response = await fetch('/api/forum-demo', {method:'POST', credentials:'omit', cache:'no-store',
+      headers:{'Content-Type':'application/json'}, body:JSON.stringify({action,actor:demoActor.value,...fields})});
+    if (!response.ok) throw new Error('demo action failed');
+    demoStatus.textContent = 'Готово в макете. На настоящий сайт ничего не отправлено.';
+    await loadForum(forumPage); return true;
+  } catch { demoStatus.textContent = 'Не получилось изменить макет. Попробуйте ещё раз.'; return false; }
+}
+demoActor.addEventListener('change', () => { if (interactiveDemo) loadForum(forumPage); });
+demoTopicForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  const title=document.getElementById('demo-title'), body=document.getElementById('demo-body');
+  const submit=demoTopicForm.querySelector('button[type="submit"]');
+  if (!title.value.trim() || !body.value.trim() || !interactiveDemo) return;
+  submit.disabled=true;
+  try {
+    // Reset filters so a newly created topic is visible immediately.
+    forumSearch.value=''; forumCategory.value=''; forumSort.value='recent'; forumPage=1;
+    if (await demoAction('create',{title:title.value,body:body.value,category:document.getElementById('demo-category').value})) {
+      title.value=''; body.value=''; demoTopicForm.closest('details').open=false;
+    }
+  } finally { submit.disabled=false; }
+});
+function addDemoControls(card, topic) {
+  if (typeof topic.id !== 'string' || !/^[0-9a-f-]{36}$/.test(topic.id)) return;
+  const actions=document.createElement('div'); actions.className='demo-actions';
+  const panel=document.createElement('div');
+  function button(label, callback) {
+    const node=document.createElement('button'); node.type='button'; node.textContent=label;
+    node.addEventListener('click',callback); actions.append(node);
+  }
+  function editor(edit) {
+    panel.replaceChildren();
+    const form=document.createElement('form'); form.className='demo-inline-form';
+    let title;
+    if (edit) {
+      const label=document.createElement('label'); label.textContent='Заголовок';
+      title=document.createElement('input'); title.value=topic.title; title.maxLength=120; title.required=true;
+      label.append(title); form.append(label);
+    }
+    const label=document.createElement('label'); label.textContent=edit?'Текст темы':'Ваш ответ';
+    const text=document.createElement('textarea'); text.rows=3; text.maxLength=4000; text.required=true;
+    if (edit) text.value=topic.body;
+    label.append(text); form.append(label);
+    const save=document.createElement('button'); save.type='submit'; save.textContent=edit?'Сохранить':'Ответить';
+    const cancel=document.createElement('button'); cancel.type='button'; cancel.textContent='Отмена';
+    cancel.addEventListener('click',()=>panel.replaceChildren()); form.append(save,cancel);
+    form.addEventListener('submit',async event=>{
+      event.preventDefault(); if (!text.value.trim() || (title && !title.value.trim())) return;
+      save.disabled=true;
+      try { await demoAction(edit?'edit':'reply',{id:topic.id,body:text.value,...(edit?{title:title.value}:{})}); }
+      finally { save.disabled=false; }
+    });
+    panel.append(form); text.focus();
+  }
+  button('Ответить',()=>editor(false));
+  button('♥ Нравится',()=>demoAction('like',{id:topic.id}));
+  if (topic.author === demoActor.value) {
+    button('Изменить',()=>editor(true));
+    button('Удалить',()=>{ if (window.confirm('Удалить демонстрационную тему?')) demoAction('delete',{id:topic.id}); });
+  }
+  card.append(actions,panel);
 }
 loadForum();
 

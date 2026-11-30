@@ -16,6 +16,8 @@ class Response:
 class PreviewFeedTests(unittest.TestCase):
     def setUp(self):
         preview.latest=b'{"releases":[],"status":"loading"}'
+        preview.forum_data=b'{"available":false,"topics":[]}'
+        preview.interactive_topics=None
 
     def test_demo_forum_is_explicitly_labelled_and_opt_in(self):
         self.assertFalse(json.loads(preview.forum_data)['available'])
@@ -38,6 +40,48 @@ class PreviewFeedTests(unittest.TestCase):
         self.assertIn('2',found['topics'][0]['title'])
         for query in ('page=0','page=201','page=1&page=2','q=%zz','category=BOGUS'):
             with self.assertRaises(ValueError): preview.demo_forum_page(query)
+
+    def test_interactive_forum_create_reply_edit_like_delete_and_reset(self):
+        with self.assertRaises(ValueError): preview.demo_mutate({'action':'create','actor':'Alice','title':'T','body':'B','category':'IDEAS'})
+        preview.enable_interactive_forum()
+        preview.demo_mutate({'action':'create','actor':'Alice','title':'Тема','body':'<img>','category':'IDEAS'})
+        page=json.loads(preview.demo_forum_page('page=1&q=%D0%A2%D0%B5%D0%BC%D0%B0'))
+        self.assertTrue(page['interactiveDemo'])
+        topic=next(t for t in page['topics'] if t['title']=='Тема')
+        ident=topic['id']; self.assertEqual(topic['body'],'<img>')
+        preview.demo_mutate({'action':'reply','actor':'Bob','id':ident,'body':'Ответ'})
+        preview.demo_mutate({'action':'like','actor':'Bob','id':ident})
+        with self.assertRaises(ValueError): preview.demo_mutate({'action':'edit','actor':'Bob','id':ident,'title':'wrong','body':'wrong'})
+        with self.assertRaises(ValueError): preview.demo_mutate({'action':'delete','actor':'Bob','id':ident})
+        with self.assertRaises(ValueError): preview.demo_mutate({'action':'edit','actor':'Alice','id':ident,'title':'oops','body':''})
+        page=json.loads(preview.demo_forum_page('q=%D0%A2%D0%B5%D0%BC%D0%B0'))
+        topic=next(t for t in page['topics'] if t['id']==ident)
+        self.assertEqual(topic['title'],'Тема'); self.assertEqual(topic['likes'],1); self.assertEqual(topic['replies'][0]['author'],'Bob')
+        preview.demo_mutate({'action':'edit','actor':'Alice','id':ident,'title':'Новая','body':'Текст'})
+        preview.demo_mutate({'action':'delete','actor':'Alice','id':ident})
+        self.assertEqual(json.loads(preview.demo_forum_page('q=%D0%9D%D0%BE%D0%B2%D0%B0%D1%8F'))['totalMatches'],0)
+        preview.enable_interactive_forum()  # No persistence, unlike real community data.
+        self.assertEqual(json.loads(preview.demo_forum_page('page=1'))['totalTopics'],13)
+
+    def test_demo_http_is_opt_in_origin_checked_and_never_accepts_unknown_data(self):
+        import http.server, threading, urllib.error, urllib.request
+        server=http.server.ThreadingHTTPServer(('127.0.0.1',0),preview.Handler)
+        thread=threading.Thread(target=server.serve_forever,daemon=True); thread.start()
+        url=f'http://127.0.0.1:{server.server_port}'
+        payload=json.dumps({'action':'create','actor':'Alice','title':'T','body':'B','category':'IDEAS'}).encode()
+        def send(origin, body=payload):
+            req=urllib.request.Request(url+'/api/forum-demo',data=body,headers={'Origin':origin,'Content-Type':'application/json'})
+            try:
+                with urllib.request.urlopen(req,timeout=3) as result: return result.status
+            except urllib.error.HTTPError as error: return error.code
+        try:
+            self.assertEqual(send(url),405)
+            preview.enable_interactive_forum()
+            self.assertEqual(send('https://evil.invalid'),403)
+            self.assertEqual(send(url,b'{"actor":"Alice","password":"secret"}'),400)
+            self.assertEqual(send(url),200)
+            self.assertEqual(json.loads(preview.demo_forum_page('q=T'))['totalMatches'],1)
+        finally: server.shutdown(); server.server_close(); thread.join(timeout=3)
 
     def test_failure_and_recovery_keep_last_complete_snapshot(self):
         class Offline:

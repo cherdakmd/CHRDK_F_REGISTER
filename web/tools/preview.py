@@ -7,7 +7,9 @@ import socketserver
 import threading
 import time
 import urllib.request
-from urllib.parse import parse_qsl
+import uuid
+from datetime import datetime, timezone
+from urllib.parse import parse_qsl, urlsplit
 from pathlib import Path
 
 SITE = Path(__file__).resolve().parents[1] / 'src/main/resources/site'
@@ -16,13 +18,18 @@ PREFIX = 'https://github.com/cherdakmd/CHRDK_F_REGISTER/releases/tag/'
 FILES = {'/': ('index.html', 'text/html; charset=utf-8'), '/index.html': ('index.html', 'text/html; charset=utf-8'), '/style.css': ('style.css', 'text/css; charset=utf-8'), '/app.js': ('app.js', 'text/javascript; charset=utf-8'), '/hero.png': ('hero.png', 'image/png')}
 latest = b'{"releases":[],"status":"loading"}'
 forum_data = b'{"available":false,"topics":[]}'
+# Explicitly fictional, shared across preview visitors and reset on restart.
+# Never load this into the plugin, production bridge, or actual community storage.
+interactive_topics = None
+interactive_lock = threading.Lock()
 
 def demo_forum():
     # Explicitly opt-in, local preview only. Never loaded by the Java plugin.
     categories=('DISCUSSION','QUESTIONS','IDEAS','BUILDS','COMPLAINTS')
     topics=[]
     for index in range(1, 14):
-        topics.append({'title':f'Демонстрационная тема {index}', 'body':'Пример для просмотра интерфейса. Это не настоящая публикация.',
+        topics.append({'id':str(uuid.uuid5(uuid.NAMESPACE_URL, f'chrdk-preview-topic-{index}')), 'likes':0,
+                       'title':f'Демонстрационная тема {index}', 'body':'Пример для просмотра интерфейса. Это не настоящая публикация.',
                        'author':'Demo', 'category':categories[(index-1)%len(categories)], 'pinned':index == 1,
                        'createdAt':f'2026-01-{index:02d}T12:00:00Z',
                        'replies':[{'author':'Demo','body':'Пример ответа, не настоящее сообщение.'}] if index == 2 else []})
@@ -39,7 +46,10 @@ def demo_forum_page(raw_query):
     if len(search.encode('utf-16-le'))//2 > 120 or any(ord(c)<32 or 0x7f<=ord(c)<=0x9f for c in search): raise ValueError('bad search')
     category=values.get('category',''); sort=values.get('sort','recent'); page=values.get('page','1')
     if category not in ('','DISCUSSION','QUESTIONS','IDEAS','BUILDS','COMPLAINTS') or sort not in ('recent','oldest','replies') or not re.fullmatch(r'[1-9][0-9]{0,2}',page) or int(page)>200: raise ValueError('bad query')
-    topics=json.loads(demo_forum())['topics']; needle=search.strip().lower()
+    with interactive_lock:
+        interactive=interactive_topics is not None
+        topics=json.loads(json.dumps(interactive_topics,ensure_ascii=False)) if interactive else json.loads(demo_forum())['topics']
+    needle=search.strip().lower()
     def matches(topic):
         texts=[topic['title'],topic['body'],topic['author']]
         for reply in topic['replies']: texts.extend((reply['author'],reply['body']))
@@ -50,8 +60,56 @@ def demo_forum_page(raw_query):
     if sort=='replies': matches.sort(key=lambda topic:len(topic['replies']),reverse=True)
     matches.sort(key=lambda topic:topic['pinned'],reverse=True)
     pages=max(1,(len(matches)+9)//10); page=min(int(page),pages)
-    return json.dumps({'available':True,'demo':True,'topics':matches[(page-1)*10:page*10],
+    return json.dumps({'available':True,'demo':True,'interactiveDemo':interactive,'topics':matches[(page-1)*10:page*10],
                        'totalTopics':len(topics),'totalMatches':len(matches),'page':page,'pages':pages,'pageSize':10},ensure_ascii=False).encode()
+
+def enable_interactive_forum():
+    global interactive_topics
+    with interactive_lock:
+        interactive_topics=json.loads(demo_forum())['topics']
+
+
+def demo_mutate(data):
+    # These fictional identities are not authentication. Never accept real credentials.
+    if not isinstance(data,dict) or data.get('actor') not in ('Demo','Alice','Bob'): raise ValueError('bad actor')
+    action=data.get('action'); actor=data['actor']
+    allowed={'create':{'action','actor','title','body','category'}, 'reply':{'action','actor','id','body'},
+             'edit':{'action','actor','id','title','body'}, 'delete':{'action','actor','id'}, 'like':{'action','actor','id'}}
+    if action not in allowed or set(data)!=allowed[action]: raise ValueError('bad action')
+    def text(key,limit):
+        value=data.get(key)
+        if not isinstance(value,str): raise ValueError('bad text')
+        value=value.strip()
+        if not value or len(value.encode('utf-16-le'))//2>limit or any((ord(c)<32 and c not in '\n\r\t') or 0x7f<=ord(c)<=0x9f for c in value): raise ValueError('bad text')
+        return value
+    with interactive_lock:
+        if interactive_topics is None: raise ValueError('disabled')
+        if action=='create':
+            title=text('title',120); body=text('body',4000); category=data.get('category')
+            if category not in ('DISCUSSION','QUESTIONS','IDEAS','BUILDS','COMPLAINTS') or len(interactive_topics)>=100: raise ValueError('bad category or full')
+            interactive_topics.append({'id':str(uuid.uuid4()),'author':actor,'title':title,'body':body,'category':category,
+                'createdAt':datetime.now(timezone.utc).isoformat(),'replies':[],'likes':0,'pinned':False,'closed':False})
+            return
+        ident=data.get('id')
+        if not isinstance(ident,str) or not re.fullmatch(r'[0-9a-f-]{36}',ident): raise ValueError('bad id')
+        topic=next((item for item in interactive_topics if item['id']==ident),None)
+        if topic is None: raise ValueError('not found')
+        if action=='reply':
+            body=text('body',4000)
+            if topic.get('closed') or len(topic['replies'])>=100: raise ValueError('closed or full')
+            topic['replies'].append({'author':actor,'body':body,'createdAt':datetime.now(timezone.utc).isoformat()})
+        elif action=='like':
+            likes=topic.setdefault('_demoLikes',[])
+            if actor in likes: likes.remove(actor)
+            else: likes.append(actor)
+            topic['likes']=len(likes)
+        else:
+            if topic['author']!=actor: raise ValueError('not owner')
+            if action=='delete': interactive_topics.remove(topic)
+            else:
+                title=text('title',120); body=text('body',4000)
+                topic['title']=title; topic['body']=body
+
 
 def read_releases(opener):
     result=[]
@@ -109,16 +167,39 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header('Content-Security-Policy',"default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'")
         self.send_header('Cache-Control','no-store')
         self.end_headers();self.wfile.write(body)
-    def do_POST(self): self.send_error(405)
+    def do_POST(self):
+        if self.path != '/api/forum-demo' or interactive_topics is None: self.send_error(405); return
+        origin=self.headers.get('Origin',''); host=self.headers.get('Host','')
+        try: parsed=urlsplit(origin)
+        except ValueError: self.send_error(403); return
+        if (parsed.scheme not in ('http','https') or parsed.netloc.lower()!=host.lower() or parsed.path or parsed.query or parsed.fragment
+                or self.headers.get('Content-Type','').lower()!='application/json' or self.headers.get('Transfer-Encoding') is not None):
+            self.send_error(403); return
+        length=self.headers.get('Content-Length','')
+        if not length.isascii() or not length.isdigit() or int(length)>16000: self.send_error(400); return
+        try:
+            body=self.rfile.read(int(length))
+            if len(body)!=int(length): raise ValueError('short request')
+            data=json.loads(body.decode('utf-8'))
+            demo_mutate(data)
+        except (UnicodeError,ValueError,TypeError): self.send_error(400); return
+        payload=b'{"ok":true}'
+        self.send_response(200); self.send_header('Content-Type','application/json; charset=utf-8')
+        self.send_header('Content-Length',str(len(payload))); self.send_header('Cache-Control','no-store')
+        self.end_headers(); self.wfile.write(payload)
     def log_message(self, format, *args):
         pass  # Search terms can be sensitive; do not log request targets in the preview.
 
 if __name__ == '__main__':
     import argparse
     p=argparse.ArgumentParser();p.add_argument('--host',default='127.0.0.1');p.add_argument('--port',default=4173,type=int)
-    p.add_argument('--demo-forum',action='store_true',help='show clearly labelled fictional forum topics in preview only');a=p.parse_args()
-    if a.demo_forum: forum_data=demo_forum()
+    p.add_argument('--demo-forum',action='store_true',help='show clearly labelled fictional forum topics in preview only')
+    p.add_argument('--interactive-forum',action='store_true',help='fictional, shared in-memory forum preview; never use with real data')
+    a=p.parse_args()
+    if a.demo_forum or a.interactive_forum: forum_data=demo_forum()
+    if a.interactive_forum: enable_interactive_forum()
     threading.Thread(target=refresh,daemon=True).start()
-    print('Read-only prototype; no login/forum/feedback. Never expose on a real host.',flush=True)
-    if a.demo_forum: print('Forum topics are fictional preview examples.',flush=True)
+    print('Preview only; no real login or community data. Never use in production.',flush=True)
+    if a.demo_forum or a.interactive_forum: print('Forum topics are fictional preview examples.',flush=True)
+    if a.interactive_forum: print('Interactive forum is public, shared, and resets on restart. Do not enter personal data.',flush=True)
     with http.server.ThreadingHTTPServer((a.host,a.port),Handler) as server: server.serve_forever()

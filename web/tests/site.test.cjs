@@ -179,6 +179,7 @@ test('chat is explicit about unavailability and does not poll or send messages',
   return {ok:true,json:async()=>url==='/api/forum'?{topics:[]}:{releases:[]}};
  });
  const doc=dom.window.document;
+ assert.equal(doc.querySelector('#forum-demo-editor').hidden,true);
  assert.match(doc.querySelector('#chat-status').textContent,/не подключён/);
  assert.equal(chatCalls,0);
  assert.equal(doc.querySelectorAll('#chat input, #chat textarea').length,0);
@@ -222,4 +223,44 @@ test('forum displays only valid public reaction counts, never a fake like action
  assert.equal(card.querySelector('img'),null); assert.equal(card.querySelector('button'),null);
  const legacy=[...doc.querySelectorAll('.topic-card')].find(node=>node.querySelector('h3').textContent==='Старый ответ API');
  assert.equal(legacy.querySelector('.like-count'),null); dom.window.close();
+});
+
+test('interactive forum appears only in fictional preview and sends no credentials', async () => {
+ const id='11111111-1111-4111-8111-111111111111';
+ let topics=[{id,title:'Пример',body:'Текст',author:'Demo',category:'DISCUSSION',createdAt:'2026-01-01',replies:[],likes:0}];
+ const calls=[];
+ const dom=await setup(async (url,options)=>{
+  if(url==='/api/forum-demo') {
+   calls.push({options,data:JSON.parse(options.body)}); const v=calls.at(-1).data;
+   if(v.action==='create') topics.push({id:'22222222-2222-4222-8222-222222222222',author:v.actor,title:v.title,body:v.body,category:v.category,createdAt:'2026-02-01',replies:[],likes:0});
+   if(v.action==='reply') topics[0].replies.push({author:v.actor,body:v.body});
+   if(v.action==='edit') {topics[0].title=v.title; topics[0].body=v.body;}
+   if(v.action==='like') topics[0].likes=1;
+   if(v.action==='delete') topics=topics.filter(item=>item.id!==v.id);
+   return {ok:true};
+  }
+  if(url.startsWith('/api/forum?')) return {ok:true,json:async()=>({topics,totalTopics:topics.length,totalMatches:topics.length,pages:1,page:1,demo:true,interactiveDemo:true})};
+  return {ok:true,json:async()=>({releases:[]})};
+ },true);
+ const doc=dom.window.document, tick=()=>new Promise(resolve=>setTimeout(resolve,30));
+ assert.equal(doc.querySelector('#forum-demo-editor').hidden,false);
+ assert.match(doc.querySelector('#forum-demo-editor').textContent,/не действующий форум/);
+ doc.querySelector('#demo-title').value='Новая тема'; doc.querySelector('#demo-body').value='Привет';
+ doc.querySelector('#demo-topic-form').dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true})); await tick();
+ assert.equal(calls.at(-1).data.action,'create'); assert.match(doc.querySelector('#forum-feed').textContent,/Новая тема/);
+ assert.equal(calls[0].options.credentials,'omit'); assert.equal(calls[0].options.headers['Content-Type'],'application/json');
+ let card=doc.querySelector('.topic-card');
+ [...card.querySelectorAll('button')].find(b=>b.textContent==='Ответить').click();
+ card.querySelector('textarea').value='Ответ'; card.querySelector('form').dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true})); await tick();
+ assert.equal(calls.at(-1).data.action,'reply'); assert.match(doc.querySelector('#forum-feed').textContent,/Ответ/);
+ card=doc.querySelector('.topic-card'); [...card.querySelectorAll('button')].find(b=>b.textContent==='Изменить').click();
+ card.querySelector('input').value='Изменённая тема'; card.querySelector('form').dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true})); await tick();
+ assert.equal(calls.at(-1).data.action,'edit'); assert.match(doc.querySelector('#forum-feed').textContent,/Изменённая тема/);
+ card=doc.querySelector('.topic-card'); [...card.querySelectorAll('button')].find(b=>b.textContent.includes('Нравится')).click(); await tick();
+ assert.equal(calls.at(-1).data.action,'like');
+ dom.window.confirm=()=>true; card=doc.querySelector('.topic-card'); [...card.querySelectorAll('button')].find(b=>b.textContent==='Удалить').click(); await tick();
+ assert.equal(calls.at(-1).data.action,'delete'); assert.doesNotMatch(doc.querySelector('#forum-feed').textContent,/Изменённая тема/);
+ doc.querySelector('#demo-actor').value='Bob'; doc.querySelector('#demo-actor').dispatchEvent(new dom.window.Event('change')); await tick();
+ assert.equal([...doc.querySelectorAll('.topic-card button')].some(b=>b.textContent==='Изменить'),false);
+ dom.window.close();
 });
