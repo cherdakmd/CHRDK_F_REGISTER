@@ -77,6 +77,64 @@ class ForumCoreIntegrationTest {
             assertEquals(1,JsonParser.parseString(restored.publicJson()).getAsJsonObject().get("totalTopics").getAsInt());
         }
     }
+    @Test void gameAndWebTotpStepsLeadToForumWithoutReusingCode() throws Exception {
+        UUID id=UUID.randomUUID(); String secret="JBSWY3DPEHPK3PXP";
+        try (var core=new WebCoreTestBridge(root,id); var sessions=new WebSessions(10,3);
+             var store=new CommunityStore(root.resolve("forum"))) {
+            core.enableTestTotp(secret);
+            assertTrue(core.actualGameLogin(id,"secret",secret));
+            long usedTime=core.lastTestTotpStep()*30_000L+1_000;
+            assertNull(core.prepareTestTotp("secret",secret,usedTime));
+            var proof=core.prepareTestTotp("secret",secret,usedTime+30_000L);
+            assertNotNull(proof);
+            var session=core.complete(proof,identity -> sessions.issue(principal(identity),Duration.ofHours(1)));
+            assertNotNull(session);
+            var api=api(store,core,sessions,null);
+            String create="{\"action\":\"create\",\"category\":\"IDEAS\",\"title\":\"TOTP\",\"body\":\"Запись\"}";
+            assertEquals(200,api.post(request(session,session.csrfToken(),create)).status());
+            assertTrue(store.publicJson().contains("TOTP"));
+        }
+    }
+    @Test void isolatedHttpRoundTripPublishesWithRealCoreAndSession() throws Exception {
+        UUID id=UUID.randomUUID();
+        try (var core=new WebCoreTestBridge(root,id); var sessions=new WebSessions(10,3);
+             var store=new CommunityStore(root.resolve("forum"))) {
+            assertTrue(core.actualGameLogin(id,"secret"));
+            var session=login(core,sessions); var actions=api(store,core,sessions,null);
+            // Plain loopback transport with synthetic HTTPS flag, for tests only.
+            // It is NOT a real HTTP parser, TLS termination or production adapter.
+            var server=com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress(java.net.InetAddress.getByName("127.0.0.1"),0),8);
+            server.createContext("/api/forum/actions",exchange -> {
+                try (exchange) {
+                    if (!"POST".equals(exchange.getRequestMethod()) || !"/api/forum/actions".equals(exchange.getRequestURI().toString())) {
+                        exchange.sendResponseHeaders(405,-1); return;
+                    }
+                    var headers=exchange.getRequestHeaders();
+                    var request=new ForumActionApi.Request(true,headers.getOrDefault("Origin",List.of()),headers.getOrDefault("Cookie",List.of()),
+                            headers.getOrDefault("X-CSRF-Token",List.of()),headers.getFirst("Content-Type"),exchange.getRequestBody().readNBytes(24_001));
+                    var result=actions.post(request); byte[] body=result.json().getBytes(StandardCharsets.UTF_8);
+                    exchange.getResponseHeaders().set("Content-Type","application/json; charset=utf-8");
+                    exchange.getResponseHeaders().set("Cache-Control","no-store");
+                    exchange.sendResponseHeaders(result.status(),body.length); exchange.getResponseBody().write(body);
+                }
+            });
+            server.start();
+            try {
+                var client=java.net.http.HttpClient.newHttpClient();
+                var address=java.net.URI.create("http://127.0.0.1:"+server.getAddress().getPort()+"/api/forum/actions");
+                String create="{\"action\":\"create\",\"category\":\"BUILDS\",\"title\":\"Из сети\",\"body\":\"Сохранено\"}";
+                var request=java.net.http.HttpRequest.newBuilder(address).header("Origin","https://example.org")
+                        .header("Cookie",WebSessionCookie.NAME+"="+session.sessionToken()).header("X-CSRF-Token",session.csrfToken())
+                        .header("Content-Type","application/json").POST(java.net.http.HttpRequest.BodyPublishers.ofString(create)).build();
+                var response=client.send(request,java.net.http.HttpResponse.BodyHandlers.ofString());
+                assertEquals(200,response.statusCode()); assertEquals("no-store",response.headers().firstValue("Cache-Control").orElseThrow());
+                assertTrue(store.publicJson().contains("Из сети"));
+                sessions.revoke(session.sessionToken());
+                assertEquals(403,client.send(request,java.net.http.HttpResponse.BodyHandlers.ofString()).statusCode());
+                assertEquals(1,JsonParser.parseString(store.publicJson()).getAsJsonObject().get("totalTopics").getAsInt());
+            } finally { server.stop(0); }
+        }
+    }
     @Test void logoutAndForgedIdentityCannotPublish() throws Exception {
         UUID id=UUID.randomUUID();
         try (var core=new WebCoreTestBridge(root,id); var sessions=new WebSessions(10,3);

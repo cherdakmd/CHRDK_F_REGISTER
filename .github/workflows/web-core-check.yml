@@ -54,7 +54,7 @@ jobs:
           if int(chat.get('tests','0')) < 4 or any(int(chat.get(k,'0')) for k in ('failures','errors','skipped')):
               raise SystemExit('Invalid global chat integration report')
           forum=ET.parse(Path('build/test-results/webCoreIntegrationTest/TEST-ru.cherdakmd.chrdkweb.ForumCoreIntegrationTest.xml')).getroot()
-          if int(forum.get('tests','0')) < 3 or any(int(forum.get(k,'0')) for k in ('failures','errors','skipped')):
+          if int(forum.get('tests','0')) < 5 or any(int(forum.get(k,'0')) for k in ('failures','errors','skipped')):
               raise SystemExit('Invalid forum/Core integration report')
           PY
 

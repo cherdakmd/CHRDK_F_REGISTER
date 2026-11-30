@@ -42,6 +42,16 @@ public final class WebCoreTestBridge implements AutoCloseable {
         var proof=store.createExperimentalWebProof("Alice",password,null,1_800_000_000_000L,0);
         return proof == null ? null : new Proof(proof);
     }
+    /** Deterministic test-only TOTP setup; secret and time never originate from a browser. */
+    public void enableTestTotp(String secret) {
+        long now=System.currentTimeMillis();
+        if (!store.enableTotp("Alice",secret,TotpService.getTimeStep(now)-1,now)) throw new AssertionError();
+    }
+    public long lastTestTotpStep() { return store.getAccount("Alice").orElseThrow().lastTotpStep; }
+    public Proof prepareTestTotp(String password, String secret, long now) {
+        var proof=store.createExperimentalWebProof("Alice",password,TotpService.generateCode(secret,now),now,0);
+        return proof == null ? null : new Proof(proof);
+    }
     /**
      * TEST ONLY: consume and issue under the Core monitor, in the fixed order
      * Core -> sessions. The callback must be a short, trusted in-memory action;
@@ -66,7 +76,8 @@ public final class WebCoreTestBridge implements AutoCloseable {
     }
     public void invalidateBinding() { bindings.invalidate("Alice"); }
     /** Test actual game password login on mocked Bukkit, with an in-memory observer. */
-    public boolean actualGameLogin(UUID id, String password) {
+    public boolean actualGameLogin(UUID id, String password) { return actualGameLogin(id,password,null); }
+    public boolean actualGameLogin(UUID id, String password, String testTotpSecret) {
         bindings.invalidate("Alice"); // Discard constructor's synthetic binding.
         var yaml=new org.bukkit.configuration.file.YamlConfiguration();
         yaml.set("auth.session-minutes",0); yaml.set("auth.dialogs",false);
@@ -109,6 +120,8 @@ public final class WebCoreTestBridge implements AutoCloseable {
             access.installExperimentalGameBindings(new ExperimentalGameBindings(store,bindings));
             access.onPlayerJoin(player);
             access.handleLoginCommand(player,password);
+            if (testTotpSecret!=null && access.getStage(player)==AccessManager.PlayerStage.NEEDS_2FA)
+                access.handleTwoFactorLoginCode(player,TotpService.generateCode(testTotpSecret,System.currentTimeMillis()));
             return access.getStage(player)==AccessManager.PlayerStage.AUTHENTICATED && bindings.resolve("Alice").isPresent();
         }
     }
