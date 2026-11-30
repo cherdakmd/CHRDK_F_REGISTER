@@ -96,6 +96,10 @@ public final class RegistrationStore {
     private final UUID experimentalWebEpoch = UUID.randomUUID();
     // Test-only; production never installs a profile binding source.
     private ExperimentalProfileBindings experimentalProfileBindings;
+    // Tracks membership changes only for UUIDs ever used by experimental evidence.
+    // Bounded and never evicted: eviction would permit an ABA revival. Exhaustion denies new evidence.
+    private static final int MAX_EXPERIMENTAL_UUID_GENERATIONS = 4096;
+    private final Map<UUID, Long> experimentalUuidGenerations = new java.util.HashMap<>();
     private static final String WEB_DUMMY_HASH = "pbkdf2_sha256$65536$d2ViLWR1bW15LXNhbHQhIQ$HESkEFocMVvuL_5RaP4Myqcs4eN7MX0i6E58zlJZPOY";
     // Only a package-private integration test may currently install this guard.
     // Production startup never invokes it; it is not an addon API.
@@ -464,7 +468,13 @@ public final class RegistrationStore {
         account.canonicalName = key;
         account.playerName = playerName;
         if (uuid != null) {
-            if (!uuid.toString().equals(account.uuid)) bumpWebRevision(account);
+            if (!uuid.toString().equals(account.uuid)) {
+                if (account.isRegistered()) {
+                    bumpExperimentalUuidGeneration(account.uuid);
+                    bumpExperimentalUuidGeneration(uuid.toString());
+                }
+                bumpWebRevision(account);
+            }
             account.uuid = uuid.toString();
         }
         if (account.trialConsumed || account.lastGrantAt > 0 || account.passUntil > 0 || account.isRegistered()) consumeTrial(account);
@@ -1119,6 +1129,7 @@ public final class RegistrationStore {
         }
         account.passwordHash = PasswordHasher.hash(rawPassword);
         bumpWebRevision(account);
+        bumpExperimentalUuidGeneration(account.uuid);
         account.registeredAt = nowMillis;
         account.trialConsumed = true;
         if (uuid != null) data.trialUsedUuids.add(uuid.toString());
@@ -1277,9 +1288,9 @@ public final class RegistrationStore {
         private final PlayerAccount account;
         private final String name;
         private final UUID id;
-        private final long revision;
-        private ExperimentalGameCredential(RegistrationStore owner, PlayerAccount account, String name, UUID id, long revision) {
-            this.owner=owner; this.account=account; this.name=name; this.id=id; this.revision=revision;
+        private final long revision, uuidGeneration;
+        private ExperimentalGameCredential(RegistrationStore owner, PlayerAccount account, String name, UUID id, long revision, long uuidGeneration) {
+            this.owner=owner; this.account=account; this.name=name; this.id=id; this.revision=revision; this.uuidGeneration=uuidGeneration;
         }
         @Override public String toString() { return "ExperimentalGameCredential[redacted]"; }
     }
@@ -1290,15 +1301,31 @@ public final class RegistrationStore {
         PlayerAccount account=data.accounts.get(canonicalName(name));
         if (account == null || !account.isRegistered() || account.loginFrozen || account.webSecurityRevision == Long.MAX_VALUE
                 || !id.toString().equals(account.uuid) || !name.equals(account.playerName) || !uniqueRegisteredUuid(id)) return null;
-        return new ExperimentalGameCredential(this, account, name, id, account.webSecurityRevision);
+        Long generation=experimentalUuidGenerations.get(id);
+        if (generation == null) {
+            if (experimentalUuidGenerations.size() >= MAX_EXPERIMENTAL_UUID_GENERATIONS) return null;
+            generation=0L;
+            experimentalUuidGenerations.put(id,generation);
+        }
+        if (generation == Long.MAX_VALUE) return null;
+        return new ExperimentalGameCredential(this, account, name, id, account.webSecurityRevision, generation);
     }
     synchronized boolean experimentalGameCredentialValid(ExperimentalGameCredential evidence, String name, UUID id) {
         if (evidence == null || evidence.owner != this || name == null || id == null
                 || !name.equals(evidence.name) || !id.equals(evidence.id)) return false;
         PlayerAccount current=data.accounts.get(canonicalName(name));
+        Long generation=experimentalUuidGenerations.get(id);
         return current == evidence.account && current.isRegistered() && !current.loginFrozen
                 && current.webSecurityRevision != Long.MAX_VALUE && current.webSecurityRevision == evidence.revision
+                && generation != null && generation != Long.MAX_VALUE && generation == evidence.uuidGeneration
                 && name.equals(current.playerName) && id.toString().equals(current.uuid) && uniqueRegisteredUuid(id);
+    }
+
+    // Must be called under the store monitor when a registered account joins or leaves a UUID.
+    private void bumpExperimentalUuidGeneration(String rawUuid) {
+        if (!validWebUuid(rawUuid)) return;
+        UUID id=UUID.fromString(rawUuid);
+        experimentalUuidGenerations.computeIfPresent(id, (key, value) -> value == Long.MAX_VALUE ? value : value + 1);
     }
 
     /** Test-only injection; no live login handler or addon can install a binding source. */
@@ -1359,6 +1386,7 @@ public final class RegistrationStore {
         if (account == null || !account.isRegistered()) return false;
         account.trialConsumed = true;
         if (account.uuid != null && !account.uuid.isBlank()) data.trialUsedUuids.add(account.uuid);
+        bumpExperimentalUuidGeneration(account.uuid);
         account.passwordHash = "";
         bumpWebRevision(account);
         account.registeredAt = 0;
@@ -1565,7 +1593,13 @@ public final class RegistrationStore {
         if (account == null) return;
         account.playerName = playerName;
         if (uuid != null) {
-            if (!uuid.toString().equals(account.uuid)) bumpWebRevision(account);
+            if (!uuid.toString().equals(account.uuid)) {
+                if (account.isRegistered()) {
+                    bumpExperimentalUuidGeneration(account.uuid);
+                    bumpExperimentalUuidGeneration(uuid.toString());
+                }
+                bumpWebRevision(account);
+            }
             account.uuid = uuid.toString();
         }
         if (ipAddress != null && !ipAddress.isBlank()) {

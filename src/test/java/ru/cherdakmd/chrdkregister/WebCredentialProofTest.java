@@ -95,6 +95,50 @@ class WebCredentialProofTest {
         // A store without an active guard cannot issue or consume a proof.
         assertNull(other.createExperimentalWebProof("Carol","secret",null,NOW,0));
     }
+    @Test void evidenceFromAnotherCoreInstanceCannotAuthorize() throws Exception {
+        var store=store();
+        var other=new RegistrationStore(root.resolve("other"),Logger.getAnonymousLogger());
+        assertTrue(store.registerPassword("Alice",alice,"secret","",NOW));
+        assertTrue(other.registerPassword("Alice",alice,"secret","",NOW));
+        var bindings=new ExperimentalProfileBindings();
+        var foreign=other.experimentalGameCredential("Alice",alice);
+        assertNotNull(foreign);
+        assertTrue(bindings.confirm(bindings.begin("Alice",alice).orElseThrow(),foreign));
+        store.installExperimentalProfileBindings(bindings);
+        try (var guard=TotpReplayBootstrap.provision(store,root.resolve("journal"))) {
+            assertNull(store.createExperimentalWebProof("Alice","secret",null,NOW,0));
+            confirm(store,bindings);
+            assertNotNull(store.createExperimentalWebProof("Alice","secret",null,NOW,0));
+        }
+    }
+    @Test void temporaryDuplicateUuidCannotRevivePriorGameEvidence() throws Exception {
+        var store=registered();
+        try (var guard=TotpReplayBootstrap.provision(store,root.resolve("journal"))) {
+            var proof=store.createExperimentalWebProof("Alice","secret",null,NOW,0);
+            assertNotNull(proof);
+            assertTrue(store.registerPassword("Bob",alice,"other-secret","",NOW));
+            assertNull(store.createExperimentalWebProof("Alice","secret",null,NOW,0));
+            assertTrue(store.resetPassword("Bob"));
+            assertNull(store.consumeExperimentalWebProof(proof));
+            assertNull(store.createExperimentalWebProof("Alice","secret",null,NOW,0));
+            confirm(store,installed);
+            assertNotNull(store.createExperimentalWebProof("Alice","secret",null,NOW,0));
+        }
+    }
+    @Test void observedDuplicateUuidCannotRevivePriorGameEvidence() throws Exception {
+        var store=registered();
+        UUID bob=UUID.randomUUID();
+        assertTrue(store.registerPassword("Bob",bob,"other-secret","",NOW));
+        try (var guard=TotpReplayBootstrap.provision(store,root.resolve("journal"))) {
+            assertNotNull(store.createExperimentalWebProof("Alice","secret",null,NOW,0));
+            store.recordPlayerSeen(alice,"Bob");
+            assertNull(store.createExperimentalWebProof("Alice","secret",null,NOW,0));
+            store.recordPlayerSeen(bob,"Bob");
+            assertNull(store.createExperimentalWebProof("Alice","secret",null,NOW,0));
+            confirm(store,installed);
+            assertNotNull(store.createExperimentalWebProof("Alice","secret",null,NOW,0));
+        }
+    }
     @Test void concurrentConsumptionHasExactlyOneWinner() throws Exception {
         var store=registered();
         try (var guard=TotpReplayBootstrap.provision(store,root.resolve("journal")); var executor=Executors.newFixedThreadPool(6)) {
