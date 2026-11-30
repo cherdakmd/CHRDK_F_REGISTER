@@ -35,6 +35,11 @@ async function setup(fetch, rawForum=false) {
  await new Promise(r => setTimeout(r, 30));
  return dom;
 }
+test('site does not advertise a future VK integration', () => {
+ const dom = new JSDOM(html, {url:'https://preview.example/'});
+ assert.doesNotMatch(dom.window.document.body.textContent, /\bVK\b|ВКонтакте|\/vk\b/i);
+ dom.window.close();
+});
 test('stable news uses text nodes and ignores prereleases and unsafe links', async () => {
  const dom = await setup(async () => ({ok:true,json:async()=>({releases:[
   {title:'Test',url:'https://github.com/cherdakmd/CHRDK_F_REGISTER/releases/tag/rc.63',prerelease:true,publishedAt:'2026-01-01T00:00:00Z'},
