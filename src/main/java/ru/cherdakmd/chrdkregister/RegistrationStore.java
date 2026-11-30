@@ -1160,7 +1160,7 @@ public final class RegistrationStore {
 
     /**
      * Experimental password stage, package-private and not an addon API or a login.
-     * A true result is NOT authorization: Core throttle/CAPTCHA, VK/TOTP, bans,
+     * A true result is NOT authorization: Core throttle/CAPTCHA, TOTP, bans,
      * HTTPS and an atomic final account recheck are not implemented here. Never expose
      * this method to HTTP on its own. Password hashing runs outside this monitor.
      */
@@ -1192,7 +1192,7 @@ public final class RegistrationStore {
     /**
      * One-time, short-lived in-process proof of password and applicable TOTP only.
      * This is NOT a web session, complete login, addon API or permission grant.
-     * Do not transmit, serialize or log it. VK, CAPTCHA, throttle and bans still
+     * Do not transmit, serialize or log it. CAPTCHA, throttle and bans still
      * need checks before a session may ever be issued.
      */
     static final class WebCredentialProof {
@@ -1271,7 +1271,7 @@ public final class RegistrationStore {
         return new WebVerifiedIdentity(proof.accountId,proof.playerName,proof.revision,proof.bindingEpoch);
     }
     /**
-     * Checks only Core identity revision, not VK/CAPTCHA/bans or web permissions.
+     * Checks only Core identity revision, not CAPTCHA/bans or web permissions.
      * Inputs must come from the server-side session, never from a browser.
      */
     synchronized boolean experimentalWebIdentityValid(UUID id, String name, long revision, UUID epoch) {

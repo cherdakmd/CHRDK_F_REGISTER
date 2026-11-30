@@ -488,7 +488,7 @@ public interface ChrdkRegisterApi {
     }
 
     /**
-     * Внешний источник процентной прибавки к сроку покупок каталога (например, VK Donut) (API v32).
+     * Внешний источник процентной прибавки к сроку покупок каталога (API v32).
      *
      * <p>Процент ограничивается потолком {@code ShopDiscount.MAX_PERCENT} и не складывается с Boosty:
      * применяется наибольший активный процент подписчика.</p>
@@ -536,7 +536,7 @@ public interface ChrdkRegisterApi {
 
     /**
      * Слушатель принятых глобальных сообщений игрового чата для внешних мостов
-     * (например, беседы сообщества ВКонтакте) (API v32).
+     * (API v32).
      */
     interface GlobalChatListener {
         void onGlobalChat(String playerName, String plainMessage);
@@ -551,12 +551,12 @@ public interface ChrdkRegisterApi {
     }
 
     /**
-     * Доставляет сообщение из внешнего моста (например, беседы сообщества ВКонтакте)
+     * Доставляет сообщение из внешнего моста
      * в глобальный чат сервера с применением проверки мута, заморозки аккаунта,
      * фильтра слов и ссылок, анти-капса, {@code /ignore} и журнала чата (API v32).
      *
-     * @param sourceId       идентификатор аддона-источника (например, {@code "vk"})
-     * @param badgeMini      MiniMessage-метка источника (например, {@code "<#0077FF>[ВК]</#0077FF>"})
+     * @param sourceId       идентификатор аддона-источника (например, {@code "bridge"})
+     * @param badgeMini      MiniMessage-метка источника (например, {@code "<blue>[Мост]</blue>"})
      * @param linkedPlayer   привязанный ник игрока (или {@code null}/пусто для гостя беседы)
      * @param fallbackSender отображаемое имя отправителя, если {@code linkedPlayer} не задан
      * @param rawMessage     исходный текст сообщения
@@ -569,7 +569,7 @@ public interface ChrdkRegisterApi {
 
     /**
      * Перегрузка {@link #deliverExternalGlobalChat(String, String, String, String, String)}
-     * с дополнительным фильтром получателей по нику (например, личное скрытие моста чата {@code /vk chat}) (API v32).
+     * с дополнительным фильтром получателей по нику (API v32).
      */
     default boolean deliverExternalGlobalChat(String sourceId, String badgeMini, String linkedPlayer,
                                               String fallbackSender, String rawMessage,

@@ -8,8 +8,8 @@ Minecraft-сервер и публикация товаров TradeMC — три
 1. Убедиться, что рабочая копия чиста, а основной `Build` зелёный.
 2. Обновить `plugin_version` в `gradle.properties` (например, `1.5.2`).
 3. Добавить `docs/releases/<версия>.md`, `docs/releases/<версия>.json`,
-   актуальный блок в начало `docs/releases/update-memo.txt`, заметку в `README.md`
-   и социальную карточку `docs/social/releases/<версия>.json`.
+   актуальный блок в начало `docs/releases/update-memo.txt` и заметку в `README.md`.
+   Социальные карточки и автоматические публикации больше не требуются.
 4. В JSON manifest явно указать `kind` (`full` или `standalone`), версию и
    prerelease-флаг; для одиночного JAR дополнительно указать Gradle-модуль,
    ожидаемый `plugin.yml name` и `archivesName`. Release workflow сверяет manifest
@@ -29,7 +29,7 @@ python3 .github/scripts/gradle_build.py
 ```
 
 Полный обязательный набор дополнительно включает проверки TradeMC, wiki,
-clan_shop, datapacks и offline social из `.github/workflows/build.yml`.
+clan_shop и datapacks из `.github/workflows/build.yml`.
 
 ## 2. Собрать dry-run комплект
 
@@ -42,7 +42,7 @@ gh workflow run release.yml --ref main -f version=1.5.2
 
 Ручной запуск выполняет тот же Gradle build и тесты; для полного комплекта
 проверяет состав общих JAR по `settings.gradle` и `verify_release.py` (сейчас
-19), отдельный `CHRDK_VK` и Mine Treasure, ZIP CRC, plugin.yml, версии,
+19) и Mine Treasure, ZIP CRC, plugin.yml, версии,
 manifest и SHA-256, но
 **не создает тег, Release и не загружает публичные ассеты**. Результат сохраняется как временный artifact
 `release-candidate-<версия>-<sha>`.
@@ -55,7 +55,7 @@ unzip -t chrdk-plugins-1.5.2.zip
 ```
 
 Архив должен содержать весь проверенный набор общих JAR одной версии и
-`ОБНОВЛЕНИЕ.txt`. `chrdk-vk-<версия>.jar`, Mine Treasure, настройки Grim и
+`ОБНОВЛЕНИЕ.txt`. Mine Treasure, настройки Grim и
 клиентский ресурс-пак остаются отдельными файлами. Текущий workflow не собирает
 и не прикладывает `CHRDK_Disasters`. Для manifest `standalone` вместо полного
 комплекта подготавливаются выбранный JAR и его SHA-256.
@@ -75,7 +75,7 @@ Fishing автоматически.
 - сделать согласованный backup миров, playerdata, всех `plugins/CHRDK_*`,
   финансовых JSON/WAL и конфигураций;
 - остановить сервер штатно, заменить весь комплект без `/reload` и без старых
-  дублей JAR; `CHRDK_VK` установить отдельно;
+  дублей JAR; старый `CHRDK_VK` убрать из `plugins` по [инструкции перехода](migrations/remove-vk-max.md);
 - проверить запуск, включение всех плагинов, регистрацию/вход/2FA, команды и
   GUI изменённых модулей, PlaceholderAPI, LuckPerms и отсутствие ошибок;
 - проверить миграции, повторный запуск, восстановление после restart и
@@ -84,7 +84,7 @@ Fishing автоматически.
   установить и устранить его причину, пройти Claims/Core Java-тесты и проверить
   committed, definitively-missing и unknown outcomes на staging. Нельзя считать
   proposed guard исправлением production-инцидента; unknown остаётся закрытым;
-- проверить внешние интеграции, затронутые выпуском (VK/MAX, TradeMC, RCON);
+- проверить внешние интеграции, затронутые выпуском (TradeMC, RCON);
 - записать результат и нерешённые ограничения в заметки релиза. Нерешённый
   production-отказ Claims — блокирующее условие стабильной публикации.
 
@@ -97,7 +97,6 @@ Fishing автоматически.
 3. Для RC отметить prerelease; для стабильной версии снять этот флаг.
 4. Опубликовать Release. Workflow ещё раз соберёт tagged source и прикрепит:
    - `chrdk-plugins-<версия>.zip`;
-   - `chrdk-vk-<версия>.jar`;
    - `mine-treasure-1.6.5-ru.zip`;
    - `chrdk-grim-configs-<версия>.zip`;
    - `chrdk-custom-items-pack-<версия>.zip` и `.sha1`;
@@ -117,4 +116,4 @@ Fishing автоматически.
 Установка на production выполняется только по отдельному решению, после backup
 и с планом отката. Старые данные и финансовые журналы не удалять. Проверить
 фактические версии через `/plugins`, журналы запуска и основной пользовательский
-сценарий. Публикация VK/TradeMC также требует отдельного подтверждения.
+сценарий. Публикация товаров TradeMC также требует отдельного подтверждения.

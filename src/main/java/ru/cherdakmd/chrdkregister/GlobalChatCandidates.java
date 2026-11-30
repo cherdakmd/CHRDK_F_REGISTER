@@ -19,7 +19,7 @@ import org.bukkit.entity.Player;
  * Call captureGlobal only for a Core-classified global message after moderation.
  * Call finish for every event (including cancelled ones) at MONITOR, on the event
  * dispatch thread. Never expose this to the web without further privacy analysis.
- * This class does not register handlers or modify the existing VK bridge.
+ * This class does not register handlers or modify the existing chat bridges.
  */
 final class GlobalChatCandidates implements AutoCloseable {
     private static final Pattern NAME = Pattern.compile("[A-Za-z0-9_]{1,16}");
