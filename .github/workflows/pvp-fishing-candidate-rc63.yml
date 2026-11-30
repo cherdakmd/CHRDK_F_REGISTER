@@ -294,7 +294,7 @@ jobs:
           set -euo pipefail
           mkdir -p candidate/plugins candidate/extras
           find . -path '*/build/libs/*.jar' -type f \
-            ! -path './fishing/*' ! -path './vk/*' ! -path './tools/pvp-probe/*' \
+            ! -path './fishing/*' ! -path './tools/pvp-probe/*' \
             ! -name '*-sources.jar' ! -name '*-javadoc.jar' ! -name '*-dev.jar' \
             -exec cp -t candidate/plugins '{}' +
           cat > candidate/plugins/ОБНОВЛЕНИЕ.txt <<'TEXT'
@@ -303,9 +303,6 @@ jobs:
           Устанавливать только согласованный комплект, не смешивать JAR разных RC. До любых изменений остановить сервер и сохранить согласованную копию всех данных, включая банк и журналы Fishing.
           TEXT
           python3 .github/scripts/verify_release.py candidate/plugins 2.0.26-rc.63
-          cp vk/build/libs/chrdk-vk-2.0.26-rc.63.jar candidate/plugins/
-          python3 .github/scripts/verify_release.py --standalone \
-            candidate/plugins/chrdk-vk-2.0.26-rc.63.jar CHRDK_VK 2.0.26-rc.63
       - name: Build and test experimental Fishing
         shell: bash
         run: |
@@ -378,7 +375,7 @@ jobs:
           from verify_release import expected_plugins, verify
           from pack_release import pack
           root = Path.cwd()
-          expected = expected_plugins(root) | {'CHRDK_Fishing', 'CHRDK_VK'}
+          expected = expected_plugins(root) | {'CHRDK_Fishing'}
           plugins = Path('candidate/plugins')
           verify(plugins, '2.0.26-rc.63', expected)
           pack(plugins, '2.0.26-rc.63', Path('candidate/chrdk-all-2.0.26-rc.63.zip'), expected)
@@ -426,7 +423,7 @@ jobs:
           для исключения PvE-наград также BattlePass и Common Goals. Не смешивать JAR.
           Плагины Core, общие модули и экспериментальная рыбалка: 2.0.26-rc.63.
           Purpur 26.3 / Java 25. Не открывать игрокам до проверки.
-          Core, Skills, Fishing и CHRDK_VK собраны из одного коммита и лежат в plugins/.
+          Core, Skills и Fishing собраны из одного коммита и лежат в plugins/.
           /fish sell: нажмите рыбу в нижнем инвентаре, затем кнопку продажи.
           /fish rod: нажмите удочку в инвентаре снизу, проверьте её значок и цену,
           подготовьте и подтвердите сделку; оригинал остаётся в инвентаре.
@@ -441,7 +438,6 @@ jobs:
           Рыбалка: 92 вида, индивидуальные текстуры новых уловов и улучшенные удочки.
           Автоматический садок ещё не реализован: рыба занимает инвентарь.
           Общая проверка вики и аварийного восстановления ещё не пройдена.
-          CHRDK_VK обязателен для аккаунтов с включённой VK-2FA; сохранить его настройки.
           Сторонние LuckPerms, Vault, PlaceholderAPI и GrimAC в комплект не входят.
           Читайте CLOSED-SERVER-CHECKLIST.md и STABLE-RELEASE-GATE.md в корне комплекта.
           extras/chrdk-custom-items-prototype.zip — общий пак CustomItems и Fishing.

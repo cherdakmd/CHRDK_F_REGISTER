@@ -222,7 +222,7 @@ class ReleaseValidationTest(unittest.TestCase):
         self.assertNotIn("CHRDK_Orders", names, "доска заказов полностью снята")
         self.assertNotIn("CHRDK_VK", names, "CHRDK_VK публикуется отдельно, а не внутри общего ZIP")
         self.assertNotIn("CHRDK_Disasters", names, "CHRDK_Disasters не входит в общий ZIP и больше не прикрепляется к релизам")
-        self.assertEqual({"CHRDK_VK": "vk"}, standalone_plugins(root))
+        self.assertEqual({}, standalone_plugins(root))
         self.assertNotIn("CHRDK_Bosses", names)
         self.assertNotIn("CHRDK_Treasures", names)
         self.assertNotIn("CHRDK_Streams", names)
@@ -245,10 +245,8 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
     def test_release_and_prerelease_triggers_are_not_limited_to_major_one(self):
         root = Path(__file__).resolve().parents[2]
         release = (root / ".github/workflows/release.yml").read_text()
-        prerelease = (root / ".github/workflows/prerelease-announce.yml").read_text()
         self.assertIn("startsWith(github.event.release.tag_name, 'v')", release)
         self.assertNotIn("startsWith(github.event.release.tag_name, 'v1.')", release)
-        self.assertIn("tags: ['v*-rc.*']", prerelease)
 
     def test_standalone_release_requires_manifest_selected_plugin(self):
         import json
@@ -290,13 +288,13 @@ class ReleaseWorkflowContractTest(unittest.TestCase):
         self.assertIn("! -name 'chrdk-disasters-*.jar'", source)
         self.assertIn('unzip -t "chrdk-plugins-${version}.zip"', source)
         self.assertIn('python3 .github/scripts/pack_release.py release "$version" "chrdk-plugins-${version}.zip"', source)
-        self.assertIn('--standalone "chrdk-vk-${version}.jar" CHRDK_VK "$version"', source)
+        self.assertNotIn('--standalone "chrdk-vk-${version}.jar" CHRDK_VK "$version"', source)
         self.assertNotIn('--standalone "chrdk-disasters-${version}.jar" CHRDK_Disasters "$version"', source,
                          "chrdk-disasters не развивается и не прикрепляется к релизам")
         self.assertNotIn("zip -j -9", source)
         self.assertNotIn("--zip", source)
         self.assertIn("Attach manifest-verified release assets", source)
-        self.assertIn('"${{ env.zip }}" "${{ env.vk_jar }}"', source)
+        self.assertNotIn("${{ env.vk_jar }}", source)
         self.assertNotIn("${{ env.disasters_jar }}", source,
                          "chrdk-disasters не входит ни в dry-run комплект, ни в приложенные ассеты")
         # GitHub limits each run script to 21000 characters. Avoid parsing YAML/dependencies.

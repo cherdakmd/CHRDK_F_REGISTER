@@ -56,12 +56,12 @@ final class ExperimentalGameBindings {
         }
     }
     /** Only called after the game's completed-auth path, never on IP session restore. */
-    void completed(Player player, boolean vkClear) {
+    void completed(Player player) {
         synchronized (store) {
             synchronized (this) {
                 Pending attempt=pending.remove(player);
                 if (attempt == null) return;
-                if (!vkClear || !player.isOnline() || !store.experimentalGameCredentialValid(attempt.credential,player.getName(),player.getUniqueId())) {
+                if (!player.isOnline() || !store.experimentalGameCredentialValid(attempt.credential,player.getName(),player.getUniqueId())) {
                     bindings.abandon(attempt.ticket); return;
                 }
                 bindings.confirm(attempt.ticket,attempt.credential);

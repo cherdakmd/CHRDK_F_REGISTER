@@ -172,25 +172,6 @@ class ForumCoreIntegrationTest {
             assertTrue(store.publicJson().contains("TOTP composite"));
         }
     }
-    @Test void observedVkFileLossRevokesSessionAndBlocksForumAfterRestoration() throws Exception {
-        UUID id=UUID.randomUUID();
-        try (var core=new WebCoreTestBridge(root,id); var sessions=new WebSessions(10,2);
-             var store=new CommunityStore(root.resolve("forum"));
-             var composite=core.composite(root.resolve("web-attempts"))) {
-            assertTrue(core.actualGameLogin(id,"secret"));
-            var peer=java.net.InetAddress.getLoopbackAddress();
-            var evidence=composite.login("Alice","secret",null,peer); assertNotNull(evidence);
-            var session=bound(sessions,composite,evidence,Duration.ofHours(1));
-            var api=api(store,core,sessions,null,p -> true);
-            var body="{\"action\":\"create\",\"category\":\"IDEAS\",\"title\":\"Blocked after file loss\",\"body\":\"Text\"}";
-            composite.removeTestVkState();
-            assertEquals(403,api.post(request(session,session.csrfToken(),body)).status());
-            composite.restoreEmptyTestVkState();
-            assertEquals(403,api.post(request(session,session.csrfToken(),body)).status());
-            assertNull(composite.login("Alice","secret",null,peer));
-            assertFalse(store.publicJson().contains("Blocked after file loss"));
-        }
-    }
     @Test void separateSessionsKeepTheirOwnCompositeEvidence() throws Exception {
         UUID id=UUID.randomUUID();
         try (var core=new WebCoreTestBridge(root,id); var sessions=new WebSessions(10,3);
@@ -355,16 +336,7 @@ class ForumCoreIntegrationTest {
                 assertTrue(loggedOut.startsWith("HTTP/1.1 200"));
                 assertTrue(loggedOut.contains("Set-Cookie: "+WebSessionCookie.clear()));
                 assertTrue(httpsRequest(client,server.port(),raw).startsWith("HTTP/1.1 403"));
-                // One live session at a time. VK pending is simulated; the ban uses an isolated real ledger.
-                String second=httpsRequest(client,server.port(),loginRaw);
-                assertTrue(second.startsWith("HTTP/1.1 200"));
-                String cookie2=cookieFrom(second), csrf2=csrfFrom(second);
-                String secondRaw=raw.replace(cookie.split(";",2)[0],cookie2).replace(csrf,csrf2);
-                String secondSession=sessionRaw.replace(cookie.split(";",2)[0],cookie2);
-                composite.pending(true);
-                assertTrue(httpsRequest(client,server.port(),secondRaw).startsWith("HTTP/1.1 403"));
-                composite.pending(false);
-                assertTrue(httpsRequest(client,server.port(),secondSession).startsWith("HTTP/1.1 403"));
+                // A real ban invalidates the next session.
                 String third=httpsRequest(client,server.port(),loginRaw);
                 assertTrue(third.startsWith("HTTP/1.1 200"));
                 String cookie3=cookieFrom(third), csrf3=csrfFrom(third);
@@ -380,17 +352,8 @@ class ForumCoreIntegrationTest {
                 assertTrue(fourth.startsWith("HTTP/1.1 200"));
                 String cookie4=cookieFrom(fourth), csrf4=csrfFrom(fourth);
                 String fourthRaw=raw.replace(cookie.split(";",2)[0],cookie4).replace(csrf,csrf4);
-                composite.changeVk(true);
-                assertTrue(httpsRequest(client,server.port(),fourthRaw).startsWith("HTTP/1.1 403"));
-                String deniedVk=httpsRequest(client,server.port(),loginRaw);
-                assertTrue(deniedVk.startsWith("HTTP/1.1 403")); assertFalse(deniedVk.contains("Set-Cookie:"));
-                composite.changeVk(false);
-                assertTrue(httpsRequest(client,server.port(),fourthRaw).startsWith("HTTP/1.1 403"));
-                String fifth=httpsRequest(client,server.port(),loginRaw);
-                assertTrue(fifth.startsWith("HTTP/1.1 200"));
-                String fifthRaw=raw.replace(cookie.split(";",2)[0],cookieFrom(fifth)).replace(csrf,csrfFrom(fifth));
                 core.changePassword();
-                assertTrue(httpsRequest(client,server.port(),fifthRaw).startsWith("HTTP/1.1 403"));
+                assertTrue(httpsRequest(client,server.port(),fourthRaw).startsWith("HTTP/1.1 403"));
                 assertEquals(1,JsonParser.parseString(store.publicJson()).getAsJsonObject().get("totalTopics").getAsInt());
             }
         }

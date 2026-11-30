@@ -437,27 +437,9 @@ class ResourcePackTest(unittest.TestCase):
         config = (PACK.parents[1] / 'claims/src/main/resources/config.yml').read_text(encoding='utf-8')
         self.assertRegex(config, r'(?m)^textures:\s*\n  menu: false\s*$')
 
-    def test_vk_menu_icons_have_complete_fixed_models(self):
+    def test_removed_social_menu_icons_are_not_packaged(self):
         root = PACK / 'assets/chrdk_vk'
-        names = {'link_unlinked', 'link_linked', 'notify_unlinked', 'notify_off', 'notify_on', 'chat_hidden',
-                 'chat_visible', 'badge', 'security_active', 'security_frozen', 'unlink_confirm', 'close'}
-        source = (PACK.parents[1] / 'vk/src/main/java/ru/cherdakmd/chrdkvk/VkMenuVisuals.java').read_text(encoding='utf-8')
-        enum = re.search(r'enum Icon \{(.*?);', source, re.DOTALL)
-        self.assertIsNotNone(enum); self.assertEqual(names, {n.lower() for n in re.findall(r'[A-Z_]+', enum.group(1))})
-        hashes = set()
-        for name in names:
-            path = 'menu/' + name; ref = 'chrdk_vk:item/' + path
-            item = json.loads((root / 'items' / (path + '.json')).read_text())
-            model = json.loads((root / 'models/item' / (path + '.json')).read_text())
-            self.assertEqual({'type': 'minecraft:model', 'model': ref}, item['model'])
-            self.assertEqual('minecraft:item/generated', model['parent']); self.assertEqual(ref, model['textures']['layer0'])
-            data = (root / 'textures/item' / (path + '.png')).read_bytes()
-            self.assertEqual(b'\x89PNG\r\n\x1a\n', data[:8]); self.assertEqual((32, 32), struct.unpack('>II', data[16:24]))
-            digest = hashlib.sha256(data).hexdigest(); self.assertNotIn(digest, hashes); hashes.add(digest)
-        for folder in ('items', 'models/item', 'textures/item'):
-            self.assertEqual(names, {p.stem for p in (root / folder / 'menu').iterdir()})
-        config = (PACK.parents[1] / 'vk/src/main/resources/config.yml').read_text(encoding='utf-8')
-        self.assertRegex(config, r'(?m)^textures:\s*\n  menu: false\s*$')
+        self.assertFalse(any(path.is_file() for path in root.rglob('*')))
 
     def test_catalog_navigation_icons_are_complete_and_distinct(self):
         root = PACK / 'assets/chrdk_items'
@@ -778,7 +760,7 @@ class ResourcePackTest(unittest.TestCase):
         manifest_text = (repo / 'src/main/resources/server-menu-visuals.yml').read_text(encoding='utf-8')
         manifest = [json.loads(line[line.index('{'):]) for line in manifest_text.splitlines()
                     if line.lstrip().startswith('- {')]
-        self.assertEqual(45, len(manifest))
+        self.assertEqual(44, len(manifest))
         stock_text = (repo / 'src/main/resources/config.yml').read_text(encoding='utf-8')
         menu = stock_text.split('server-menu:\n', 1)[1].split('\n# Алмазный банк:', 1)[0]
         stock = [json.loads(line[line.index('{'):]) for line in menu.splitlines()

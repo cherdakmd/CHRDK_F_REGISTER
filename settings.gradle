@@ -29,7 +29,6 @@ include 'quests'
 
 
 include 'guilds'
-include 'vk'
 
 include 'mobs'
 include 'generator'

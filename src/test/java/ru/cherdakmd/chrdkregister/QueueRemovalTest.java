@@ -32,7 +32,7 @@ class QueueRemovalTest {
         assertFalse(PluginUpdateService.MODULES.containsKey("CHRDK_Queue"));
         assertFalse(PluginUpdateService.MODULES.containsKey("CHRDK_VK"));
         assertEquals(19, PluginUpdateService.MODULES.size());
-        assertEquals(52,ru.cherdakmd.chrdkregister.api.ChrdkRegisterApi.API_VERSION);
+        assertEquals(53,ru.cherdakmd.chrdkregister.api.ChrdkRegisterApi.API_VERSION);
         var stock = yaml("config.yml");
         assertEquals(45, stock.getMapList("server-menu.items").size());
         assertEquals(37, stock.getList("auto-messages.messages").size());

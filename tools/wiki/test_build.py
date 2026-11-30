@@ -111,7 +111,6 @@ class WikiBuildTest(unittest.TestCase):
     def test_contact_links_are_exact_and_visible_across_the_site(self):
         contacts = (
             "https://t.me/cherdakmd",
-            "https://vk.ru/chrdk_reborn",
             "https://www.twitch.tv/dedworkshop",
         )
         for page in (self.root / "site").glob("*.html"):

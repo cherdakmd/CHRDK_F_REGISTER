@@ -97,7 +97,6 @@ jobs:
           python3 -m pip install -r tools/trademc/requirements.txt
           python3 tools/trademc/build.py --check
           python3 -m unittest discover -s tools/trademc -p 'test_*.py' -v
-          python3 tools/shop/build_social_access_card.py --check
           python3 -m pip install -r tools/wiki/requirements.txt
           python3 tools/wiki/build.py --check
           python3 -m unittest discover -s tools/wiki -p 'test_*.py' -v
@@ -190,12 +189,10 @@ jobs:
           python3 .github/scripts/pack_release.py release "$version" "chrdk-plugins-${version}.zip"
           unzip -t "chrdk-plugins-${version}.zip"
           unzip -l "chrdk-plugins-${version}.zip"
-          cp "vk/build/libs/chrdk-vk-${version}.jar" "chrdk-vk-${version}.jar"
-          python3 .github/scripts/verify_release.py --standalone "chrdk-vk-${version}.jar" CHRDK_VK "$version"
           cp "datapacks/mine-treasure-ru/mine-treasure-1.6.5-ru.zip" "mine-treasure-1.6.5-ru.zip"
           python3 .github/scripts/pack_grim_configs.py anticheat/grim "chrdk-grim-configs-${version}.zip"
           checksums="chrdk-${version}-SHA256SUMS.txt"
-          sha256sum "chrdk-plugins-${version}.zip" "chrdk-vk-${version}.jar" \
+          sha256sum "chrdk-plugins-${version}.zip" \
             "mine-treasure-1.6.5-ru.zip" \
             "chrdk-grim-configs-${version}.zip" > "$checksums"
           # Отдельный клиентский ресурс-пак; сохраняем SHA-1 для server config.
@@ -210,7 +207,6 @@ jobs:
           echo "item_pack=chrdk-custom-items-pack-${version}.zip" >> "$GITHUB_ENV"
           echo "item_pack_sha1=chrdk-custom-items-pack-${version}.sha1" >> "$GITHUB_ENV"
           echo "zip=chrdk-plugins-${version}.zip" >> "$GITHUB_ENV"
-          echo "vk_jar=chrdk-vk-${version}.jar" >> "$GITHUB_ENV"
           echo "datapack=mine-treasure-1.6.5-ru.zip" >> "$GITHUB_ENV"
           echo "grim_configs=chrdk-grim-configs-${version}.zip" >> "$GITHUB_ENV"
           echo "checksums=$checksums" >> "$GITHUB_ENV"
@@ -233,7 +229,6 @@ jobs:
           name: release-candidate-${{ steps.verify-version.outputs.version }}-${{ github.sha }}
           path: |
             ${{ env.zip }}
-            ${{ env.vk_jar }}
             ${{ env.datapack }}
             ${{ env.grim_configs }}
             ${{ env.item_pack }}
@@ -251,7 +246,7 @@ jobs:
           if [[ "${{ steps.release-spec.outputs.kind }}" == 'standalone' ]]; then
             gh release upload "${{ github.event.release.tag_name }}" "${{ env.standalone_jar }}" "${{ env.standalone_checksums }}" --clobber
           else
-            gh release upload "${{ github.event.release.tag_name }}" "${{ env.zip }}" "${{ env.vk_jar }}" \
+            gh release upload "${{ github.event.release.tag_name }}" "${{ env.zip }}" \
               "${{ env.grim_configs }}" \
               "${{ env.datapack }}" "${{ env.item_pack }}" "${{ env.item_pack_sha1 }}" "${{ env.checksums }}" --clobber
           fi

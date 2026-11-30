@@ -26,12 +26,6 @@ public final class WebCoreTestBridge implements AutoCloseable {
         } else if (!store.registerPassword("Alice",id,"secret","",1_800_000_000_000L)) {
             throw new IOException("Registration failed");
         }
-        // Explicit fictional fixture provisioning; never recreate missing VK state on reopen.
-        if (!reopening) {
-            java.nio.file.Files.createDirectories(coreFolder);
-            java.nio.file.Files.writeString(coreFolder.resolve("vk-second-factor.json"),"{\"schema\":1,\"accounts\":{}}",
-                    java.nio.file.StandardOpenOption.CREATE_NEW);
-        }
         guard=reopening ? TotpReplayBootstrap.openRequired(store,root.resolve("journal"))
                 : TotpReplayBootstrap.provision(store,root.resolve("journal"));
         // Synthetic binding for tests only; no real game login was performed here.
@@ -68,7 +62,7 @@ public final class WebCoreTestBridge implements AutoCloseable {
      * Core -> sessions. The callback must be a short, trusted in-memory action;
      * never perform network, disk, arbitrary plugin calls or await other threads.
      * A throwing callback consumes the proof; it must not publish a partial result.
-     * This does not check VK, bans, throttle or permissions.
+     * This does not check bans, throttle or permissions.
      */
     public <T> T complete(Proof proof, java.util.function.Function<Identity,T> issue) {
         java.util.Objects.requireNonNull(issue);
@@ -90,25 +84,19 @@ public final class WebCoreTestBridge implements AutoCloseable {
     public CompositeSecurity reopenComposite(Path attemptDirectory) throws IOException { return new CompositeSecurity(attemptDirectory,true); }
     public final class CompositeSecurity implements AutoCloseable {
         private final ExperimentalWebAttemptJournal journal;
-        private final VkSecondFactor vk;
-        private final ExperimentalVkGate vkGate;
-        private ExperimentalVkGate.Change pendingChange;
         private final ModerationLedger moderation=new ModerationLedger();
         private final java.util.concurrent.atomic.AtomicLong clock=new java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis());
         private final ExperimentalCoreWebSecurity security;
         private final AuthThrottle throttle;
-        private long vkTime=1_800_000_000_000L;
         private CompositeSecurity(Path directory,boolean reopen) throws IOException {
             // Explicit test-only provisioning/reopen; not a deployment lifecycle.
             journal=reopen ? ExperimentalWebAttemptJournal.openExisting(directory) : ExperimentalWebAttemptJournal.createNew(directory);
-            vk=new VkSecondFactor(coreFolder,Logger.getAnonymousLogger());
-            vkGate=new ExperimentalVkGate(vk,java.util.concurrent.ConcurrentHashMap.newKeySet());
             var yaml=new org.bukkit.configuration.file.YamlConfiguration();
             yaml.set("auth.brute-force.backoff-seconds",java.util.List.of(0));
             yaml.set("auth.captcha-after-attempts",0);
             var config=PluginConfig.fromBukkitConfig(yaml);
             throttle=new AuthThrottle(store,() -> config);
-            security=new ExperimentalCoreWebSecurity(store,throttle,journal,vkGate,moderation,() -> config,
+            security=new ExperimentalCoreWebSecurity(store,throttle,journal,moderation,() -> config,
                     identity -> true,clock::get);
         }
         public final class Evidence {
@@ -132,32 +120,9 @@ public final class WebCoreTestBridge implements AutoCloseable {
         public void simulateGameThrottleSuccess(java.net.InetAddress peer) { throttle.registerSuccess("Alice",peer.getHostAddress()); }
         public void testClock(long millis) { clock.set(millis); }
         public String testCode(String secret,long millis) { return TotpService.generateCode(secret,millis); }
-        public synchronized void pending(boolean value) {
-            if (value && pendingChange==null) pendingChange=vkGate.begin("Alice");
-            else if (!value && pendingChange!=null) { vkGate.end(pendingChange); pendingChange=null; }
-        }
         public void banned(boolean value) {
             if (value) moderation.ban("Alice","test","Admin",clock.get());
             else moderation.unban("Alice","Admin",clock.get());
-        }
-        /** Test only: simulate loss and manual recreation of the fictional empty state. */
-        public void removeTestVkState() throws IOException { java.nio.file.Files.delete(coreFolder.resolve("vk-second-factor.json")); }
-        public void restoreEmptyTestVkState() throws IOException {
-            java.nio.file.Files.writeString(coreFolder.resolve("vk-second-factor.json"),"{\"schema\":1,\"accounts\":{}}",
-                    java.nio.file.StandardOpenOption.CREATE_NEW);
-        }
-        public void changeVk(boolean enable) {
-            var session=UUID.randomUUID();
-            var purpose=enable ? VkSecondFactor.Purpose.ENABLE : VkSecondFactor.Purpose.DISABLE;
-            var issued=vk.issue("Alice",session,77,purpose,vkTime);
-            if (issued==null) throw new AssertionError("Cannot issue test VK code");
-            vk.delivered(issued.ticket,true);
-            var ticket=vk.verify("Alice",session,purpose,issued.code,vkTime+1);
-            var change=vkGate.begin("Alice");
-            if (change==null) throw new AssertionError("VK already pending");
-            try { if (ticket==null || !vk.commit(ticket)) throw new AssertionError("Cannot change test VK state"); }
-            finally { vkGate.end(change); }
-            vkTime+=31_000;
         }
         @Override public void close() throws IOException { journal.close(); }
     }

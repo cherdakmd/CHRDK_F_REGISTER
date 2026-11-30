@@ -15,7 +15,7 @@ DESIGNS = {
     'account/rank_rules': ('book', 'crown'), 'account/donate': ('heart', 'gem'),
     'account/catalog': ('chest', 'star'), 'account/daily': ('calendar', 'star'),
     'account/guide': ('book', 'compass'), 'account/security': ('shield', 'lock'),
-    'account/session': ('clock', 'person'), 'account/vk': ('chat', 'link'),
+    'account/session': ('clock', 'person'),
     'progress/battlepass': ('flag', 'star'), 'progress/achievements': ('trophy', 'star'),
     'progress/playtime_rank': ('helmet', 'clock'), 'progress/quests': ('scroll', 'check'),
     'progress/skills': ('crystal', 'star'), 'progress/fishing': ('fish', 'hook'),

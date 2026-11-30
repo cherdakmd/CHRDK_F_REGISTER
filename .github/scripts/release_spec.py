@@ -53,7 +53,7 @@ def load_spec(root: Path, version: str) -> dict[str, str | bool]:
     if kind == "full":
         if set(raw) != {"version", "kind", "prerelease"}:
             raise ValueError("full release manifest must not select a partial module set")
-        if not expected_plugins(root) or not standalone_plugins(root):
+        if not expected_plugins(root):
             raise ValueError("full release has no complete plugin set")
         return {"version": version, "kind": "full", "prerelease": prerelease}
     if kind != "standalone" or set(raw) != {"version", "kind", "prerelease", "module", "plugin", "archive"}:

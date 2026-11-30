@@ -1,6 +1,0 @@
-{
-  "parent": "minecraft:item/generated",
-  "textures": {
-    "layer0": "chrdk_menu:item/entry/account/vk"
-  }
-}
