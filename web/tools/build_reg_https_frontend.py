@@ -14,7 +14,7 @@ def build(destination: Path) -> None:
         with zipfile.ZipFile(full) as archive:
             script=archive.read('app.js').decode('utf-8')
             index=archive.read('index.html')
-    for route in ('news','forum&'):
+    for route in ('news','forum&','chat'):
         old=f'/api.php?route={route}'
         if script.count(old)!=1: raise ValueError(f'Unexpected hosting route: {old}')
         script=script.replace(old,f'/api-https.php?route={route}')

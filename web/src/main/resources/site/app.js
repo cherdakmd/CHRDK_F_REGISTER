@@ -146,3 +146,33 @@ async function loadForum(page = 1) {
   } catch { if (request === forumRequest) { forumDemo.hidden = true; forumPages.hidden = true; forumFilterStatus.textContent = ''; forumMessage('Форум временно недоступен', 'Проверить подключение можно позже.'); } }
 }
 loadForum();
+
+// Public read-only chat preview; no polling or send route until the source and login are ready.
+const chatFeed = document.getElementById('chat-feed');
+const chatStatus = document.getElementById('chat-status');
+const chatRefresh = document.getElementById('chat-refresh');
+let chatRequest = 0;
+chatRefresh.addEventListener('click', async () => {
+  const request = ++chatRequest;
+  chatRefresh.disabled = true; chatStatus.textContent = 'Обновляем чат…';
+  try {
+    const res = await fetch('/api/chat', {headers:{'Accept':'application/json'}, credentials:'omit', cache:'no-store'});
+    if (!res.ok) throw new Error('unavailable');
+    const data = await res.json();
+    if (request !== chatRequest) return;
+    if (!data || data.available !== true || !Array.isArray(data.messages) || data.messages.length > 1000
+        || data.messages.some(item => !item || typeof item.playerName !== 'string' || !/^[A-Za-z0-9_]{1,16}$/.test(item.playerName)
+          || typeof item.text !== 'string' || !item.text.trim() || item.text.length > 2048 || /[\x00-\x1f\x7f-\x9f]/.test(item.text))) throw new Error('invalid chat response');
+    const fragment = document.createDocumentFragment();
+    for (const item of data.messages) {
+      const row = document.createElement('article'); row.className = 'topic-card';
+      const author = document.createElement('strong'), text = document.createElement('p');
+      author.textContent = item.playerName; text.textContent = item.text; row.append(author, text); fragment.append(row);
+    }
+    chatFeed.replaceChildren(fragment);
+    chatStatus.textContent = data.messages.length ? 'Последние сообщения глобального чата.' : 'Пока нет сообщений глобального чата.';
+  } catch {
+    if (request !== chatRequest) return;
+    chatFeed.replaceChildren(); chatStatus.textContent = 'Игровой чат пока недоступен или ещё не подключён.';
+  } finally { if (request === chatRequest) chatRefresh.disabled = false; }
+});

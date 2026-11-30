@@ -10,7 +10,8 @@ SITE = ROOT / 'web/src/main/resources/site'
 def build(destination: Path) -> None:
     script = (SITE / 'app.js').read_text(encoding='utf-8')
     substitutions = {"fetch('/api/news',": "fetch('/api.php?route=news',",
-                     "fetch('/api/forum?' +": "fetch('/api.php?route=forum&' +"}
+                     "fetch('/api/forum?' +": "fetch('/api.php?route=forum&' +",
+                     "fetch('/api/chat',": "fetch('/api.php?route=chat',"}
     for old, new in substitutions.items():
         if script.count(old) != 1:
             raise ValueError(f'Unexpected frontend source: {old}')

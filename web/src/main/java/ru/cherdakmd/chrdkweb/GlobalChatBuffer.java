@@ -59,6 +59,12 @@ final class GlobalChatBuffer implements AutoCloseable {
         return messages.stream().map(TimedMessage::message).toList();
     }
 
+    /** Atomic availability/snapshot check for an HTTP response; closed is not an empty feed. */
+    synchronized List<Message> snapshotIfOpen() {
+        if (closed) return null;
+        return snapshot();
+    }
+
     private void purge(long now) {
         while (!messages.isEmpty() && now - messages.getFirst().addedAt() >= retentionNanos) messages.removeFirst();
     }

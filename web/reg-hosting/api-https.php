@@ -35,6 +35,7 @@ foreach (explode('&', $query) as $part) {
 $route = $params['route'] ?? '';
 unset($params['route']);
 if ($route === 'news' && !$params) $path = '/api/news';
+elseif ($route === 'chat' && !$params) $path = '/api/chat';
 elseif ($route === 'forum') {
     $path = '/api/forum';
     if ($params) $path .= '?' . http_build_query($params, '', '&', PHP_QUERY_RFC3986);

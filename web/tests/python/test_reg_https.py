@@ -108,6 +108,16 @@ class HttpsBridgeTest(unittest.TestCase):
         self.assertEqual(self.request('trusted',method='POST')[0],405)
         self.assertEqual(self.request('trusted','route=news&route=forum')[0],400)
         self.assertEqual(len(self.backend.seen),1)
+    def test_chat_route_is_read_only_and_rejects_extra_parameters(self):
+        status,body=self.request('trusted','route=chat',headers={'Cookie':'secret=1','Authorization':'Bearer secret'})
+        self.assertEqual(status,200)
+        self.assertEqual(json.loads(body)['path'],'/api/chat')
+        headers={key.lower():value for key,value in self.backend.seen[-1][1].items()}
+        self.assertNotIn('cookie',headers)
+        self.assertNotIn('authorization',headers)
+        self.assertEqual(self.request('trusted','route=chat&q=private')[0],400)
+        self.assertEqual(self.request('trusted','route=chat',method='POST')[0],405)
+        self.assertEqual(len(self.backend.seen),1)
     def test_untrusted_certificate_wrong_name_and_http_fail_closed(self):
         for variant in ('untrusted','wrong-host','http'):
             status,body=self.request(variant)

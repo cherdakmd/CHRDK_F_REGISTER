@@ -91,6 +91,9 @@ public final class WebPlugin extends JavaPlugin {
         }
     }
     private ReadOnlyHttpServer.Response route(String target) {
+        // No verified public-global-chat source is connected yet: fail unavailable, not an invented empty feed.
+        var chat=ChatHttp.route(null,target);
+        if (chat != null) return chat;
         var forum=ForumHttp.route(community,target);
         if (forum != null) return forum;
         String path=target.split("\\?",2)[0];

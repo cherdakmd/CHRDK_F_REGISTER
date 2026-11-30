@@ -69,7 +69,8 @@ class PackageTest(unittest.TestCase):
                     self.assertEqual(new.read('index.html'),old.read('index.html'))
                     self.assertIn(b'mc.chrdk.space',new.read('index.html'))
                     before=old.read('app.js').decode('utf-8'); after=new.read('app.js').decode('utf-8')
-                    self.assertEqual(after,before.replace('/api.php?route=news','/api-https.php?route=news').replace('/api.php?route=forum&','/api-https.php?route=forum&'))
+                    self.assertEqual(after,before.replace('/api.php?route=news','/api-https.php?route=news').replace('/api.php?route=forum&','/api-https.php?route=forum&').replace('/api.php?route=chat','/api-https.php?route=chat'))
+                    self.assertIn('/api-https.php?route=chat',after)
                     self.assertIn('mc.chrdk.space',after)
         finally: sys.path.pop(0)
 

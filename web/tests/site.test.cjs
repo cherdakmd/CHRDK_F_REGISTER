@@ -171,3 +171,40 @@ test('late search response cannot overwrite a newer filter', async () => {
  resolveOld(); await waitForForum();
  assert.match(dom.window.document.querySelector('#forum-feed').textContent,/Новый/); dom.window.close();
 });
+
+test('chat is explicit about unavailability and does not poll or send messages', async () => {
+ let chatCalls=0;
+ const dom=await setup(async url=>{
+  if(url==='/api/chat') {chatCalls++; return {ok:false};}
+  return {ok:true,json:async()=>url==='/api/forum'?{topics:[]}:{releases:[]}};
+ });
+ const doc=dom.window.document;
+ assert.match(doc.querySelector('#chat-status').textContent,/не подключён/);
+ assert.equal(chatCalls,0);
+ assert.equal(doc.querySelectorAll('#chat input, #chat textarea').length,0);
+ doc.querySelector('#chat-refresh').click(); await new Promise(resolve=>setTimeout(resolve,20));
+ assert.equal(chatCalls,1);
+ assert.match(doc.querySelector('#chat-status').textContent,/недоступен/);
+ assert.equal(doc.querySelector('#chat-refresh').disabled,false);
+ dom.window.close();
+});
+
+test('chat renders valid messages as plain text and rejects malformed snapshots', async () => {
+ let payload={available:true,messages:[{playerName:'Alice',text:'<img src=x onerror=alert(1)> Привет'}]}, options;
+ const dom=await setup(async (url, opts)=>{
+  if(url==='/api/chat') {options=opts; return {ok:true,json:async()=>payload};}
+  return {ok:true,json:async()=>url==='/api/forum'?{topics:[]}:{releases:[]}};
+ });
+ const doc=dom.window.document, button=doc.querySelector('#chat-refresh'), feed=doc.querySelector('#chat-feed');
+ button.click(); await new Promise(resolve=>setTimeout(resolve,20));
+ assert.equal(options.credentials,'omit'); assert.equal(options.cache,'no-store');
+ assert.match(feed.textContent,/Alice/); assert.match(feed.textContent,/<img src=x onerror=alert\(1\)>/);
+ assert.equal(feed.querySelector('img'),null);
+ payload={available:true,messages:[{playerName:'<b>Alice</b>',text:'bad'}]};
+ button.click(); await new Promise(resolve=>setTimeout(resolve,20));
+ assert.equal(feed.childElementCount,0); assert.match(doc.querySelector('#chat-status').textContent,/недоступен/);
+ payload={available:true,messages:[]};
+ button.click(); await new Promise(resolve=>setTimeout(resolve,20));
+ assert.match(doc.querySelector('#chat-status').textContent,/Пока нет сообщений/);
+ dom.window.close();
+});
