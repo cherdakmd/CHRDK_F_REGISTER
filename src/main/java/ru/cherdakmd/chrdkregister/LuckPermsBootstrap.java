@@ -135,8 +135,8 @@ public final class LuckPermsBootstrap {
         List<GroupSpec> specs = new ArrayList<>();
         specs.add(new GroupSpec("default", 0, null, DEFAULT_PERMS));
         specs.add(new GroupSpec(passGroupName(), 10, "default",
-                withoutBypass(List.copyOf(config.get().passGroupPermissions()),
-                        config.get().lpSocialBypassPermission())));
+                withoutRetiredSocial(withoutBypass(List.copyOf(config.get().passGroupPermissions()),
+                        config.get().lpSocialBypassPermission()))));
         List<String> moderatorPerms = config.get().lpModeratorSocialspy()
                 ? mergeUnique(MODERATOR_PERMS, List.of("chrdkregister.chat.socialspy"))
                 : MODERATOR_PERMS;
@@ -144,9 +144,6 @@ public final class LuckPermsBootstrap {
         specs.add(new GroupSpec("admin", 100, "default", ADMIN_PERMS));
         // Группы товаров каталога: вес выше проходки, но ниже админа. Права товара
         // («+8 домов» и подобные) выдаются вместе с группой на срок покупки.
-        // Временные группы товаров каталога: social-day (social-access-day,
-        // 15 ₽ / 1 день) несёт chrdksocial.bypass и НИКОГДА не наследуется
-        // default/admin — иначе обязательная привязка обходится у всех игроков.
         for (ShopProduct product : config.get().shop().products()) {
             if (!product.hasGroup()) {
                 continue;
@@ -158,7 +155,7 @@ public final class LuckPermsBootstrap {
             if (taken) {
                 continue;
             }
-            specs.add(new GroupSpec(name, 20, "default", product.permissions()));
+            specs.add(new GroupSpec(name, 20, "default", withoutRetiredSocial(product.permissions())));
         }
         return List.copyOf(specs);
     }
@@ -220,14 +217,16 @@ public final class LuckPermsBootstrap {
         return result;
     }
 
-    /**
-     * Страховка от случайной выдачи обхода обязательной привязки: узел
-     * {@code integrations.lp-social-bypass-permission} убирается из default/admin,
-     * даже если плагин зарегистрировал его как {@code chrdk*.use/admin} или
-     * владелец добавил его в pass-group-permissions вручную. Применяется к
-     * default/admin/pass, но НЕ к группам товаров: social-day обязана нести узел.
-     * Выдавать узел имеет право только временная группа товара.
-     */
+    /** Старые настройки не создают новые права снятой интеграции; существующие права не удаляются. */
+    static List<String> withoutRetiredSocial(List<String> keys) {
+        return keys.stream().filter(key -> {
+            String normalized = key.trim().toLowerCase(Locale.ROOT);
+            return !normalized.startsWith("chrdkvk.") && !normalized.startsWith("chrdksocial.")
+                    && !normalized.startsWith("chrdkmax.");
+        }).toList();
+    }
+
+    /** Сохраняет прежнюю защиту от выдачи пользовательского узла bypass при настройке групп. */
     static java.util.List<String> withoutBypass(java.util.List<String> keys, String bypassNode) {
         String node = bypassNode == null ? "" : bypassNode.trim().toLowerCase(Locale.ROOT);
         if (node.isEmpty()) return keys;

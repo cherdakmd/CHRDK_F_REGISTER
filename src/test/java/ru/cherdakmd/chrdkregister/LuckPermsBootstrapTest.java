@@ -102,7 +102,7 @@ class LuckPermsBootstrapTest {
     void socialPermissionsArePresentButBypassNeverLeaksIntoDefaultOrAdmin() throws Exception {
         List<LuckPermsBootstrap.GroupSpec> scheme = bootstrap("").scheme();
         assertFalse(scheme.get(0).permissions().contains("chrdksocial.use"),
-                "базовые права социального плагина есть даже без загруженного CHRDK_VK");
+                "права снятого плагина больше не выдаются");
         assertFalse(scheme.get(3).permissions().contains("chrdksocial.admin"));
         assertFalse(scheme.get(0).permissions().contains("chrdksocial.bypass"));
         assertFalse(scheme.get(3).permissions().contains("chrdksocial.bypass"));
@@ -161,6 +161,27 @@ class LuckPermsBootstrapTest {
         var group = scheme.stream().filter(spec -> spec.name().equals("social-day")).findFirst();
         assertTrue(group.isEmpty(), "снятый товар не создаёт новую группу");
         assertFalse(scheme.get(0).permissions().contains("chrdksocial.bypass"));
+    }
+
+    @Test
+    void oldSocialPermissionsAreNotGrantedFromCustomGroupSettings() throws Exception {
+        String yaml = """
+                integrations:
+                  pass-group-permissions: ["chrdksocial.use", "chrdkvk.admin", "other.feature"]
+                shop:
+                  enabled: true
+                  max-total-days: 365
+                  products:
+                    - id: custom-gift
+                      name: "Custom"
+                      price: 15
+                      days: 1
+                      group: "custom-gift"
+                      permissions: ["ChrdkSocial.Bypass", "chrdkvk.use", "other.feature"]
+                """;
+        var scheme = bootstrap(yaml).scheme();
+        assertEquals(List.of("other.feature"), scheme.stream().filter(g -> g.name().equals("pass")).findFirst().orElseThrow().permissions());
+        assertEquals(List.of("other.feature"), scheme.stream().filter(g -> g.name().equals("custom-gift")).findFirst().orElseThrow().permissions());
     }
 
     @Test
