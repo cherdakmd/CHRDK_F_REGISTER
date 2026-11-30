@@ -1,5 +1,8 @@
 name: Build fictional forum preview for Windows
 on:
+  push:
+    branches: ['arena/a18c6cc7-chrdk-f-register']
+    paths: ['.github/workflows/forum-windows-preview.yml']
   workflow_dispatch:
 permissions:
   contents: write
@@ -22,6 +25,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          if gh release view forum-preview-windows-33bb9397 >/dev/null 2>&1; then
+            echo 'Preview release already exists; not replacing it.'
+            exit 0
+          fi
           gh release create forum-preview-windows-33bb9397 \
             --target "$GITHUB_SHA" --prerelease --latest=false \
             --title 'Тестовый форум для Windows — не рабочий сайт' \
