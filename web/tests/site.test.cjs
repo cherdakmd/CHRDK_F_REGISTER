@@ -208,3 +208,18 @@ test('chat renders valid messages as plain text and rejects malformed snapshots'
  assert.match(doc.querySelector('#chat-status').textContent,/Пока нет сообщений/);
  dom.window.close();
 });
+
+test('forum displays only valid public reaction counts, never a fake like action', async () => {
+ const topics=[{title:'Тема',body:'текст',author:'Alice',likes:3,replies:[
+  {author:'Bob',body:'ответ',likes:2},{author:'Carol',body:'ещё ответ',likes:'<img src=x>'}]},
+  {title:'Старый ответ API',body:'текст',author:'Bob',replies:[]}];
+ const dom=await setup(async url=>({ok:true,json:async()=>url==='/api/forum'?{topics}:{releases:[]}}));
+ const doc=dom.window.document;
+ const card=[...doc.querySelectorAll('.topic-card')].find(node=>node.querySelector('h3').textContent==='Тема');
+ assert.equal(card.querySelector('.topic-meta .like-count').textContent,'♥ Нравится: 3');
+ assert.equal(card.querySelectorAll('.topic-reply .like-count').length,1);
+ assert.equal(card.querySelector('.topic-reply .like-count').textContent,'♥ Нравится: 2');
+ assert.equal(card.querySelector('img'),null); assert.equal(card.querySelector('button'),null);
+ const legacy=[...doc.querySelectorAll('.topic-card')].find(node=>node.querySelector('h3').textContent==='Старый ответ API');
+ assert.equal(legacy.querySelector('.like-count'),null); dom.window.close();
+});

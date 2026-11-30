@@ -77,6 +77,12 @@ forumCategory.addEventListener('change', reloadForumAfterFilter);
 forumSort.addEventListener('change', reloadForumAfterFilter);
 forumPrev.addEventListener('click', () => { if (forumPage > 1) loadForum(forumPage - 1); });
 forumNext.addEventListener('click', () => { if (forumPage < forumPageCount) loadForum(forumPage + 1); });
+function appendLikeCount(parent, count) {
+  // Older read-only servers omit this field; never invent a count or a working button.
+  if (!Number.isSafeInteger(count) || count < 0 || count > 20000) return;
+  const label = document.createElement('span'); label.className = 'like-count';
+  label.textContent = '♥ Нравится: ' + count; parent.append(label);
+}
 function forumMessage(title, detail) {
   forumFeed.replaceChildren();
   const box = document.createElement('div'); box.className = 'empty-news';
@@ -126,6 +132,7 @@ async function loadForum(page = 1) {
       meta.append(author,time,category);
       if (topic.pinned === true) { const pin = document.createElement('span'); pin.textContent = 'Закреплено'; meta.append(pin); }
       if (topic.closed === true) { const closed = document.createElement('span'); closed.textContent = 'Закрыто'; meta.append(closed); }
+      appendLikeCount(meta, topic.likes);
       const h = document.createElement('h3'); h.textContent = topic.title;
       const body = document.createElement('p'); body.textContent = topic.body; body.className = 'topic-body';
       card.append(meta,h,body);
@@ -136,7 +143,8 @@ async function loadForum(page = 1) {
           if (!reply || typeof reply.author !== 'string' || typeof reply.body !== 'string') continue;
           const row = document.createElement('div'); row.className='topic-reply';
           const label = document.createElement('strong'), content = document.createElement('p');
-          label.textContent = reply.author; content.textContent = reply.body; row.append(label,content); details.append(row);
+          label.textContent = reply.author; content.textContent = reply.body; row.append(label,content);
+          appendLikeCount(row, reply.likes); details.append(row);
         }
         card.append(details);
       }
