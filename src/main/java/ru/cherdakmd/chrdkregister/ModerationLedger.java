@@ -151,6 +151,9 @@ public final class ModerationLedger {
     private final Map<String, Moderator> moderators = new LinkedHashMap<>();
     private final Map<String, Ban> bans = new LinkedHashMap<>();
     private final List<JournalEntry> journal = new ArrayList<>();
+    // In-memory only: snapshots must never survive a ledger instance/restart.
+    // Any ban change invalidates all web observations, including ban then unban.
+    private long experimentalBanGeneration;
     private long nextWarnId = 1L;
     private long nextJournalId = 1L;
 
@@ -274,6 +277,7 @@ public final class ModerationLedger {
         String to = key(target);
         if (to.isEmpty()) return null;
         Ban ban = new Ban(to, reason == null ? "" : reason, key(actor), now);
+        advanceExperimentalBanGeneration();
         bans.put(to, ban);
         record(ACTION_BAN, key(actor), to, ban.reason, now);
         return ban.copy();
@@ -281,13 +285,38 @@ public final class ModerationLedger {
 
     public synchronized boolean unban(String target, String actor, long now) {
         String to = key(target);
-        if (to.isEmpty() || bans.remove(to) == null) return false;
+        if (to.isEmpty() || !bans.containsKey(to)) return false;
+        advanceExperimentalBanGeneration();
+        bans.remove(to);
         record(ACTION_UNBAN, key(actor), to, "", now);
         return true;
     }
 
     public synchronized boolean isBanned(String target) {
         return bans.containsKey(key(target));
+    }
+
+    /** Experimental local ledger observation only, not a complete ban decision. */
+    static final class ExperimentalWebBanClear {
+        private final ModerationLedger owner;
+        private final String name;
+        private final long generation;
+        private ExperimentalWebBanClear(ModerationLedger owner, String name, long generation) {
+            this.owner=owner; this.name=name; this.generation=generation;
+        }
+        @Override public String toString() { return "ExperimentalWebBanClear[redacted]"; }
+    }
+    private void advanceExperimentalBanGeneration() {
+        if (experimentalBanGeneration != Long.MAX_VALUE) experimentalBanGeneration++;
+    }
+    synchronized ExperimentalWebBanClear experimentalWebBanClear(String name) {
+        if (name==null || !name.matches("[A-Za-z0-9_]{1,16}") || experimentalBanGeneration==Long.MAX_VALUE || bans.containsKey(key(name))) return null;
+        return new ExperimentalWebBanClear(this,key(name),experimentalBanGeneration);
+    }
+    synchronized boolean experimentalWebBanClearValid(ExperimentalWebBanClear clear,String name) {
+        return clear!=null && clear.owner==this && name!=null && name.matches("[A-Za-z0-9_]{1,16}")
+                && clear.name.equals(key(name)) && experimentalBanGeneration!=Long.MAX_VALUE
+                && clear.generation==experimentalBanGeneration && !bans.containsKey(clear.name);
     }
 
     public synchronized Ban banOf(String target) {
@@ -351,6 +380,7 @@ public final class ModerationLedger {
 
     /** Восстанавливает состояние из файла; битые/пустые поля не ломают панель. */
     public synchronized void restore(State state) {
+        advanceExperimentalBanGeneration();
         warns.clear(); moderators.clear(); bans.clear(); journal.clear();
         nextWarnId = 1L; nextJournalId = 1L;
         if (state == null) return;

@@ -31,6 +31,7 @@ class ExperimentalCoreWebSecurityTest {
     ExperimentalWebAttemptJournal attempts;
     VkSecondFactor vk;
     ExperimentalVkGate vkGate;
+    final ModerationLedger moderation=new ModerationLedger();
     @AfterEach void closeAttempts() throws Exception { if(attempts!=null) attempts.close(); }
     ExperimentalCoreWebSecurity security;
 
@@ -49,7 +50,7 @@ class ExperimentalCoreWebSecurityTest {
         vk=new VkSecondFactor(root,Logger.getAnonymousLogger());
         vkGate=new ExperimentalVkGate(vk,java.util.concurrent.ConcurrentHashMap.newKeySet());
         attempts=ExperimentalWebAttemptJournal.createNew(root.resolve("attempts"));
-        security=new ExperimentalCoreWebSecurity(store,throttle,attempts,vkGate,policy::get,i -> allowed.get(),time::get);
+        security=new ExperimentalCoreWebSecurity(store,throttle,attempts,vkGate,moderation,policy::get,i -> allowed.get(),time::get);
     }
     void confirm() {
         synchronized (store) {
@@ -106,7 +107,7 @@ class ExperimentalCoreWebSecurityTest {
             assertNull(proof("secret",null));
             assertEquals(0,throttle.totalFailures("Alice"));
             attempts.close(); attempts=ExperimentalWebAttemptJournal.openExisting(root.resolve("attempts"));
-            security=new ExperimentalCoreWebSecurity(store,throttle,attempts,vkGate,policy::get,i -> allowed.get(),time::get);
+            security=new ExperimentalCoreWebSecurity(store,throttle,attempts,vkGate,moderation,policy::get,i -> allowed.get(),time::get);
             assertNull(proof("secret",null));
             time.addAndGet(600_000);
             var p=proof("secret",null); assertNotNull(p);
@@ -133,11 +134,27 @@ class ExperimentalCoreWebSecurityTest {
             assertFalse(security.valid(second)); assertNull(proof("new",null));
         }
     }
+    @Test void ledgerBanAndUnbanBetweenChecksNeverRevivesEvidence() throws Exception {
+        setup();
+        try (var guard=TotpReplayBootstrap.provision(store,root.resolve("journal"))) {
+            var first=security.consume(proof("secret",null));
+            var pending=proof("secret",null);
+            assertNotNull(first); assertNotNull(pending);
+            moderation.ban("alice","test","Admin",NOW);
+            assertNull(proof("secret",null));
+            moderation.unban("ALICE","Admin",NOW+1);
+            // No request occurred during the ban, but both pieces of evidence are stale.
+            assertFalse(security.valid(first)); assertNull(security.consume(pending));
+            var fresh=security.consume(proof("secret",null)); assertNotNull(fresh);
+            moderation.restore(moderation.snapshot());
+            assertFalse(security.valid(fresh));
+        }
+    }
     @Test void proofIsSingleUseAndBoundToInstanceAndPolicy() throws Exception {
         setup();
         try (var guard=TotpReplayBootstrap.provision(store,root.resolve("journal")); var pool=Executors.newFixedThreadPool(6)) {
             var p=proof("secret",null); assertNotNull(p);
-            var other=new ExperimentalCoreWebSecurity(store,throttle,attempts,vkGate,policy::get,i -> true,time::get);
+            var other=new ExperimentalCoreWebSecurity(store,throttle,attempts,vkGate,moderation,policy::get,i -> true,time::get);
             assertNull(other.consume(p));
             var futures=new java.util.ArrayList<java.util.concurrent.Future<ExperimentalCoreWebSecurity.Verified>>();
             for(int i=0;i<6;i++) futures.add(pool.submit(() -> security.consume(p)));

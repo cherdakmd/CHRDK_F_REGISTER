@@ -19,6 +19,7 @@ final class ExperimentalCoreWebSecurity {
     private final AuthThrottle throttle;
     private final ExperimentalWebAttemptJournal attempts;
     private final ExperimentalVkGate vk;
+    private final ModerationLedger moderation;
     private final Supplier<PluginConfig> config;
     private final Predicate<RegistrationStore.WebVerifiedIdentity> externalAllowed;
     private final LongSupplier clock;
@@ -30,10 +31,11 @@ final class ExperimentalCoreWebSecurity {
         private final RegistrationStore.WebCredentialProof core;
         private boolean consumed;
         private final ExperimentalVkGate.Clear vk;
+        private final ModerationLedger.ExperimentalWebBanClear ban;
         private final String name, peer;
         private final PluginConfig config;
-        private Proof(ExperimentalCoreWebSecurity owner,RegistrationStore.WebCredentialProof core,ExperimentalVkGate.Clear vk,String name,String peer,PluginConfig config) {
-            this.owner=owner; this.core=core; this.vk=vk; this.name=name; this.peer=peer; this.config=config;
+        private Proof(ExperimentalCoreWebSecurity owner,RegistrationStore.WebCredentialProof core,ExperimentalVkGate.Clear vk,ModerationLedger.ExperimentalWebBanClear ban,String name,String peer,PluginConfig config) {
+            this.owner=owner; this.core=core; this.vk=vk; this.ban=ban; this.name=name; this.peer=peer; this.config=config;
         }
         @Override public String toString() { return "CoreWebProof[redacted]"; }
     }
@@ -41,18 +43,20 @@ final class ExperimentalCoreWebSecurity {
         private final ExperimentalCoreWebSecurity owner;
         private final RegistrationStore.WebVerifiedIdentity identity;
         private final ExperimentalVkGate.Clear vk;
+        private final ModerationLedger.ExperimentalWebBanClear ban;
         private final PluginConfig config;
-        private Verified(ExperimentalCoreWebSecurity owner,RegistrationStore.WebVerifiedIdentity identity,ExperimentalVkGate.Clear vk,PluginConfig config) {
-            this.owner=owner; this.identity=identity; this.vk=vk; this.config=config;
+        private Verified(ExperimentalCoreWebSecurity owner,RegistrationStore.WebVerifiedIdentity identity,ExperimentalVkGate.Clear vk,ModerationLedger.ExperimentalWebBanClear ban,PluginConfig config) {
+            this.owner=owner; this.identity=identity; this.vk=vk; this.ban=ban; this.config=config;
         }
         RegistrationStore.WebVerifiedIdentity identity() { return identity; }
         @Override public String toString() { return "CoreWebVerified[redacted]"; }
     }
-    ExperimentalCoreWebSecurity(RegistrationStore store, AuthThrottle throttle, ExperimentalWebAttemptJournal attempts, ExperimentalVkGate vk,
+    ExperimentalCoreWebSecurity(RegistrationStore store, AuthThrottle throttle, ExperimentalWebAttemptJournal attempts, ExperimentalVkGate vk, ModerationLedger moderation,
                                 Supplier<PluginConfig> config,
                                 Predicate<RegistrationStore.WebVerifiedIdentity> externalAllowed, LongSupplier clock) {
         this.store=Objects.requireNonNull(store); this.throttle=Objects.requireNonNull(throttle);
         this.attempts=Objects.requireNonNull(attempts); this.vk=Objects.requireNonNull(vk);
+        this.moderation=Objects.requireNonNull(moderation);
         this.config=Objects.requireNonNull(config);
         this.externalAllowed=Objects.requireNonNull(externalAllowed); this.clock=Objects.requireNonNull(clock);
     }
@@ -67,7 +71,8 @@ final class ExperimentalCoreWebSecurity {
             PluginConfig policy=config.get(); long now=clock.getAsLong();
             if (policy==null || now<0 || !attempts.reserve(name,peer,now) || !preflight(name,address,policy,now)) return null;
             var vkClear=vk.snapshot(name);
-            if (vkClear==null) return null;
+            var banClear=moderation.experimentalWebBanClear(name);
+            if (vkClear==null || banClear==null) return null;
             // Actual password and, when configured, replay-protected TOTP in Core.
             var core=store.createExperimentalWebProof(name,password,totp,now,policy.totpWindowSteps());
             if (core==null) {
@@ -75,7 +80,7 @@ final class ExperimentalCoreWebSecurity {
                 throttle.registerFailure(name,address,clock.getAsLong());
                 return null;
             }
-            return new Proof(this,core,vkClear,name,address,policy);
+            return new Proof(this,core,vkClear,banClear,name,address,policy);
         } catch (java.io.IOException | RuntimeException unavailable) { return null; }
         finally { synchronized (active) { active.remove(key); } }
     }
@@ -90,10 +95,10 @@ final class ExperimentalCoreWebSecurity {
             attempts.ensureUsable();
             long now=clock.getAsLong();
             if (now<0 || config.get()!=proof.config || !preflight(proof.name,proof.peer,proof.config,now)
-                    || !vk.valid(proof.vk,proof.name)) return null;
+                    || !vk.valid(proof.vk,proof.name) || !moderation.experimentalWebBanClearValid(proof.ban,proof.name)) return null;
             var identity=store.consumeExperimentalWebProof(proof.core);
             if (identity==null || !externalAllowed.test(identity)) return null;
-            var verified=new Verified(this,identity,proof.vk,proof.config);
+            var verified=new Verified(this,identity,proof.vk,proof.ban,proof.config);
             return valid(verified) ? verified : null;
         } catch (java.io.IOException | RuntimeException unavailable) { return null; }
     }
@@ -102,7 +107,7 @@ final class ExperimentalCoreWebSecurity {
         try {
             attempts.ensureUsable();
             var identity=verified.identity; String name=identity.playerName();
-            return config.get()==verified.config && vk.valid(verified.vk,name) && externalAllowed.test(identity)
+            return config.get()==verified.config && vk.valid(verified.vk,name) && moderation.experimentalWebBanClearValid(verified.ban,name) && externalAllowed.test(identity)
                     && store.experimentalWebIdentityValid(identity.accountId(),name,identity.securityRevision(),identity.coreEpoch());
         } catch (java.io.IOException | RuntimeException unavailable) { return false; }
     }

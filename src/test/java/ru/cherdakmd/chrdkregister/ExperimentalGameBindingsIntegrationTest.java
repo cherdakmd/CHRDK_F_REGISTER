@@ -225,7 +225,7 @@ class ExperimentalGameBindingsIntegrationTest {
                 f.access.registerVkCodeDelivery((recipient,name,value,purpose,ack) -> { code.set(value); ack.accept(true); });
                 f.access.onPlayerJoin(f.player); f.access.handleLoginCommand(f.player,"secret123");
                 assertEquals(AccessManager.PlayerStage.AUTHENTICATED,f.access.getStage(f.player));
-                var security=f.access.experimentalWebSecurity(attempts,identity -> true,System::currentTimeMillis);
+                var security=f.access.experimentalWebSecurity(attempts,new ModerationLedger(),identity -> true,System::currentTimeMillis);
                 var peer=java.net.InetAddress.getLoopbackAddress();
                 var proof=security.prepare("Alice","secret123",null,peer);
                 var verified=security.consume(security.prepare("Alice","secret123",null,peer));
@@ -257,7 +257,7 @@ class ExperimentalGameBindingsIntegrationTest {
                 var code=new java.util.concurrent.atomic.AtomicReference<String>();
                 f.access.registerVkCodeDelivery((recipient,name,value,purpose,ack) -> { code.set(value); ack.accept(true); });
                 f.access.onPlayerJoin(f.player); f.access.handleLoginCommand(f.player,"secret123");
-                var security=f.access.experimentalWebSecurity(attempts,identity -> true,System::currentTimeMillis);
+                var security=f.access.experimentalWebSecurity(attempts,new ModerationLedger(),identity -> true,System::currentTimeMillis);
                 var peer=java.net.InetAddress.getLoopbackAddress();
                 var verified=security.consume(security.prepare("Alice","secret123",null,peer)); assertNotNull(verified);
                 assertTrue(f.access.requestVkTwoFactor(f.player,77,true));

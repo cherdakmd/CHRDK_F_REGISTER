@@ -87,7 +87,7 @@ public final class WebCoreTestBridge implements AutoCloseable {
         private final VkSecondFactor vk;
         private final ExperimentalVkGate vkGate;
         private ExperimentalVkGate.Change pendingChange;
-        private final java.util.concurrent.atomic.AtomicBoolean banned=new java.util.concurrent.atomic.AtomicBoolean();
+        private final ModerationLedger moderation=new ModerationLedger();
         private final java.util.concurrent.atomic.AtomicLong clock=new java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis());
         private final ExperimentalCoreWebSecurity security;
         private final AuthThrottle throttle;
@@ -102,8 +102,8 @@ public final class WebCoreTestBridge implements AutoCloseable {
             yaml.set("auth.captcha-after-attempts",0);
             var config=PluginConfig.fromBukkitConfig(yaml);
             throttle=new AuthThrottle(store,() -> config);
-            security=new ExperimentalCoreWebSecurity(store,throttle,journal,vkGate,() -> config,
-                    identity -> !banned.get(),clock::get);
+            security=new ExperimentalCoreWebSecurity(store,throttle,journal,vkGate,moderation,() -> config,
+                    identity -> true,clock::get);
         }
         public final class Evidence {
             private final ExperimentalCoreWebSecurity.Verified value;
@@ -130,7 +130,10 @@ public final class WebCoreTestBridge implements AutoCloseable {
             if (value && pendingChange==null) pendingChange=vkGate.begin("Alice");
             else if (!value && pendingChange!=null) { vkGate.end(pendingChange); pendingChange=null; }
         }
-        public void banned(boolean value) { banned.set(value); }
+        public void banned(boolean value) {
+            if (value) moderation.ban("Alice","test","Admin",clock.get());
+            else moderation.unban("Alice","Admin",clock.get());
+        }
         public void changeVk(boolean enable) {
             var session=UUID.randomUUID();
             var purpose=enable ? VkSecondFactor.Purpose.ENABLE : VkSecondFactor.Purpose.DISABLE;

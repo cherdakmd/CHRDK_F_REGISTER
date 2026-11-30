@@ -287,7 +287,7 @@ class ForumCoreIntegrationTest {
                 assertTrue(loggedOut.startsWith("HTTP/1.1 200"));
                 assertTrue(loggedOut.contains("Set-Cookie: "+WebSessionCookie.clear()));
                 assertTrue(httpsRequest(client,server.port(),raw).startsWith("HTTP/1.1 403"));
-                // One live session at a time. The ban/pending values are simulated.
+                // One live session at a time. VK pending is simulated; the ban uses an isolated real ledger.
                 String second=httpsRequest(client,server.port(),loginRaw);
                 assertTrue(second.startsWith("HTTP/1.1 200"));
                 String cookie2=cookieFrom(second), csrf2=csrfFrom(second);

@@ -1858,9 +1858,9 @@ public final class AccessManager {
     public boolean vkLoginPending(Player player) { return vkLoginSuccess.containsKey(player.getUniqueId()); }
     public boolean vkTwoFactorEnabled(String name) { return vkFactor.required(name) || vkChangesInFlight.contains(VkSecondFactor.key(name)); }
     // Internal test-only construction; not a Bukkit service or a production gateway.
-    ExperimentalCoreWebSecurity experimentalWebSecurity(ExperimentalWebAttemptJournal journal,
+    ExperimentalCoreWebSecurity experimentalWebSecurity(ExperimentalWebAttemptJournal journal, ModerationLedger moderation,
             java.util.function.Predicate<RegistrationStore.WebVerifiedIdentity> bans, java.util.function.LongSupplier clock) {
-        return new ExperimentalCoreWebSecurity(store,throttle,journal,experimentalVkGate,this::config,bans,clock);
+        return new ExperimentalCoreWebSecurity(store,throttle,journal,experimentalVkGate,moderation,this::config,bans,clock);
     }
 
     private void issueVkCode(Player player, VkSecondFactor.Purpose purpose, long recipient) {
