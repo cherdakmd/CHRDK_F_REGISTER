@@ -91,6 +91,40 @@ class WebSessionsTest {
             assertEquals(1, successes);
         }
     }
+    @Test void refreshSupportsTabsAndBoundsTheirCsrfSecrets() {
+        try (var sessions=sessions(2,2)) {
+            var issued=sessions.issue(alice,Duration.ofHours(1));
+            var first=sessions.refreshCsrf(issued.sessionToken(),p -> true);
+            assertNotNull(first); assertEquals(alice,first.principal());
+            assertFalse(first.toString().contains(first.csrfToken()));
+            assertTrue(sessions.verifyCsrf(issued.sessionToken(),issued.csrfToken()));
+            assertTrue(sessions.verifyCsrf(issued.sessionToken(),first.csrfToken()));
+            for (int i=0;i<6;i++) assertNotNull(sessions.refreshCsrf(issued.sessionToken(),p -> true));
+            assertTrue(sessions.verifyCsrf(issued.sessionToken(),issued.csrfToken()));
+            var latest=sessions.refreshCsrf(issued.sessionToken(),p -> true);
+            assertFalse(sessions.verifyCsrf(issued.sessionToken(),issued.csrfToken()));
+            assertTrue(sessions.verifyCsrf(issued.sessionToken(),first.csrfToken()));
+            assertFalse(sessions.revokeWithCsrf(issued.sessionToken(),issued.csrfToken()));
+            assertTrue(sessions.revokeWithCsrf(issued.sessionToken(),latest.csrfToken()));
+            assertNull(sessions.refreshCsrf(issued.sessionToken(),p -> true));
+        }
+    }
+    @Test void refreshFailsIfRevokedOrExpiredDuringVerification() throws Exception {
+        try (var sessions=sessions(2,2); var executor=Executors.newSingleThreadExecutor()) {
+            var issued=sessions.issue(alice,Duration.ofSeconds(10));
+            var started=new CountDownLatch(1); var release=new CountDownLatch(1);
+            var refresh=executor.submit(() -> sessions.refreshCsrf(issued.sessionToken(),p -> {
+                started.countDown(); return release.await(5,TimeUnit.SECONDS);
+            }));
+            assertTrue(started.await(5,TimeUnit.SECONDS)); sessions.revoke(issued.sessionToken()); release.countDown();
+            assertNull(refresh.get(5,TimeUnit.SECONDS));
+            var another=sessions.issue(alice,Duration.ofSeconds(10));
+            assertNull(sessions.refreshCsrf(another.sessionToken(),p -> false));
+            assertNull(sessions.refreshCsrf(another.sessionToken(),p -> { throw new IllegalStateException(); }));
+            time.set(Duration.ofSeconds(10).toNanos());
+            assertNull(sessions.refreshCsrf(another.sessionToken(),p -> true));
+        }
+    }
     @Test void restartOrCloseRevokesAll() {
         var sessions = sessions(2, 2);
         var issued = sessions.issue(alice, Duration.ofHours(1));

@@ -165,7 +165,8 @@ class ForumCoreIntegrationTest {
                 var proof=core.prepareLogin(name,pass,totp);
                 return core.complete(proof,identity -> sessions.issue(principal(identity),ttl));
             },Duration.ofHours(1),Duration.ofDays(1));
-            try (var server=new ReadOnlyHttpServer(listener,target -> null,api(store,core,sessions,null),loginApi,5000,3000)) {
+            var sessionApi=new WebSessionApi(new WebOriginPolicy("https://example.org"),sessions,p -> valid(core,p));
+            try (var server=new ReadOnlyHttpServer(listener,target -> null,api(store,core,sessions,null),loginApi,sessionApi,5000,3000)) {
                 server.start();
                 String loginBody="{\"name\":\"Alice\",\"password\":\"secret\",\"totp\":\"\",\"remember\":false}";
                 String loginRaw="POST /api/auth/login HTTP/1.1\r\nHost: example.org\r\nOrigin: https://example.org\r\nContent-Type: application/json\r\nContent-Length: "+loginBody.length()+"\r\n\r\n"+loginBody;
@@ -178,13 +179,30 @@ class ForumCoreIntegrationTest {
                 assertTrue(cookie.contains("; Secure; HttpOnly; SameSite=Strict"));
                 String csrf=JsonParser.parseString(result.substring(result.indexOf("\r\n\r\n")+4)).getAsJsonObject().get("csrf").getAsString();
                 assertFalse(result.substring(result.indexOf("\r\n\r\n")+4).contains(cookie.split(";",2)[0]));
+                String sessionRaw="POST /api/auth/session HTTP/1.1\r\nHost: example.org\r\nOrigin: https://example.org\r\nCookie: "+cookie.split(";",2)[0]+"\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}";
+                String restored=httpsRequest(client,server.port(),sessionRaw);
+                assertTrue(restored.startsWith("HTTP/1.1 200"));
+                var restoredJson=JsonParser.parseString(restored.substring(restored.indexOf("\r\n\r\n")+4)).getAsJsonObject();
+                assertEquals("Alice",restoredJson.get("name").getAsString());
+                String restoredCsrf=restoredJson.get("csrf").getAsString();
                 String body="{\"action\":\"create\",\"category\":\"IDEAS\",\"title\":\"TLS forum\",\"body\":\"Saved\"}";
                 String raw="POST /api/forum/actions HTTP/1.1\r\nHost: example.org\r\nOrigin: https://example.org\r\nCookie: "+cookie.split(";",2)[0]+
                         "\r\nX-CSRF-Token: "+csrf+"\r\nContent-Type: application/json\r\nContent-Length: "+body.length()+"\r\n\r\n"+body;
                 assertTrue(httpsRequest(client,server.port(),raw).startsWith("HTTP/1.1 200"));
                 assertTrue(store.publicJson().contains("TLS forum"));
-                core.changePassword();
+                String logoutRaw=sessionRaw.replace("/api/auth/session", "/api/auth/logout")
+                        .replace("Content-Type:", "X-CSRF-Token: "+restoredCsrf+"\r\nContent-Type:");
+                String loggedOut=httpsRequest(client,server.port(),logoutRaw);
+                assertTrue(loggedOut.startsWith("HTTP/1.1 200"));
+                assertTrue(loggedOut.contains("Set-Cookie: "+WebSessionCookie.clear()));
                 assertTrue(httpsRequest(client,server.port(),raw).startsWith("HTTP/1.1 403"));
+                String second=httpsRequest(client,server.port(),loginRaw);
+                assertTrue(second.startsWith("HTTP/1.1 200"));
+                String cookie2=second.lines().filter(line -> line.startsWith("Set-Cookie: ")).findFirst().orElseThrow().substring("Set-Cookie: ".length()).split(";",2)[0];
+                String csrf2=JsonParser.parseString(second.substring(second.indexOf("\r\n\r\n")+4)).getAsJsonObject().get("csrf").getAsString();
+                String secondRaw=raw.replace(cookie.split(";",2)[0],cookie2).replace(csrf,csrf2);
+                core.changePassword();
+                assertTrue(httpsRequest(client,server.port(),secondRaw).startsWith("HTTP/1.1 403"));
                 assertEquals(1,JsonParser.parseString(store.publicJson()).getAsJsonObject().get("totalTopics").getAsInt());
             }
         }

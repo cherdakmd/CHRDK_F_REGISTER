@@ -39,6 +39,7 @@ final class ReadOnlyHttpServer implements AutoCloseable {
     private final Function<String, Response> router;
     private final ForumActionApi forumActions;
     private final WebLoginApi loginApi;
+    private final WebSessionApi sessionApi;
     private final long lifetimeMillis;
     private final int idleTimeoutMillis;
     private final ThreadPoolExecutor workers;
@@ -55,24 +56,30 @@ final class ReadOnlyHttpServer implements AutoCloseable {
         this(bind(address, port), router, lifetimeMillis, idleTimeoutMillis);
     }
     ReadOnlyHttpServer(ServerSocket boundListener, Function<String, Response> router) {
-        this(boundListener, router, null, null, LIFETIME_MILLIS, 3000);
+        this(boundListener, router, null, null, null, LIFETIME_MILLIS, 3000);
     }
     ReadOnlyHttpServer(ServerSocket boundListener, Function<String, Response> router, long lifetimeMillis, int idleTimeoutMillis) {
-        this(boundListener, router, null, null, lifetimeMillis, idleTimeoutMillis);
+        this(boundListener, router, null, null, null, lifetimeMillis, idleTimeoutMillis);
     }
     /** Internal HTTPS ingress, not installed in WebPlugin until the real security fence exists. */
     ReadOnlyHttpServer(javax.net.ssl.SSLServerSocket boundListener, Function<String, Response> router,
                        ForumActionApi forumActions, long lifetimeMillis, int idleTimeoutMillis) {
-        this((ServerSocket) boundListener, router, java.util.Objects.requireNonNull(forumActions), null, lifetimeMillis, idleTimeoutMillis);
+        this((ServerSocket) boundListener, router, java.util.Objects.requireNonNull(forumActions), null, null, lifetimeMillis, idleTimeoutMillis);
     }
     /** Separate TLS ingress; not used by WebPlugin. Both gates need production implementations. */
     ReadOnlyHttpServer(javax.net.ssl.SSLServerSocket boundListener, Function<String, Response> router,
                        ForumActionApi forumActions, WebLoginApi loginApi, long lifetimeMillis, int idleTimeoutMillis) {
         this((ServerSocket) boundListener, router, java.util.Objects.requireNonNull(forumActions),
-                java.util.Objects.requireNonNull(loginApi), lifetimeMillis, idleTimeoutMillis);
+                java.util.Objects.requireNonNull(loginApi), null, lifetimeMillis, idleTimeoutMillis);
     }
-    private ReadOnlyHttpServer(ServerSocket boundListener, Function<String, Response> router, ForumActionApi forumActions, WebLoginApi loginApi, long lifetimeMillis, int idleTimeoutMillis) {
-        if ((forumActions != null || loginApi != null) && !(boundListener instanceof javax.net.ssl.SSLServerSocket)) {
+    /** All gates remain disabled in WebPlugin until production integration is safe. */
+    ReadOnlyHttpServer(javax.net.ssl.SSLServerSocket boundListener, Function<String, Response> router,
+                       ForumActionApi forumActions, WebLoginApi loginApi, WebSessionApi sessionApi, long lifetimeMillis, int idleTimeoutMillis) {
+        this((ServerSocket) boundListener, router, java.util.Objects.requireNonNull(forumActions),
+                java.util.Objects.requireNonNull(loginApi), java.util.Objects.requireNonNull(sessionApi), lifetimeMillis, idleTimeoutMillis);
+    }
+    private ReadOnlyHttpServer(ServerSocket boundListener, Function<String, Response> router, ForumActionApi forumActions, WebLoginApi loginApi, WebSessionApi sessionApi, long lifetimeMillis, int idleTimeoutMillis) {
+        if ((forumActions != null || loginApi != null || sessionApi != null) && !(boundListener instanceof javax.net.ssl.SSLServerSocket)) {
             if (boundListener != null) try { boundListener.close(); } catch (IOException ignored) { }
             throw new IllegalArgumentException("Forum actions require direct TLS");
         }
@@ -85,6 +92,7 @@ final class ReadOnlyHttpServer implements AutoCloseable {
         this.router=router;
         this.forumActions=forumActions;
         this.loginApi=loginApi;
+        this.sessionApi=sessionApi;
         this.listener=boundListener;
         workers = new ThreadPoolExecutor(4,4,0,TimeUnit.SECONDS,new ArrayBlockingQueue<>(16),r -> daemon(r,"chrdk-web-client"));
         deadlines = Executors.newSingleThreadScheduledExecutor(r -> daemon(r,"chrdk-web-deadline"));
@@ -124,7 +132,9 @@ final class ReadOnlyHttpServer implements AutoCloseable {
             if (request.length!=3 || !request[2].equals("HTTP/1.1") && !request[2].equals("HTTP/1.0") || !request[1].startsWith("/") || request[1].startsWith("//") || request[1].indexOf('#')>=0 || request[1].length()>2048) { write(socket,error(400,"Bad request")); return; }
             boolean forumPost=request[0].equals("POST") && forumActions!=null && request[1].equals("/api/forum/actions");
             boolean loginPost=request[0].equals("POST") && loginApi!=null && request[1].equals("/api/auth/login");
-            boolean post=forumPost || loginPost;
+            boolean sessionPost=request[0].equals("POST") && sessionApi!=null
+                    && (request[1].equals("/api/auth/session") || request[1].equals("/api/auth/logout"));
+            boolean post=forumPost || loginPost || sessionPost;
             if (!request[0].equals("GET") && !post) { write(socket,error(405,"Method not allowed")); return; }
             if (post && (!(socket instanceof javax.net.ssl.SSLSocket) || !request[2].equals("HTTP/1.1"))) { write(socket,error(403,"Forbidden")); return; }
             Map<String,String> headers=new java.util.HashMap<>();
@@ -148,12 +158,16 @@ final class ReadOnlyHttpServer implements AutoCloseable {
             // One canonical length, no chunking/compression; read only within the configured deadline.
             if (length == null || !length.matches("[1-9][0-9]{0,4}")) { write(socket,error(400,"Bad request")); return; }
             int size=Integer.parseInt(length);
-            if (size>(loginPost ? WebLoginApi.MAX_BODY : ForumActionApi.MAX_BODY)) { write(socket,error(400,"Bad request")); return; }
+            if (size>(loginPost ? WebLoginApi.MAX_BODY : sessionPost ? WebSessionApi.MAX_BODY : ForumActionApi.MAX_BODY)) { write(socket,error(400,"Bad request")); return; }
             byte[] body=socket.getInputStream().readNBytes(size);
             if (body.length!=size) { write(socket,error(400,"Bad request")); return; }
             try {
                 if (loginPost) {
                     var result=loginApi.post(new WebLoginApi.Request(true,headerValues(headers,"origin"),headers.get("content-type"),body,socket.getInetAddress()));
+                    write(socket,new Response(result.status(),"application/json; charset=utf-8",result.json().getBytes(StandardCharsets.UTF_8),result.setCookie()));
+                } else if (sessionPost) {
+                    var result=sessionApi.post(request[1].equals("/api/auth/logout"),new WebSessionApi.Request(true,
+                            headerValues(headers,"origin"),headerValues(headers,"cookie"),headerValues(headers,"x-csrf-token"),headers.get("content-type"),body));
                     write(socket,new Response(result.status(),"application/json; charset=utf-8",result.json().getBytes(StandardCharsets.UTF_8),result.setCookie()));
                 } else {
                     var result=forumActions.post(new ForumActionApi.Request(true, headerValues(headers,"origin"), headerValues(headers,"cookie"),

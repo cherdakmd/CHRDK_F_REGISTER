@@ -20,7 +20,7 @@ import java.util.function.LongSupplier;
  * This class is not exposed by the current read-only HTTP server.
  */
 final class WebSessions implements AutoCloseable {
-    private static final int TOKEN_BYTES = 32;
+    private static final int TOKEN_BYTES = 32, MAX_CSRF_TOKENS = 8;
     private static final Duration MAX_TTL = Duration.ofDays(30);
     private static final Base64.Encoder ENCODER = Base64.getUrlEncoder().withoutPadding();
     private static final Base64.Decoder DECODER = Base64.getUrlDecoder();
@@ -51,7 +51,17 @@ final class WebSessions implements AutoCloseable {
         String csrfToken() { return csrfToken; }
         @Override public String toString() { return "Issued[redacted]"; }
     }
-    private record Entry(Principal principal, long createdAt, long ttlNanos, byte[] csrfHash) { }
+    /** Returned only to an authenticated same-origin caller; never logged. */
+    static final class Refreshed {
+        private final Principal principal;
+        private final String csrfToken;
+        private Refreshed(Principal principal, String csrfToken) { this.principal=principal; this.csrfToken=csrfToken; }
+        Principal principal() { return principal; }
+        String csrfToken() { return csrfToken; }
+        @Override public String toString() { return "Refreshed[redacted]"; }
+    }
+    // Access to this bounded collection is always under the session monitor.
+    private record Entry(Principal principal, long createdAt, long ttlNanos, java.util.ArrayDeque<byte[]> csrfHashes) { }
 
     WebSessions(int maxSessions, int maxPerAccount) {
         this(maxSessions, maxPerAccount, new SecureRandom(), System::nanoTime);
@@ -74,7 +84,8 @@ final class WebSessions implements AutoCloseable {
         for (int attempts=0; attempts<4; attempts++) {
             String token=token(), csrf=token(); String key=hashToken(token);
             if (token.equals(csrf) || entries.containsKey(key)) continue;
-            entries.put(key, new Entry(principal, now, duration, digest(csrf)));
+            var hashes = new java.util.ArrayDeque<byte[]>(); hashes.add(digest(csrf));
+            entries.put(key, new Entry(principal, now, duration, hashes));
             return new Issued(token, csrf);
         }
         throw new IllegalStateException("Could not allocate unique session");
@@ -107,7 +118,48 @@ final class WebSessions implements AutoCloseable {
         String key=hashToken(sessionToken); if (key == null) return false;
         Entry entry=entries.get(key);
         if (entry == null || expired(entry, clock.getAsLong())) { entries.remove(key); return false; }
-        return MessageDigest.isEqual(entry.csrfHash(), digest(csrfToken));
+        byte[] candidate=digest(csrfToken);
+        boolean matched=false;
+        for (byte[] hash : entry.csrfHashes()) matched |= MessageDigest.isEqual(hash, candidate);
+        return matched;
+    }
+    /**
+     * Recover a fresh CSRF secret after page reload. The verifier runs without the
+     * session lock. Recheck expiry/revocation before returning. This is NOT a write
+     * authorization: every forum operation must still use its full Core fence.
+     * At most eight recent page tokens survive, so active tabs do not immediately
+     * invalidate one another; the oldest must refresh again after eviction.
+     */
+    Refreshed refreshCsrf(String token, AccountVerifier verifier) {
+        Objects.requireNonNull(verifier, "verifier");
+        String key=hashToken(token); if (key==null) return null;
+        Entry entry;
+        synchronized (this) {
+            if (closed) return null;
+            entry=entries.get(key);
+            if (entry==null || expired(entry,clock.getAsLong())) { entries.remove(key); return null; }
+        }
+        try { if (!verifier.isValid(entry.principal())) return null; }
+        catch (Exception unavailable) { return null; }
+        synchronized (this) {
+            if (closed || entries.get(key)!=entry || expired(entry,clock.getAsLong())) return null;
+            for (int i=0; i<4; i++) {
+                String csrf=token(); byte[] hash=digest(csrf);
+                if (csrf.equals(token)) continue;
+                boolean exists=false;
+                for (byte[] previous : entry.csrfHashes()) exists |= MessageDigest.isEqual(previous,hash);
+                if (exists) continue;
+                if (entry.csrfHashes().size()>=MAX_CSRF_TOKENS) entry.csrfHashes().removeFirst();
+                entry.csrfHashes().addLast(hash);
+                return new Refreshed(entry.principal(),csrf);
+            }
+            throw new IllegalStateException("Could not allocate CSRF secret");
+        }
+    }
+    /** Logout must serialize with a forum fence which also holds the session monitor. */
+    synchronized boolean revokeWithCsrf(String sessionToken, String csrfToken) {
+        if (!verifyCsrf(sessionToken,csrfToken)) return false;
+        revoke(sessionToken); return true;
     }
     synchronized void revoke(String token) {
         String key=hashToken(token); if (key != null) entries.remove(key);

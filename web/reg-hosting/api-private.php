@@ -56,23 +56,15 @@ if (!in_array($_SERVER['HTTPS'] ?? '', ['on', '1'], true)
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') reject(405);
 $route = $_SERVER['QUERY_STRING'] ?? '';
 if ($route === 'route=login') { $path = '/api/auth/login'; $maxBody = 4096; }
-elseif ($route === 'route=forum') { $path = '/api/forum/actions'; $maxBody = 24000; }
-else reject(400);
-if (!function_exists('curl_init') || !function_exists('curl_setopt_array')) reject(503);
-if (strtolower($_SERVER['CONTENT_TYPE'] ?? '') !== 'application/json'
-    || isset($_SERVER['HTTP_TRANSFER_ENCODING']) || isset($_SERVER['HTTP_CONTENT_ENCODING'])
-    || isset($_SERVER['HTTP_EXPECT'])) reject(400);
-$length = $_SERVER['CONTENT_LENGTH'] ?? '';
-if (!is_string($length) || !preg_match('/^[1-9][0-9]{0,4}$/D', $length) || (int)$length > $maxBody) reject(400);
-$body = file_get_contents('php://input', false, null, 0, $maxBody + 1);
-if (!is_string($body) || strlen($body) !== (int)$length || strlen($body) > $maxBody) reject(400);
-$headers = ['Accept: application/json', 'Content-Type: application/json', 'Origin: ' . PUBLIC_ORIGIN, 'Connection: close', 'Expect:'];
-if ($route === 'route=forum') {
+elseif ($route !== 'route=login') {
     $token = session_cookie($_SERVER['HTTP_COOKIE'] ?? '');
-    $csrf = $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';
-    if ($token === null || !is_string($csrf) || !token_ok($csrf)) reject(403);
+    if ($token === null) reject(403);
     $headers[] = 'Cookie: ' . COOKIE_NAME . '=' . $token;
-    $headers[] = 'X-CSRF-Token: ' . $csrf;
+    if ($route !== 'route=session') {
+        $csrf = $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';
+        if (!is_string($csrf) || !token_ok($csrf)) reject(403);
+        $headers[] = 'X-CSRF-Token: ' . $csrf;
+    }
 }
 $ch = curl_init(UPSTREAM . $path);
 if ($ch === false) reject(503);
@@ -114,6 +106,14 @@ if ($route === 'route=login' && $status === 200) {
     if (count($cookies) !== 1 || !allowed_set_cookie($cookies[0]) || count($data) !== 2
         || !isset($data['csrf']) || !is_string($data['csrf']) || !token_ok($data['csrf'])) reject(503);
     header('Set-Cookie: ' . $cookies[0], false);
+} elseif ($route === 'route=logout' && $status === 200) {
+    if (count($data) !== 1 || count($cookies) !== 1
+        || $cookies[0] !== COOKIE_NAME . '=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0') reject(503);
+    header('Set-Cookie: ' . $cookies[0], false);
 } elseif ($cookies) reject(503);
+if ($route === 'route=session' && $status === 200) {
+    if (count($data) !== 3 || !isset($data['csrf'], $data['name']) || !is_string($data['csrf']) || !token_ok($data['csrf'])
+        || !is_string($data['name']) || !preg_match('/^[A-Za-z0-9_]{1,16}$/D', $data['name'])) reject(503);
+}
 http_response_code($status);
 echo $response;

@@ -31,6 +31,7 @@ class Upstream(BaseHTTPRequestHandler):
             self.send_response(302); self.send_header('Location','https://example.invalid/'); self.send_header('Content-Length','0'); self.end_headers(); return
         status=200; payload={'ok':True}
         if self.path=='/api/auth/login': payload['csrf']=CSRF
+        if self.path=='/api/auth/session': payload.update({'csrf':CSRF,'name':'Alice'})
         if self.server.mode=='failure': status=403; payload={'ok':False}
         data=json.dumps(payload).encode()
         self.send_response(status); self.send_header('Content-Type','application/json')
@@ -39,6 +40,10 @@ class Upstream(BaseHTTPRequestHandler):
             if self.server.mode=='badcookie': cookie+='; Domain=example.org'
             self.send_header('Set-Cookie',cookie)
             if self.server.mode=='twocookies': self.send_header('Set-Cookie',cookie)
+        if self.path=='/api/auth/logout' and status==200:
+            cleared='__Host-chrdk_session=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0'
+            if self.server.mode=='badclear': cleared+='; Domain=evil.test'
+            self.send_header('Set-Cookie',cleared)
         if self.server.mode=='bad-forum-cookie': self.send_header('Set-Cookie',COOKIE+'; Path=/; Secure; HttpOnly; SameSite=Strict')
         self.send_header('Content-Length',str(len(data))); self.end_headers(); self.wfile.write(data)
     def log_message(self,*args): pass
@@ -120,6 +125,20 @@ class PrivateBridgeTest(unittest.TestCase):
         for h in ({'Cookie':COOKIE+'; '+COOKIE,'X-CSRF-Token':CSRF}, {'Cookie':COOKIE,'X-CSRF-Token':'invalid'}, {'X-CSRF-Token':CSRF}):
             self.assertEqual(self.request(route='forum',headers=h)[0],403)
         self.assertEqual(len(self.backend.seen),1)
+    def test_session_refresh_and_logout_forward_cookie_and_require_csrf_for_logout(self):
+        status,headers,body=self.request(route='session',body=b'{}',headers={'Cookie':COOKIE})
+        self.assertEqual(status,200); self.assertEqual(json.loads(body),{'ok':True,'name':'Alice','csrf':CSRF})
+        self.assertNotIn('Set-Cookie',headers)
+        path,forwarded,_=self.backend.seen[-1]; forwarded={k.lower():v for k,v in forwarded.items()}
+        self.assertEqual(path,'/api/auth/session'); self.assertEqual(forwarded['cookie'],COOKIE); self.assertNotIn('x-csrf-token',forwarded)
+        self.assertEqual(self.request(route='session',body=b'{}')[0],403)
+        self.assertEqual(self.request(route='logout',body=b'{}',headers={'Cookie':COOKIE})[0],403)
+        status,headers,body=self.request(route='logout',body=b'{}',headers={'Cookie':COOKIE,'X-CSRF-Token':CSRF})
+        self.assertEqual(status,200); self.assertEqual(json.loads(body),{'ok':True})
+        self.assertEqual(headers['Set-Cookie'],'__Host-chrdk_session=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0')
+        self.backend.mode='badclear'
+        status,headers,_=self.request(route='logout',body=b'{}',headers={'Cookie':COOKIE,'X-CSRF-Token':CSRF})
+        self.assertEqual(status,503); self.assertNotIn('Set-Cookie',headers)
     def test_default_disabled_http_origin_host_and_input_fail_closed(self):
         self.assertEqual(self.request('disabled')[0],503)
         self.assertEqual(self.request('plain-front',headers={'X-Forwarded-Proto':'https'})[0],403)
