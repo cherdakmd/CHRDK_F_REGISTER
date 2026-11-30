@@ -85,7 +85,8 @@ public final class WebCoreTestBridge implements AutoCloseable {
     public final class CompositeSecurity implements AutoCloseable {
         private final ExperimentalWebAttemptJournal journal;
         private final VkSecondFactor vk;
-        private final java.util.concurrent.atomic.AtomicBoolean pending=new java.util.concurrent.atomic.AtomicBoolean();
+        private final ExperimentalVkGate vkGate;
+        private ExperimentalVkGate.Change pendingChange;
         private final java.util.concurrent.atomic.AtomicBoolean banned=new java.util.concurrent.atomic.AtomicBoolean();
         private final java.util.concurrent.atomic.AtomicLong clock=new java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis());
         private final ExperimentalCoreWebSecurity security;
@@ -95,13 +96,14 @@ public final class WebCoreTestBridge implements AutoCloseable {
             // Explicit test-only provisioning/reopen; not a deployment lifecycle.
             journal=reopen ? ExperimentalWebAttemptJournal.openExisting(directory) : ExperimentalWebAttemptJournal.createNew(directory);
             vk=new VkSecondFactor(coreFolder,Logger.getAnonymousLogger());
+            vkGate=new ExperimentalVkGate(vk,java.util.concurrent.ConcurrentHashMap.newKeySet());
             var yaml=new org.bukkit.configuration.file.YamlConfiguration();
             yaml.set("auth.brute-force.backoff-seconds",java.util.List.of(0));
             yaml.set("auth.captcha-after-attempts",0);
             var config=PluginConfig.fromBukkitConfig(yaml);
             throttle=new AuthThrottle(store,() -> config);
-            security=new ExperimentalCoreWebSecurity(store,throttle,journal,vk,() -> config,
-                    name -> pending.get(), identity -> !banned.get(),clock::get);
+            security=new ExperimentalCoreWebSecurity(store,throttle,journal,vkGate,() -> config,
+                    identity -> !banned.get(),clock::get);
         }
         public final class Evidence {
             private final ExperimentalCoreWebSecurity.Verified value;
@@ -124,7 +126,10 @@ public final class WebCoreTestBridge implements AutoCloseable {
         public void simulateGameThrottleSuccess(java.net.InetAddress peer) { throttle.registerSuccess("Alice",peer.getHostAddress()); }
         public void testClock(long millis) { clock.set(millis); }
         public String testCode(String secret,long millis) { return TotpService.generateCode(secret,millis); }
-        public void pending(boolean value) { pending.set(value); }
+        public synchronized void pending(boolean value) {
+            if (value && pendingChange==null) pendingChange=vkGate.begin("Alice");
+            else if (!value && pendingChange!=null) { vkGate.end(pendingChange); pendingChange=null; }
+        }
         public void banned(boolean value) { banned.set(value); }
         public void changeVk(boolean enable) {
             var session=UUID.randomUUID();
@@ -133,7 +138,10 @@ public final class WebCoreTestBridge implements AutoCloseable {
             if (issued==null) throw new AssertionError("Cannot issue test VK code");
             vk.delivered(issued.ticket,true);
             var ticket=vk.verify("Alice",session,purpose,issued.code,vkTime+1);
-            if (ticket==null || !vk.commit(ticket)) throw new AssertionError("Cannot change test VK state");
+            var change=vkGate.begin("Alice");
+            if (change==null) throw new AssertionError("VK already pending");
+            try { if (ticket==null || !vk.commit(ticket)) throw new AssertionError("Cannot change test VK state"); }
+            finally { vkGate.end(change); }
             vkTime+=31_000;
         }
         @Override public void close() throws IOException { journal.close(); }

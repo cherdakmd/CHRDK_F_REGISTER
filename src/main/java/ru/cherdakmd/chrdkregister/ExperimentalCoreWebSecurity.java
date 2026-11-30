@@ -11,16 +11,15 @@ import java.util.function.Supplier;
 
 /**
  * Isolated Core integration under development. NOT a Bukkit service or production login.
- * VK pending changes, bans, the shared game throttle, session issuance and publication
- * are not atomically serialized with this class. Never expose it to real web traffic.
+ * Bans, the shared game throttle, session issuance and publication are not atomically
+ * serialized with this class. Never expose it to real web traffic.
  */
 final class ExperimentalCoreWebSecurity {
     private final RegistrationStore store;
     private final AuthThrottle throttle;
     private final ExperimentalWebAttemptJournal attempts;
-    private final VkSecondFactor vk;
+    private final ExperimentalVkGate vk;
     private final Supplier<PluginConfig> config;
-    private final Predicate<String> vkChangePending;
     private final Predicate<RegistrationStore.WebVerifiedIdentity> externalAllowed;
     private final LongSupplier clock;
     private final Set<String> active=new HashSet<>();
@@ -30,10 +29,10 @@ final class ExperimentalCoreWebSecurity {
         private final ExperimentalCoreWebSecurity owner;
         private final RegistrationStore.WebCredentialProof core;
         private boolean consumed;
-        private final VkSecondFactor.ExperimentalWebClear vk;
+        private final ExperimentalVkGate.Clear vk;
         private final String name, peer;
         private final PluginConfig config;
-        private Proof(ExperimentalCoreWebSecurity owner,RegistrationStore.WebCredentialProof core,VkSecondFactor.ExperimentalWebClear vk,String name,String peer,PluginConfig config) {
+        private Proof(ExperimentalCoreWebSecurity owner,RegistrationStore.WebCredentialProof core,ExperimentalVkGate.Clear vk,String name,String peer,PluginConfig config) {
             this.owner=owner; this.core=core; this.vk=vk; this.name=name; this.peer=peer; this.config=config;
         }
         @Override public String toString() { return "CoreWebProof[redacted]"; }
@@ -41,20 +40,20 @@ final class ExperimentalCoreWebSecurity {
     static final class Verified {
         private final ExperimentalCoreWebSecurity owner;
         private final RegistrationStore.WebVerifiedIdentity identity;
-        private final VkSecondFactor.ExperimentalWebClear vk;
+        private final ExperimentalVkGate.Clear vk;
         private final PluginConfig config;
-        private Verified(ExperimentalCoreWebSecurity owner,RegistrationStore.WebVerifiedIdentity identity,VkSecondFactor.ExperimentalWebClear vk,PluginConfig config) {
+        private Verified(ExperimentalCoreWebSecurity owner,RegistrationStore.WebVerifiedIdentity identity,ExperimentalVkGate.Clear vk,PluginConfig config) {
             this.owner=owner; this.identity=identity; this.vk=vk; this.config=config;
         }
         RegistrationStore.WebVerifiedIdentity identity() { return identity; }
         @Override public String toString() { return "CoreWebVerified[redacted]"; }
     }
-    ExperimentalCoreWebSecurity(RegistrationStore store, AuthThrottle throttle, ExperimentalWebAttemptJournal attempts, VkSecondFactor vk,
-                                Supplier<PluginConfig> config, Predicate<String> vkChangePending,
+    ExperimentalCoreWebSecurity(RegistrationStore store, AuthThrottle throttle, ExperimentalWebAttemptJournal attempts, ExperimentalVkGate vk,
+                                Supplier<PluginConfig> config,
                                 Predicate<RegistrationStore.WebVerifiedIdentity> externalAllowed, LongSupplier clock) {
         this.store=Objects.requireNonNull(store); this.throttle=Objects.requireNonNull(throttle);
         this.attempts=Objects.requireNonNull(attempts); this.vk=Objects.requireNonNull(vk);
-        this.config=Objects.requireNonNull(config); this.vkChangePending=Objects.requireNonNull(vkChangePending);
+        this.config=Objects.requireNonNull(config);
         this.externalAllowed=Objects.requireNonNull(externalAllowed); this.clock=Objects.requireNonNull(clock);
     }
     /** Peer must be authenticated by the transport; forwarded headers are not evidence. */
@@ -67,8 +66,8 @@ final class ExperimentalCoreWebSecurity {
         try {
             PluginConfig policy=config.get(); long now=clock.getAsLong();
             if (policy==null || now<0 || !attempts.reserve(name,peer,now) || !preflight(name,address,policy,now)) return null;
-            var vkClear=vk.experimentalWebClear(name);
-            if (vkClear==null || vkChangePending.test(key)) return null;
+            var vkClear=vk.snapshot(name);
+            if (vkClear==null) return null;
             // Actual password and, when configured, replay-protected TOTP in Core.
             var core=store.createExperimentalWebProof(name,password,totp,now,policy.totpWindowSteps());
             if (core==null) {
@@ -91,7 +90,7 @@ final class ExperimentalCoreWebSecurity {
             attempts.ensureUsable();
             long now=clock.getAsLong();
             if (now<0 || config.get()!=proof.config || !preflight(proof.name,proof.peer,proof.config,now)
-                    || vkChangePending.test(proof.name.toLowerCase(Locale.ROOT)) || !vk.experimentalWebClearValid(proof.vk,proof.name)) return null;
+                    || !vk.valid(proof.vk,proof.name)) return null;
             var identity=store.consumeExperimentalWebProof(proof.core);
             if (identity==null || !externalAllowed.test(identity)) return null;
             var verified=new Verified(this,identity,proof.vk,proof.config);
@@ -103,8 +102,7 @@ final class ExperimentalCoreWebSecurity {
         try {
             attempts.ensureUsable();
             var identity=verified.identity; String name=identity.playerName();
-            return config.get()==verified.config && !vkChangePending.test(name.toLowerCase(Locale.ROOT))
-                    && vk.experimentalWebClearValid(verified.vk,name) && externalAllowed.test(identity)
+            return config.get()==verified.config && vk.valid(verified.vk,name) && externalAllowed.test(identity)
                     && store.experimentalWebIdentityValid(identity.accountId(),name,identity.securityRevision(),identity.coreEpoch());
         } catch (java.io.IOException | RuntimeException unavailable) { return false; }
     }

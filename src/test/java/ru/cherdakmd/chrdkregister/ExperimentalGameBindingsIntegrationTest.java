@@ -206,6 +206,67 @@ class ExperimentalGameBindingsIntegrationTest {
             assertTrue(f.bindings.resolve("Alice").isEmpty()); // VK transitions are deliberately not trusted yet.
         }
     }
+    @Test void realVkQueueInvalidatesCompositeEvidenceBeforeAsyncCommit() throws Exception {
+        try (var f=new Fixture(false,0,false);
+             var attempts=ExperimentalWebAttemptJournal.createNew(directory.resolve("web-attempts"))) {
+            f.store.installExperimentalProfileBindings(f.bindings);
+            try (var guard=TotpReplayBootstrap.provision(f.store,directory.resolve("journal"))) {
+                var scheduler=mock(org.bukkit.scheduler.BukkitScheduler.class);
+                when(f.plugin.isEnabled()).thenReturn(true);
+                when(scheduler.runTask(eq(f.plugin),any(Runnable.class))).thenAnswer(invocation -> {
+                    invocation.getArgument(1,Runnable.class).run(); return mock(org.bukkit.scheduler.BukkitTask.class);
+                });
+                var queued=new java.util.concurrent.atomic.AtomicReference<Runnable>();
+                when(scheduler.runTaskAsynchronously(eq(f.plugin),any(Runnable.class))).thenAnswer(invocation -> {
+                    queued.set(invocation.getArgument(1,Runnable.class)); return mock(org.bukkit.scheduler.BukkitTask.class);
+                });
+                f.bukkit.when(Bukkit::getScheduler).thenReturn(scheduler);
+                var code=new java.util.concurrent.atomic.AtomicReference<String>();
+                f.access.registerVkCodeDelivery((recipient,name,value,purpose,ack) -> { code.set(value); ack.accept(true); });
+                f.access.onPlayerJoin(f.player); f.access.handleLoginCommand(f.player,"secret123");
+                assertEquals(AccessManager.PlayerStage.AUTHENTICATED,f.access.getStage(f.player));
+                var security=f.access.experimentalWebSecurity(attempts,identity -> true,System::currentTimeMillis);
+                var peer=java.net.InetAddress.getLoopbackAddress();
+                var proof=security.prepare("Alice","secret123",null,peer);
+                var verified=security.consume(security.prepare("Alice","secret123",null,peer));
+                assertNotNull(proof); assertNotNull(verified); assertTrue(security.valid(verified));
+                assertTrue(f.access.requestVkTwoFactor(f.player,77,true)); assertNotNull(code.get());
+                assertTrue(f.access.confirmVkTwoFactor(f.player,77,code.get())); assertNotNull(queued.get());
+                // The actual AccessManager has queued a write, but it has not reached VkSecondFactor.commit yet.
+                assertTrue(f.access.vkTwoFactorEnabled("Alice"));
+                assertFalse(security.valid(verified)); assertNull(security.consume(proof));
+                assertNull(security.prepare("Alice","secret123",null,peer));
+                queued.get().run();
+                assertTrue(f.access.vkTwoFactorEnabled("Alice"));
+                assertFalse(security.valid(verified)); assertNull(security.prepare("Alice","secret123",null,peer));
+            }
+        }
+    }
+    @Test void vkSchedulerFailureKeepsGamePendingAndRejectsWebEvidence() throws Exception {
+        try (var f=new Fixture(false,0,false);
+             var attempts=ExperimentalWebAttemptJournal.createNew(directory.resolve("web-attempts"))) {
+            f.store.installExperimentalProfileBindings(f.bindings);
+            try (var guard=TotpReplayBootstrap.provision(f.store,directory.resolve("journal"))) {
+                var scheduler=mock(org.bukkit.scheduler.BukkitScheduler.class);
+                when(f.plugin.isEnabled()).thenReturn(true);
+                when(scheduler.runTask(eq(f.plugin),any(Runnable.class))).thenAnswer(invocation -> {
+                    invocation.getArgument(1,Runnable.class).run(); return mock(org.bukkit.scheduler.BukkitTask.class);
+                });
+                when(scheduler.runTaskAsynchronously(eq(f.plugin),any(Runnable.class))).thenThrow(new IllegalStateException("scheduler unavailable"));
+                f.bukkit.when(Bukkit::getScheduler).thenReturn(scheduler);
+                var code=new java.util.concurrent.atomic.AtomicReference<String>();
+                f.access.registerVkCodeDelivery((recipient,name,value,purpose,ack) -> { code.set(value); ack.accept(true); });
+                f.access.onPlayerJoin(f.player); f.access.handleLoginCommand(f.player,"secret123");
+                var security=f.access.experimentalWebSecurity(attempts,identity -> true,System::currentTimeMillis);
+                var peer=java.net.InetAddress.getLoopbackAddress();
+                var verified=security.consume(security.prepare("Alice","secret123",null,peer)); assertNotNull(verified);
+                assertTrue(f.access.requestVkTwoFactor(f.player,77,true));
+                assertTrue(f.access.confirmVkTwoFactor(f.player,77,code.get()));
+                assertTrue(f.access.vkTwoFactorEnabled("Alice"));
+                assertFalse(security.valid(verified)); assertNull(security.prepare("Alice","secret123",null,peer));
+            }
+        }
+    }
     @Test void corruptVkStateDoesNotConfirmBinding() throws Exception {
         java.nio.file.Files.writeString(directory.resolve("vk-second-factor.json"), "broken");
         try (var f=new Fixture(false,0,false)) {

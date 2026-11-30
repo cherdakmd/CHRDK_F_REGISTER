@@ -83,6 +83,7 @@ public final class AccessManager {
     private final Set<UUID> rankJoinAnnounced = ConcurrentHashMap.newKeySet();
     private volatile ru.cherdakmd.chrdkregister.api.ChrdkRegisterApi.VkCodeDelivery vkDelivery;
     private final Set<String> vkChangesInFlight = ConcurrentHashMap.newKeySet();
+    private final ExperimentalVkGate experimentalVkGate;
     private final Set<UUID> vkTotpAtGate = ConcurrentHashMap.newKeySet();
     private final Map<UUID, String> vkLoginSuccess = new ConcurrentHashMap<>();
     private final DonatePayClient donatePay;
@@ -165,6 +166,7 @@ public final class AccessManager {
         this.messages = messages;
         this.store = store;
         this.vkFactor = new VkSecondFactor(plugin.getDataFolder().toPath(), logger);
+        this.experimentalVkGate = new ExperimentalVkGate(vkFactor,vkChangesInFlight);
         this.donatePay = donatePay;
         this.logger = logger;
         donationPulses.put(donatePay.key(), new ProviderPulse(donatePay));
@@ -1855,6 +1857,11 @@ public final class AccessManager {
     }
     public boolean vkLoginPending(Player player) { return vkLoginSuccess.containsKey(player.getUniqueId()); }
     public boolean vkTwoFactorEnabled(String name) { return vkFactor.required(name) || vkChangesInFlight.contains(VkSecondFactor.key(name)); }
+    // Internal test-only construction; not a Bukkit service or a production gateway.
+    ExperimentalCoreWebSecurity experimentalWebSecurity(ExperimentalWebAttemptJournal journal,
+            java.util.function.Predicate<RegistrationStore.WebVerifiedIdentity> bans, java.util.function.LongSupplier clock) {
+        return new ExperimentalCoreWebSecurity(store,throttle,journal,experimentalVkGate,this::config,bans,clock);
+    }
 
     private void issueVkCode(Player player, VkSecondFactor.Purpose purpose, long recipient) {
         var delivery = vkDelivery;
@@ -1896,17 +1903,23 @@ public final class AccessManager {
         if (pending == null || pending.recipient != vkUserId || pending.purpose == VkSecondFactor.Purpose.LOGIN) { messages.send(player, "vk-factor.invalid"); return true; }
         var verified = vkFactor.verify(player.getName(), player.getUniqueId(), pending.purpose, code, System.currentTimeMillis());
         if (verified == null) { messages.send(player, "vk-factor.invalid"); return true; }
-        if (!vkChangesInFlight.add(verified.name)) { messages.send(player, "vk-factor.save-failed"); return true; }
-        Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
-            boolean saved;
-            try { saved = vkFactor.commit(verified); }
-            finally { vkChangesInFlight.remove(verified.name); }
-            if (plugin.isEnabled()) Bukkit.getScheduler().runTask(plugin, () -> {
-                if (player.isOnline()) messages.send(player, saved ? "vk-factor.saved" : "vk-factor.save-failed");
-                if (saved) audit.log("vk.2fa.changed", player.getName(), player.getName(), "",
-                        AuditLog.details("enabled", verified.purpose == VkSecondFactor.Purpose.ENABLE));
+        var change = experimentalVkGate.begin(verified.name);
+        if (change == null) { messages.send(player, "vk-factor.save-failed"); return true; }
+        try {
+            Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
+                boolean saved;
+                try { saved = vkFactor.commit(verified); }
+                finally { experimentalVkGate.end(change); }
+                if (plugin.isEnabled()) Bukkit.getScheduler().runTask(plugin, () -> {
+                    if (player.isOnline()) messages.send(player, saved ? "vk-factor.saved" : "vk-factor.save-failed");
+                    if (saved) audit.log("vk.2fa.changed", player.getName(), player.getName(), "",
+                            AuditLog.details("enabled", verified.purpose == VkSecondFactor.Purpose.ENABLE));
+                });
             });
-        });
+        } catch (RuntimeException failure) {
+            experimentalVkGate.schedulingFailed(change);
+            messages.send(player, "vk-factor.save-failed");
+        }
         return true;
     }
 

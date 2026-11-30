@@ -22,7 +22,7 @@ class ExperimentalCoreWebSecurityTest {
     static final String SECRET="JBSWY3DPEHPK3PXP";
     final UUID id=UUID.randomUUID();
     final AtomicLong time=new AtomicLong(NOW);
-    final AtomicBoolean pending=new AtomicBoolean(), allowed=new AtomicBoolean(true);
+    final AtomicBoolean allowed=new AtomicBoolean(true);
     final AtomicReference<PluginConfig> policy=new AtomicReference<>(config(false,3));
     final InetAddress peer=InetAddress.getLoopbackAddress();
     RegistrationStore store;
@@ -30,6 +30,7 @@ class ExperimentalCoreWebSecurityTest {
     AuthThrottle throttle;
     ExperimentalWebAttemptJournal attempts;
     VkSecondFactor vk;
+    ExperimentalVkGate vkGate;
     @AfterEach void closeAttempts() throws Exception { if(attempts!=null) attempts.close(); }
     ExperimentalCoreWebSecurity security;
 
@@ -46,8 +47,9 @@ class ExperimentalCoreWebSecurityTest {
         bindings=new ExperimentalProfileBindings(); confirm(); store.installExperimentalProfileBindings(bindings);
         throttle=new AuthThrottle(store,policy::get);
         vk=new VkSecondFactor(root,Logger.getAnonymousLogger());
+        vkGate=new ExperimentalVkGate(vk,java.util.concurrent.ConcurrentHashMap.newKeySet());
         attempts=ExperimentalWebAttemptJournal.createNew(root.resolve("attempts"));
-        security=new ExperimentalCoreWebSecurity(store,throttle,attempts,vk,policy::get,n -> pending.get(),i -> allowed.get(),time::get);
+        security=new ExperimentalCoreWebSecurity(store,throttle,attempts,vkGate,policy::get,i -> allowed.get(),time::get);
     }
     void confirm() {
         synchronized (store) {
@@ -104,7 +106,7 @@ class ExperimentalCoreWebSecurityTest {
             assertNull(proof("secret",null));
             assertEquals(0,throttle.totalFailures("Alice"));
             attempts.close(); attempts=ExperimentalWebAttemptJournal.openExisting(root.resolve("attempts"));
-            security=new ExperimentalCoreWebSecurity(store,throttle,attempts,vk,policy::get,n -> pending.get(),i -> allowed.get(),time::get);
+            security=new ExperimentalCoreWebSecurity(store,throttle,attempts,vkGate,policy::get,i -> allowed.get(),time::get);
             assertNull(proof("secret",null));
             time.addAndGet(600_000);
             var p=proof("secret",null); assertNotNull(p);
@@ -119,7 +121,8 @@ class ExperimentalCoreWebSecurityTest {
             assertFalse(security.valid(first));
             confirm();
             var p=proof("new",null); assertNotNull(p);
-            pending.set(true); assertNull(security.consume(p)); pending.set(false);
+            var pending=vkGate.begin("Alice"); assertNotNull(pending);
+            assertNull(security.consume(p)); vkGate.end(pending);
             assertNull(security.consume(p)); // failed consumption cannot later be retried
             var second=security.consume(proof("new",null)); assertNotNull(second);
             var session=UUID.randomUUID();
@@ -134,7 +137,7 @@ class ExperimentalCoreWebSecurityTest {
         setup();
         try (var guard=TotpReplayBootstrap.provision(store,root.resolve("journal")); var pool=Executors.newFixedThreadPool(6)) {
             var p=proof("secret",null); assertNotNull(p);
-            var other=new ExperimentalCoreWebSecurity(store,throttle,attempts,vk,policy::get,n -> false,i -> true,time::get);
+            var other=new ExperimentalCoreWebSecurity(store,throttle,attempts,vkGate,policy::get,i -> true,time::get);
             assertNull(other.consume(p));
             var futures=new java.util.ArrayList<java.util.concurrent.Future<ExperimentalCoreWebSecurity.Verified>>();
             for(int i=0;i<6;i++) futures.add(pool.submit(() -> security.consume(p)));
