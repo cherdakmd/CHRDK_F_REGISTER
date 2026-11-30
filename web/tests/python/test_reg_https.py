@@ -27,6 +27,11 @@ class Upstream(BaseHTTPRequestHandler):
         self.send_response(200); self.send_header('Content-Type','application/json'); self.end_headers(); self.wfile.write(body)
     def log_message(self,*args): pass
 
+class QuietTestServer(ThreadingHTTPServer):
+    def handle_error(self, request, client_address):
+        # Failed TLS validation can close a socket before the HTTP handler reads it.
+        pass
+
 class HttpsBridgeTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -41,7 +46,7 @@ class HttpsBridgeTest(unittest.TestCase):
         cmd('req','-newkey','rsa:2048','-nodes','-keyout','server.key','-out','server.csr','-subj','/CN=127.0.0.1')
         (root/'ext.cnf').write_text('basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectAltName=IP:127.0.0.1\n')
         cmd('x509','-req','-in','server.csr','-CA','ca.pem','-CAkey','ca.key','-CAcreateserial','-days','1','-out','server.pem','-extfile','ext.cnf')
-        cls.backend=ThreadingHTTPServer(('127.0.0.1',0),Upstream); cls.backend.seen=[]; cls.backend.redirect=False
+        cls.backend=QuietTestServer(('127.0.0.1',0),Upstream); cls.backend.seen=[]; cls.backend.redirect=False
         ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); ctx.load_cert_chain(root/'server.pem',root/'server.key')
         cls.backend.socket=ctx.wrap_socket(cls.backend.socket,server_side=True)
         cls.thread=threading.Thread(target=cls.backend.serve_forever,daemon=True); cls.thread.start()

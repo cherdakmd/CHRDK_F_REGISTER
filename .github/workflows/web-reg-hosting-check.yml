@@ -36,7 +36,7 @@ jobs:
           from pathlib import Path
           path=Path('web-bridge-test.log')
           if path.exists():
-              text=path.read_text(errors='replace')[-12000:].replace('%','%25').replace('\r','%0D').replace('\n','%0A')
+              text=path.read_text(errors='replace')[-3000:].replace('%','%25').replace('\r','%0D').replace('\n','%0A')
               print(f'::error title=Bridge test output::{text}')
           PY
       - name: Build read-only package
