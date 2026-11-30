@@ -1,0 +1,1 @@
+This is a non-secret test file for checking upload permissions.
