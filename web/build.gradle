@@ -34,6 +34,7 @@ sourceSets {
             include 'ru/cherdakmd/chrdkweb/ReadOnlyHttpServer.java'
             include 'ru/cherdakmd/chrdkweb/ForumDevServerTest.java'
             include 'ForumDevServer.java'
+            include 'WindowsPreviewLauncher.java'
         }
     }
 }
@@ -45,6 +46,10 @@ tasks.register('forumPreviewTest', Test) {
     testClassesDirs = sourceSets.forumPreview.output.classesDirs
     classpath = sourceSets.forumPreview.runtimeClasspath
     useJUnitPlatform()
+}
+tasks.register('forumPreviewDependencies', Copy) {
+    from configurations.forumPreviewRuntimeClasspath.filter { it.name.startsWith('gson-') && it.name.endsWith('.jar') }
+    into layout.buildDirectory.dir('preview-dependencies')
 }
 tasks.register('forumPreview', JavaExec) {
     description = 'Fictional forum preview only; never deploy or enter real data.'

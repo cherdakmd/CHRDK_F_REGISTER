@@ -1,0 +1,29 @@
+name: Build fictional forum preview for Windows
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  preview:
+    if: github.ref == 'refs/heads/arena/a18c6cc7-chrdk-f-register'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Compile and test fictional preview
+        run: ./gradlew --no-daemon --no-configuration-cache -p web forumPreviewTest forumPreviewDependencies
+      - name: Create Windows x64 archive
+        run: python3 web/tools/build_windows_preview.py
+      - name: Publish separate preview prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create forum-preview-windows-33bb9397 \
+            --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title 'Тестовый форум для Windows — не рабочий сайт' \
+            --notes 'Изолированный тест с вымышленными участниками. Не используйте настоящие пароли или личные данные. Это не обновление сервера или действующего сайта. Сборка на Windows не тестировалась.' \
+            web/build/CHRDK-test-forum-Windows-x64.zip
