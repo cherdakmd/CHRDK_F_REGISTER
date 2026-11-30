@@ -38,6 +38,14 @@ public final class AchievementService {
         this.store = store;
     }
 
+    /** Public gameplay-only projection, independent of the online Player object. */
+    java.util.Optional<List<String>> publicUnlockedIds(UUID playerId) {
+        if (playerId == null || store == null || plugin == null || !plugin.isEnabled()) return java.util.Optional.empty();
+        var config = plugin.config();
+        if (config == null || !config.enabled()) return java.util.Optional.empty();
+        return java.util.Optional.of(PublicAchievements.unlocked(store, playerId));
+    }
+
     /* ------------------------------ учёт прогресса ----------------------------- */
 
     /**

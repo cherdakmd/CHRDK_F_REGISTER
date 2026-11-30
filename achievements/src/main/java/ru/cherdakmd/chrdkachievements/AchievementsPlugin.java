@@ -257,7 +257,7 @@ public final class AchievementsPlugin extends JavaPlugin {
     }
 
     /** Тонкая обёртка, чтобы аддоны не зависели от внутренних классов. */
-    private record AchievementsApiImpl(AchievementService service) implements ChrdkAchievementsApi {
+    record AchievementsApiImpl(AchievementService service) implements ChrdkAchievementsApi {
 
         @Override
         public int addProgress(Player player, String metricId, long amount) {
@@ -273,6 +273,11 @@ public final class AchievementsPlugin extends JavaPlugin {
         @Override
         public boolean isUnlocked(Player player, String achievementId) {
             return service.isUnlocked(player, achievementId);
+        }
+
+        @Override
+        public java.util.Optional<java.util.List<String>> publicUnlockedIds(java.util.UUID playerId) {
+            return service.publicUnlockedIds(playerId);
         }
 
         @Override
