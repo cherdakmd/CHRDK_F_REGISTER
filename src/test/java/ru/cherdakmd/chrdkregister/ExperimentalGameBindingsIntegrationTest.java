@@ -34,6 +34,7 @@ class ExperimentalGameBindingsIntegrationTest {
             var config=PluginConfig.fromBukkitConfig(yaml);
             var plugin=mock(RegisterPlugin.class); when(plugin.getDataFolder()).thenReturn(directory.toFile());
             when(plugin.getName()).thenReturn("CHRDK_Core"); when(plugin.getConfig()).thenReturn(yaml);
+            when(plugin.externalHooks()).thenReturn(mock(ExternalHooks.class));
             var location=mock(Location.class); when(location.clone()).thenReturn(location);
             when(player.getName()).thenReturn("Alice"); when(player.getUniqueId()).thenReturn(id);
             when(player.isOnline()).thenReturn(true); when(player.getLocation()).thenReturn(location);
@@ -45,8 +46,10 @@ class ExperimentalGameBindingsIntegrationTest {
             var messages=Messages.from(getClass().getResourceAsStream("/messages.yml"),null,Logger.getAnonymousLogger());
             bukkit=mockStatic(Bukkit.class); bukkit.when(Bukkit::isPrimaryThread).thenReturn(true);
             bukkit.when(Bukkit::getPluginManager).thenReturn(mock(PluginManager.class));
-            access=new AccessManager(plugin,config,store,new DonatePayClient(config),messages,Logger.getAnonymousLogger());
-            access.installExperimentalGameBindings(new ExperimentalGameBindings(store,bindings));
+            try {
+                access=new AccessManager(plugin,config,store,new DonatePayClient(config),messages,Logger.getAnonymousLogger());
+                access.installExperimentalGameBindings(new ExperimentalGameBindings(store,bindings));
+            } catch (RuntimeException | Error error) { bukkit.close(); throw error; }
         }
         @Override public void close() { bukkit.close(); }
     }
