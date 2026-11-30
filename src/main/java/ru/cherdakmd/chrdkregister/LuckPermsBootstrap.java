@@ -1,15 +1,10 @@
 package ru.cherdakmd.chrdkregister;
 
-import net.luckperms.api.LuckPerms;
-import net.luckperms.api.node.Node;
-import net.luckperms.api.node.types.InheritanceNode;
-import net.luckperms.api.node.types.WeightNode;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
 import java.util.function.Supplier;
 
 /**
@@ -25,7 +20,6 @@ import java.util.function.Supplier;
 public final class LuckPermsBootstrap {
 
     public static final String MODERATOR_GROUP = "moderator";
-    private static final String MODERATOR_NODE = "group." + MODERATOR_GROUP;
     private static final List<String> MODERATOR_PERMS = List.of(
             "chrdkregister.admin.panel",
             "chrdkregister.chat.mute",
@@ -160,33 +154,11 @@ public final class LuckPermsBootstrap {
         return List.copyOf(specs);
     }
 
-    /** Создать/достроить все группы схемы (асинхронно). */
     public CompletableFuture<SetupResult> setup() {
-        LuckPerms api = hooks.luckPerms().orElseThrow(
-                () -> new IllegalStateException("LuckPerms не зарегистрирован"));
-        List<String> groups = new ArrayList<>();
-        int[] created = {0};
-        int[] nodes = {0};
-        // Правила самих плагинов берём у установленных плагинов (без хардкода):
-        // для default — все chrdk*.use, для admin — все chrdk*.admin
-        java.util.Set<String> discovered = discoverChrdkPerms();
-        String bypassNode = config.get().lpSocialBypassPermission();
-        java.util.List<String> usePerms = withoutBypass(
-                mergeUnique(DEFAULT_PERMS, splitDiscovered(discovered, ".use")), bypassNode);
-        java.util.List<String> adminPerms = withoutBypass(
-                mergeUnique(ADMIN_PERMS, splitDiscovered(discovered, ".admin")), bypassNode);
-        CompletableFuture<Void> chain = CompletableFuture.completedFuture(null);
-        for (GroupSpec spec : scheme()) {
-            java.util.List<String> resolved = switch (spec.name()) {
-                case "default" -> usePerms;
-                case "admin" -> adminPerms;
-                default -> spec.permissions();
-            };
-            GroupSpec effective = new GroupSpec(spec.name(), spec.weight(), spec.parent(), resolved);
-            chain = chain.thenCompose(ignored -> applySpec(api, effective, groups, created, nodes));
-        }
-        return chain.thenApply(ignored -> new SetupResult(List.copyOf(groups), created[0], nodes[0]));
+        return adapter().setup();
     }
+    static List<String> defaultPermissions() { return DEFAULT_PERMS; }
+    static List<String> adminPermissions() { return ADMIN_PERMS; }
 
     /** Все зарегистрированные на сервере узлы chrdk* (из plugin.yml аддонов) — lower-case, без дублей. */
     static java.util.Set<String> discoverChrdkPerms() {
@@ -244,77 +216,8 @@ public final class LuckPermsBootstrap {
         return List.copyOf(merged);
     }
 
-    /** Текущее состояние групп схемы (асинхронно). */
     public CompletableFuture<List<GroupStatus>> status() {
-        LuckPerms api = hooks.luckPerms().orElseThrow(
-                () -> new IllegalStateException("LuckPerms не зарегистрирован"));
-        List<CompletableFuture<GroupStatus>> futures = new ArrayList<>();
-        for (GroupSpec spec : scheme()) {
-            futures.add(api.getGroupManager().loadGroup(spec.name()).thenApply(opt -> {
-                if (opt.isEmpty()) {
-                    return new GroupStatus(spec.name(), false, 0, 0);
-                }
-                var group = opt.get();
-                int weight = group.getWeight().orElse(0);
-                int perms = (int) group.getNodes().stream()
-                        .filter(node -> !node.getKey().startsWith("weight.")
-                                && !node.getKey().startsWith("prefix.")
-                                && !node.getKey().startsWith("suffix.")
-                                && !node.getKey().startsWith("group."))
-                        .count();
-                return new GroupStatus(spec.name(), true, weight, perms);
-            }));
-        }
-        return CompletableFuture.allOf(futures.toArray(new CompletableFuture[0]))
-                .thenApply(ignored -> futures.stream().map(CompletableFuture::join).toList());
-    }
-
-    /** Создать группу при отсутствии и выставить вес, родителя и права. */
-    private CompletableFuture<Void> applySpec(LuckPerms api, GroupSpec spec,
-                                              List<String> groups, int[] created, int[] nodes) {
-        return api.getGroupManager().loadGroup(spec.name()).thenCompose(opt -> {
-            groups.add(spec.name());
-            if (opt.isEmpty()) {
-                created[0]++;
-            }
-            CompletableFuture<?> ensure = opt.isPresent()
-                    ? CompletableFuture.completedFuture(opt.get())
-                    : api.getGroupManager().createAndLoadGroup(spec.name());
-            return ensure.thenCompose(group -> api.getGroupManager().modifyGroup(spec.name(), live -> {
-                live.data().clear(node -> node.getKey().startsWith("weight."));
-                live.data().add(WeightNode.builder(spec.weight()).build());
-                nodes[0]++;
-                if (spec.parent() != null && !"default".equals(spec.name())) {
-                    live.data().add(InheritanceNode.builder(spec.parent()).build());
-                    nodes[0]++;
-                }
-                for (String permission : spec.permissions()) {
-                    String key = permission.trim().toLowerCase(Locale.ROOT);
-                    if (key.isEmpty()) {
-                        continue;
-                    }
-                    live.data().add(Node.builder(key).build());
-                    nodes[0]++;
-                }
-                // Защита команд: обычный игрок — явный запрет, админ — явное разрешение.
-                if (config.get().lpCommandProtect()) {
-                    if ("default".equals(spec.name())) {
-                        for (String key : commandProtect()) {
-                            live.data().add(Node.builder(key).value(false).build());
-                            nodes[0]++;
-                        }
-                    } else if ("admin".equals(spec.name())) {
-                        for (String key : commandProtect()) {
-                            live.data().add(Node.builder(key).value(true).build());
-                            nodes[0]++;
-                        }
-                    }
-                }
-            }).exceptionally(error -> {
-                throw new CompletionException(new IllegalStateException(
-                        "Не удалось настроить группу '" + spec.name() + "': " + error.getMessage(), error));
-            }));
-        });
+        return adapter().status();
     }
 
     /** Весь deny-лист: встроенный + доп. узлы из integrations.lp-deny-extra. */
@@ -332,43 +235,18 @@ public final class LuckPermsBootstrap {
         return merged;
     }
 
-    /** Добавить или снять встроенную группу модератора по нику, включая офлайн-игрока. */
+    private LuckPermsBootstrapAdapter adapter() {
+        if (!available()) throw new IllegalStateException("LuckPerms не зарегистрирован");
+        return new LuckPermsBootstrapAdapter(this, hooks, config);
+    }
     public CompletableFuture<Void> setModerator(String playerName, boolean add) {
-        LuckPerms api = hooks.luckPerms().orElseThrow(
-                () -> new IllegalStateException("LuckPerms не зарегистрирован"));
-        return api.getUserManager().lookupUniqueId(playerName).thenCompose(uuid ->
-                api.getUserManager().modifyUser(uuid, user -> {
-                    Node node = Node.builder(MODERATOR_NODE).build();
-                    if (add) {
-                        user.data().add(node);
-                    } else {
-                        user.data().remove(node);
-                    }
-                }));
+        return adapter().setModerator(playerName, add);
     }
-
-    /** Проверить фактическую LP-группу модератора, включая офлайн-хранилище. */
     public CompletableFuture<Boolean> hasModeratorGroup(String playerName) {
-        LuckPerms api = hooks.luckPerms().orElseThrow(
-                () -> new IllegalStateException("LuckPerms не зарегистрирован"));
-        return api.getUserManager().lookupUniqueId(playerName)
-                .thenCompose(uuid -> api.getUserManager().loadUser(uuid))
-                .thenApply(user -> user.getNodes().stream().anyMatch(node ->
-                        node.getKey().equalsIgnoreCase(MODERATOR_NODE) && node.getValue()));
+        return adapter().hasModeratorGroup(playerName);
+    }
+    public CompletableFuture<Boolean> passGroupMissing() {
+        return available() ? adapter().passGroupMissing() : CompletableFuture.completedFuture(false);
     }
 
-    /** Нужна ли группа проходки подсказка: LuckPerms есть, а группа (настроенная) не создана. */
-    public CompletableFuture<Boolean> passGroupMissing() {
-        LuckPerms api = hooks.luckPerms().orElse(null);
-        if (api == null) {
-            return CompletableFuture.completedFuture(false);
-        }
-        String configured = config.get().passGroup();
-        if (configured == null || configured.isBlank()) {
-            return CompletableFuture.completedFuture(false); // синк выключен — не приставать
-        }
-        return api.getGroupManager().loadGroup(configured.trim())
-                .thenApply(java.util.Optional::isEmpty)
-                .exceptionally(error -> false);
-    }
 }

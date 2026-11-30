@@ -5,7 +5,7 @@ name: Combined release preparation (not a release)
 on:
   push:
     branches: ['arena/**']
-    paths: ['.github/workflows/combined-release-preparation.yml']
+    paths: ['.github/workflows/combined-release-preparation.yml', '.github/scripts/purpur_smoke.py', '.github/scripts/test_purpur_smoke.py', 'src/main/**', 'src/test/**', 'fishing/src/**', 'web/src/**']
   workflow_dispatch:
 permissions:
   contents: read

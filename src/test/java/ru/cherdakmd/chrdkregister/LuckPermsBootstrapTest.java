@@ -26,6 +26,17 @@ class LuckPermsBootstrapTest {
     }
 
     @Test
+    void absentProviderFailsClosedWithoutBreakingCore() throws Exception {
+        LuckPermsBootstrap bootstrap = bootstrap("");
+        assertFalse(bootstrap.available());
+        assertFalse(bootstrap.passGroupMissing().join());
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, bootstrap::setup);
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, bootstrap::status);
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () -> bootstrap.setModerator("Alice", true));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () -> bootstrap.hasModeratorGroup("Alice"));
+    }
+
+    @Test
     void passGroupNameFallsBackToPass() throws Exception {
         assertEquals("pass", bootstrap("").passGroupName(),
                 "без integrations.pass-group предлагаем группу 'pass'");
