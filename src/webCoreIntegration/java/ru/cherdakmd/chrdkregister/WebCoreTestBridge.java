@@ -15,6 +15,7 @@ public final class WebCoreTestBridge implements AutoCloseable {
     }
     private final RegistrationStore store;
     private final TotpReplayBootstrap guard;
+    private final ExperimentalProfileBindings bindings;
     public WebCoreTestBridge(Path root, UUID id) throws IOException {
         store=new RegistrationStore(root.resolve("core"),Logger.getAnonymousLogger());
         boolean reopening = java.nio.file.Files.exists(root.resolve("journal/totp-replay.ready"));
@@ -26,7 +27,7 @@ public final class WebCoreTestBridge implements AutoCloseable {
         guard=reopening ? TotpReplayBootstrap.openRequired(store,root.resolve("journal"))
                 : TotpReplayBootstrap.provision(store,root.resolve("journal"));
         // Synthetic binding for tests only; no real game login was performed here.
-        var bindings = new ExperimentalProfileBindings();
+        bindings = new ExperimentalProfileBindings();
         if (!bindings.confirm(bindings.begin("Alice", id).orElseThrow())) throw new IOException("Test binding failed");
         store.installExperimentalProfileBindings(bindings);
     }
@@ -57,6 +58,11 @@ public final class WebCoreTestBridge implements AutoCloseable {
     public boolean valid(Identity identity) {
         return identity != null && store.experimentalWebIdentityValid(identity.id(),identity.name(),identity.revision(),identity.epoch());
     }
+    public void invalidateBinding() { bindings.invalidate("Alice"); }
+    public void confirmBinding(UUID id) {
+        if (!bindings.confirm(bindings.begin("Alice", id).orElseThrow())) throw new AssertionError();
+    }
+    public void observeUnauthenticated(UUID id) { store.recordPlayerSeen(id, "Alice"); }
     public void changePassword() { if (!store.changePassword("Alice","secret","changed")) throw new AssertionError(); }
     public void freeze(boolean value) { if (!store.setLoginFrozen("Alice",value,1_800_000_000_000L)) throw new AssertionError(); }
     @Override public void close() throws IOException { store.flushBlocking(); guard.close(); }

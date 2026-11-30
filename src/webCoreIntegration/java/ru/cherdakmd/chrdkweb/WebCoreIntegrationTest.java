@@ -33,6 +33,24 @@ class WebCoreIntegrationTest {
             assertNotNull(core.login("changed"));
         }
     }
+    @Test void bindingRevocationAndUnauthenticatedUuidCannotAuthorizeSession() throws Exception {
+        UUID id=UUID.randomUUID();
+        try (var core=new WebCoreTestBridge(root,id); var sessions=new WebSessions(10,3)) {
+            var initial=sessions.issue(principal(core.login("secret")),Duration.ofHours(1));
+            assertNotNull(sessions.authenticate(initial.sessionToken(),p -> check(core,p)));
+            var proof=core.prepare("secret"); assertNotNull(proof);
+            core.invalidateBinding();
+            assertNull(sessions.authenticate(initial.sessionToken(),p -> check(core,p)));
+            assertNull(core.complete(proof, identity -> sessions.issue(principal(identity),Duration.ofHours(1))));
+            assertNull(core.login("secret"));
+            core.confirmBinding(id); // Explicit synthetic confirmation, not an actual game login.
+            assertNull(sessions.authenticate(initial.sessionToken(),p -> check(core,p)));
+            var replacement=sessions.issue(principal(core.login("secret")),Duration.ofHours(1));
+            core.observeUnauthenticated(UUID.randomUUID());
+            assertNull(core.login("secret"));
+            assertNull(sessions.authenticate(replacement.sessionToken(),p -> check(core,p)));
+        }
+    }
     @Test void staleProofAndFailedIssuanceCannotBeReused() throws Exception {
         try (var core=new WebCoreTestBridge(root,UUID.randomUUID()); var sessions=new WebSessions(1,1)) {
             var stale=core.prepare("secret"); assertNotNull(stale);
