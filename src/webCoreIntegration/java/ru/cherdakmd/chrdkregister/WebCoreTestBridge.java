@@ -28,7 +28,7 @@ public final class WebCoreTestBridge implements AutoCloseable {
                 : TotpReplayBootstrap.provision(store,root.resolve("journal"));
         // Synthetic binding for tests only; no real game login was performed here.
         bindings = new ExperimentalProfileBindings();
-        if (!bindings.confirm(bindings.begin("Alice", id).orElseThrow())) throw new IOException("Test binding failed");
+        confirmBinding(id);
         store.installExperimentalProfileBindings(bindings);
     }
     public Identity login(String password) {
@@ -60,7 +60,11 @@ public final class WebCoreTestBridge implements AutoCloseable {
     }
     public void invalidateBinding() { bindings.invalidate("Alice"); }
     public void confirmBinding(UUID id) {
-        if (!bindings.confirm(bindings.begin("Alice", id).orElseThrow())) throw new AssertionError();
+        // Test-only synthetic confirmation; it does not establish an actual game login.
+        synchronized (store) {
+            var credential=store.experimentalGameCredential("Alice",id);
+            if (credential == null || !bindings.confirm(bindings.begin("Alice", id).orElseThrow(),credential)) throw new AssertionError();
+        }
     }
     public void observeUnauthenticated(UUID id) { store.recordPlayerSeen(id, "Alice"); }
     public void changePassword() { if (!store.changePassword("Alice","secret","changed")) throw new AssertionError(); }

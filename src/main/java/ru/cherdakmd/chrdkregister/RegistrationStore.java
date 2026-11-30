@@ -1310,7 +1310,8 @@ public final class RegistrationStore {
     private UUID experimentalBindingEpoch(String name, UUID id) {
         if (experimentalProfileBindings == null) return null;
         var binding = experimentalProfileBindings.resolve(name).orElse(null);
-        if (binding == null || !binding.id().equals(id) || !binding.name().equals(name)) return null;
+        if (binding == null || !binding.id().equals(id) || !binding.name().equals(name)
+                || !experimentalGameCredentialValid(binding.credential(), name, id)) return null;
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256")
                     .digest((experimentalWebEpoch + ":" + binding.epoch()).getBytes(StandardCharsets.US_ASCII));

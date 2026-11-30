@@ -23,13 +23,16 @@ class WebCoreIntegrationTest {
         return core.valid(new WebCoreTestBridge.Identity(principal.accountId(),principal.playerName(),principal.securityRevision(),principal.coreEpoch()));
     }
     @Test void sessionStopsWorkingAfterPasswordChange() throws Exception {
-        try (var core=new WebCoreTestBridge(root,UUID.randomUUID()); var sessions=new WebSessions(10,3)) {
+        UUID id=UUID.randomUUID();
+        try (var core=new WebCoreTestBridge(root,id); var sessions=new WebSessions(10,3)) {
             assertNull(core.login("wrong"));
             var identity=core.login("secret"); assertNotNull(identity);
             var issued=sessions.issue(principal(identity),Duration.ofHours(1));
             assertNotNull(sessions.authenticate(issued.sessionToken(),p -> check(core,p)));
             core.changePassword();
             assertNull(sessions.authenticate(issued.sessionToken(),p -> check(core,p)));
+            assertNull(core.login("changed"));
+            core.confirmBinding(id); // Synthetic fresh game confirmation.
             assertNotNull(core.login("changed"));
         }
     }
@@ -52,12 +55,15 @@ class WebCoreIntegrationTest {
         }
     }
     @Test void staleProofAndFailedIssuanceCannotBeReused() throws Exception {
-        try (var core=new WebCoreTestBridge(root,UUID.randomUUID()); var sessions=new WebSessions(1,1)) {
+        UUID id=UUID.randomUUID();
+        try (var core=new WebCoreTestBridge(root,id); var sessions=new WebSessions(1,1)) {
             var stale=core.prepare("secret"); assertNotNull(stale);
             core.freeze(true); core.freeze(false);
             var called=new AtomicBoolean();
             assertNull(core.complete(stale, identity -> { called.set(true); return sessions.issue(principal(identity),Duration.ofHours(1)); }));
             assertFalse(called.get());
+            assertNull(core.prepare("secret"));
+            core.confirmBinding(id);
             var first=core.prepare("secret");
             assertNotNull(core.complete(first, identity -> sessions.issue(principal(identity),Duration.ofHours(1))));
             assertNull(core.complete(first, identity -> sessions.issue(principal(identity),Duration.ofHours(1))));
@@ -67,7 +73,8 @@ class WebCoreIntegrationTest {
         }
     }
     @Test void securityChangeCannotInterleaveBetweenConsumptionAndIssuance() throws Exception {
-        try (var core=new WebCoreTestBridge(root,UUID.randomUUID()); var sessions=new WebSessions(2,2);
+        UUID id=UUID.randomUUID();
+        try (var core=new WebCoreTestBridge(root,id); var sessions=new WebSessions(2,2);
              var executor=Executors.newFixedThreadPool(2)) {
             var proof=core.prepare("secret"); assertNotNull(proof);
             var inside=new CountDownLatch(1); var release=new CountDownLatch(1); var changeStarted=new CountDownLatch(1);
@@ -87,6 +94,8 @@ class WebCoreIntegrationTest {
                 var issued=issuance.get(5,TimeUnit.SECONDS); assertNotNull(issued);
                 change.get(5,TimeUnit.SECONDS);
                 assertNull(sessions.authenticate(issued.sessionToken(),p -> check(core,p)));
+                assertNull(core.login("changed"));
+                core.confirmBinding(id);
                 assertNotNull(core.login("changed"));
             } finally { release.countDown(); }
         }
@@ -99,6 +108,8 @@ class WebCoreIntegrationTest {
                 var beforeFreeze=sessions.issue(principal(first.login("secret")),Duration.ofHours(1));
                 first.freeze(true); first.freeze(false);
                 assertNull(sessions.authenticate(beforeFreeze.sessionToken(),p -> check(first,p)));
+                assertNull(first.login("secret"));
+                first.confirmBinding(id);
                 beforeRestart=sessions.issue(principal(first.login("secret")),Duration.ofHours(1));
                 assertNotNull(sessions.authenticate(beforeRestart.sessionToken(),p -> check(first,p)));
             }

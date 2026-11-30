@@ -85,6 +85,26 @@ class ExperimentalGameBindingsIntegrationTest {
             assertEquals(id,f.bindings.resolve("Alice").orElseThrow().id());
         }
     }
+    @Test void realGameEvidenceCannotAuthorizeNewProofAfterAccountChange() throws Exception {
+        try (var f=new Fixture(false,0,false)) {
+            f.store.installExperimentalProfileBindings(f.bindings);
+            try (var guard=TotpReplayBootstrap.provision(f.store,directory.resolve("journal"))) {
+                f.access.onPlayerJoin(f.player);
+                f.access.handleLoginCommand(f.player,"secret123");
+                var proof=f.store.createExperimentalWebProof("Alice","secret123",null,System.currentTimeMillis(),0);
+                assertNotNull(proof);
+                var identity=f.store.consumeExperimentalWebProof(proof);
+                assertNotNull(identity);
+                assertTrue(f.store.changePassword("Alice","secret123","new-secret"));
+                assertFalse(f.store.experimentalWebIdentityValid(identity.accountId(),identity.playerName(),identity.securityRevision(),identity.coreEpoch()));
+                assertNull(f.store.createExperimentalWebProof("Alice","new-secret",null,System.currentTimeMillis(),0));
+                f.access.onPlayerQuit(f.player);
+                f.access.onPlayerJoin(f.player);
+                f.access.handleLoginCommand(f.player,"new-secret");
+                assertNotNull(f.store.createExperimentalWebProof("Alice","new-secret",null,System.currentTimeMillis(),0));
+            }
+        }
+    }
     @Test void actualRegistrationConfirmsOnlyAfterCompletion() {
         try (var f=new Fixture(false,0,false,false,false)) {
             f.access.onPlayerJoin(f.player);

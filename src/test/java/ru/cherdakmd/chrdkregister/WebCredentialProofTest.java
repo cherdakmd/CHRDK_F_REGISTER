@@ -15,12 +15,21 @@ class WebCredentialProofTest {
     private static final String SECRET="JBSWY3DPEHPK3PXP";
     private static final long NOW=1_800_000_000_000L;
     private final UUID alice=UUID.randomUUID();
+    private ExperimentalProfileBindings installed;
     private RegistrationStore store() { return new RegistrationStore(root.resolve("core"),Logger.getAnonymousLogger()); }
+    // Synthetic test setup only: this is not evidence that a game login occurred.
+    private void confirm(RegistrationStore store, ExperimentalProfileBindings bindings) {
+        synchronized (store) {
+            var credential=store.experimentalGameCredential("Alice",alice);
+            assertNotNull(credential);
+            assertTrue(bindings.confirm(bindings.begin("Alice",alice).orElseThrow(),credential));
+        }
+    }
     private RegistrationStore registered() {
         var store=store(); assertTrue(store.registerPassword("Alice",alice,"secret","",NOW));
-        var bindings = new ExperimentalProfileBindings();
-        assertTrue(bindings.confirm(bindings.begin("Alice", alice).orElseThrow())); // Test fixture, not a game login.
-        store.installExperimentalProfileBindings(bindings);
+        installed = new ExperimentalProfileBindings();
+        confirm(store,installed);
+        store.installExperimentalProfileBindings(installed);
         return store;
     }
     @Test void proofRequiresGuardIsRedactedAndCanBeConsumedOnce() throws Exception {
@@ -41,18 +50,26 @@ class WebCredentialProofTest {
             var passwordProof=store.createExperimentalWebProof("Alice","secret",null,NOW,0);
             assertTrue(store.changePassword("Alice","secret","new"));
             assertNull(store.consumeExperimentalWebProof(passwordProof));
+            assertNull(store.createExperimentalWebProof("Alice","new",null,NOW,0));
+            confirm(store,installed);
             var freezeProof=store.createExperimentalWebProof("Alice","new",null,NOW,0);
             assertTrue(store.setLoginFrozen("Alice",true,NOW)); assertTrue(store.setLoginFrozen("Alice",false,NOW+1));
             assertNull(store.consumeExperimentalWebProof(freezeProof));
+            assertNull(store.createExperimentalWebProof("Alice","new",null,NOW,0));
+            confirm(store,installed);
             var factorProof=store.createExperimentalWebProof("Alice","new",null,NOW,0);
             assertTrue(store.enableTotp("Alice",SECRET,TotpService.getTimeStep(NOW)-1,NOW));
             assertTrue(store.disableTotp("Alice"));
             assertNull(store.consumeExperimentalWebProof(factorProof));
+            assertNull(store.createExperimentalWebProof("Alice","new",null,NOW,0));
+            confirm(store,installed);
+            assertNotNull(store.createExperimentalWebProof("Alice","new",null,NOW,0));
         }
     }
     @Test void proofRequiresTotpAndOrdinaryGameUseDoesNotRevokeIt() throws Exception {
         var store=registered();
         assertTrue(store.enableTotp("Alice",SECRET,TotpService.getTimeStep(NOW)-1,NOW));
+        confirm(store,installed);
         try (var guard=TotpReplayBootstrap.provision(store,root.resolve("journal"))) {
             assertNull(store.createExperimentalWebProof("Alice","secret",null,NOW,0));
             String code=TotpService.generateCode(SECRET,NOW);
@@ -98,7 +115,10 @@ class WebCredentialProofTest {
             store.installExperimentalProfileBindings(bindings);
             var pending=bindings.begin("Alice",alice).orElseThrow();
             assertNull(store.createExperimentalWebProof("Alice","secret",null,NOW,0));
-            assertTrue(bindings.confirm(pending)); // Synthetic trusted success for this unit test only.
+            // Model-only confirmation is not sufficient for a proof.
+            assertTrue(bindings.confirm(pending));
+            assertNull(store.createExperimentalWebProof("Alice","secret",null,NOW,0));
+            confirm(store,bindings); // Synthetic trusted success for this unit test only.
             var identity=store.consumeExperimentalWebProof(store.createExperimentalWebProof("Alice","secret",null,NOW,0));
             assertNotNull(identity);
             assertTrue(store.experimentalWebIdentityValid(identity.accountId(),identity.playerName(),identity.securityRevision(),identity.coreEpoch()));
@@ -106,7 +126,7 @@ class WebCredentialProofTest {
             bindings.invalidate("Alice");
             assertNull(store.consumeExperimentalWebProof(stale));
             assertFalse(store.experimentalWebIdentityValid(identity.accountId(),identity.playerName(),identity.securityRevision(),identity.coreEpoch()));
-            assertTrue(bindings.confirm(bindings.begin("Alice",alice).orElseThrow()));
+            confirm(store,bindings);
             assertFalse(store.experimentalWebIdentityValid(identity.accountId(),identity.playerName(),identity.securityRevision(),identity.coreEpoch()));
             var fresh=store.consumeExperimentalWebProof(store.createExperimentalWebProof("Alice","secret",null,NOW,0));
             assertNotNull(fresh); assertNotEquals(identity.coreEpoch(),fresh.coreEpoch());
@@ -114,6 +134,11 @@ class WebCredentialProofTest {
             store.recordPlayerSeen(unverified,"Alice"); // This happens before full game authentication.
             assertNull(store.createExperimentalWebProof("Alice","secret",null,NOW,0));
             assertFalse(store.experimentalWebIdentityValid(fresh.accountId(),fresh.playerName(),fresh.securityRevision(),fresh.coreEpoch()));
+            store.recordPlayerSeen(alice,"Alice"); // An unverified change back must not revive old evidence.
+            assertNull(store.createExperimentalWebProof("Alice","secret",null,NOW,0));
+            assertFalse(store.experimentalWebIdentityValid(fresh.accountId(),fresh.playerName(),fresh.securityRevision(),fresh.coreEpoch()));
+            confirm(store,bindings);
+            assertNotNull(store.createExperimentalWebProof("Alice","secret",null,NOW,0));
         }
     }
     @Test void closedJournalPreventsProofConsumption() throws Exception {

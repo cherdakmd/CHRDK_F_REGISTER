@@ -36,7 +36,7 @@ final class ExperimentalProfileBindings {
         private Ticket(String key, String name, UUID id) { this.key = key; this.name = name; this.id = id; }
     }
 
-    record Identity(String name, UUID id, UUID epoch) {
+    record Identity(String name, UUID id, UUID epoch, RegistrationStore.ExperimentalGameCredential credential) {
         @Override public String toString() { return "Identity[redacted]"; }
     }
     private static final class Entry {
@@ -59,8 +59,11 @@ final class ExperimentalProfileBindings {
         return Optional.of(ticket);
     }
 
-    /** Must be called only by a future trusted, fully authenticated admission path. */
-    synchronized boolean confirm(Ticket ticket) {
+    /** Model-only confirmation. A binding without Core evidence cannot authorize a web proof. */
+    synchronized boolean confirm(Ticket ticket) { return confirm(ticket, null); }
+
+    /** Must be called only by a trusted, fully authenticated admission path under the Core monitor. */
+    synchronized boolean confirm(Ticket ticket, RegistrationStore.ExperimentalGameCredential credential) {
         if (faulted || ticket == null) return false;
         Entry entry = entries.get(ticket.key);
         if (entry == null || entry.pending != ticket) return false;
@@ -74,7 +77,7 @@ final class ExperimentalProfileBindings {
             owners.clear();
             return false;
         }
-        entry.confirmed = new Identity(ticket.name, ticket.id, UUID.randomUUID());
+        entry.confirmed = new Identity(ticket.name, ticket.id, UUID.randomUUID(), credential);
         owners.put(ticket.id, ticket.key);
         return true;
     }

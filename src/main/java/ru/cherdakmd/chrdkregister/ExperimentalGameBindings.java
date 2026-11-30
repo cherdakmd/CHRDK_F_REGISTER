@@ -64,7 +64,7 @@ final class ExperimentalGameBindings {
                 if (!vkClear || !player.isOnline() || !store.experimentalGameCredentialValid(attempt.credential,player.getName(),player.getUniqueId())) {
                     bindings.abandon(attempt.ticket); return;
                 }
-                bindings.confirm(attempt.ticket);
+                bindings.confirm(attempt.ticket,attempt.credential);
             }
         }
     }
