@@ -1,8 +1,8 @@
 {
   "pages": {
     "about": {
-      "reason": "Сверены состав settings.gradle, динамические таблицы и отсутствие действующего VK/MAX",
-      "sources": "947a57592660e4f07e751610b0266d6cb494626e905dc0e46b539848be985f16",
+      "reason": "Повторно сверены состав, таблицы и нормализация TAB без социальной интеграции",
+      "sources": "b79ef688444edbe0cd091aefe0475b45b3446d9c3860b84d0232da013818bdbe",
       "text": "75be46f9a1fa9714731effb985eb27bab1d68c53eb3b8fbff1feea3c72a24b47"
     },
     "achievements": {
@@ -96,8 +96,8 @@
       "text": "fc09c6073bebb5a10bba973c65945abb764ee17d783f90ae4788b99c25a61c4b"
     },
     "index": {
-      "reason": "Сверены состав settings.gradle, динамические таблицы и отсутствие действующего VK/MAX",
-      "sources": "dabe2b69e0a8538bd4572886b1ecbe3a9731ae8564ffab7602baa9513f6f0d76",
+      "reason": "Повторно сверены состав, таблицы и нормализация TAB без социальной интеграции",
+      "sources": "6d6e56df04abde5808813afa05686e4f9e6d2cda46d4946d6b39c455ebf91a3c",
       "text": "426436ae0e495c526d1069f2087fba89d5ee0e9ecfa9065e6e4188d9f88d71b5"
     },
     "menu": {

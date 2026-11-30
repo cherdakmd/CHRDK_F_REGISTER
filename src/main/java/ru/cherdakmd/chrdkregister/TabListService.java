@@ -21,9 +21,8 @@ import java.util.Locale;
  * MiniMessage/&amp;-коды, подстановки: {@code %player% %online% %max% %tps% %ping%
  * %world% %pass_status% %pass_left% %pass_days%}, кадры {@code %tab_*%} и любые
  * внешние плейсхолдеры PlaceholderAPI ({@code %chrdk_*%} и других плагинов).
- * Социальный статус занимает одну строку {@code %chrdksocial_tab%}; старые
- * три плейсхолдера совмещаются с ним рантаймом {@link TabFooterNormalizer},
- * без перезаписи владельческого {@code config.yml}.
+ * Снятые социальные подстановки удаляются до PAPI без перезаписи
+ * владельческого {@code config.yml}; остальное содержимое строки сохраняется.
  *
  * Кадры {@code %tab_*%} маскируются на время PAPI-прохода: их анимированные
  * значения подставляет {@code Messages.fill}, а не внешний expansion.
@@ -57,23 +56,17 @@ public final class TabListService implements Listener {
      */
     static String resolveExternalPlaceholders(String template, Player player) {
         if (template == null || template.indexOf('%') < 0) return template;
-        // Never ask an old expansion to resolve removed social placeholders.
-        if (template.contains(TabFooterNormalizer.SOCIAL_LINE) || TabFooterNormalizer.isLegacySocialLine(template))
-            return TabFooterNormalizer.HIDE_LINE;
-        if (player == null) return TabFooterNormalizer.hideUnresolvedSocialLine(template);
+        // Сначала убираем снятые токены, чтобы старый expansion не мог их разрешить.
+        String safe = TabFooterNormalizer.stripRemovedSocial(template);
+        if (TabFooterNormalizer.HIDE_LINE.equals(safe) || player == null || safe.indexOf('%') < 0) return safe;
         try {
-            if (!Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI")) {
-                return TabFooterNormalizer.hideUnresolvedSocialLine(template);
-            }
-            String masked = maskTabTokens(template);
+            if (!Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI")) return safe;
+            String masked = maskTabTokens(safe);
             String resolved = me.clip.placeholderapi.PlaceholderAPI.setPlaceholders(player, masked);
-            if (resolved == null) return TabFooterNormalizer.hideUnresolvedSocialLine(template);
-            String unmasked = unmaskTabTokens(resolved);
-            // Expansion ещё не зарегистрирован: не показываем сырой %chrdksocial_tab%.
-            return unmasked.contains(TabFooterNormalizer.SOCIAL_LINE)
-                    ? TabFooterNormalizer.hideUnresolvedSocialLine(unmasked) : unmasked;
+            if (resolved == null) return safe;
+            return TabFooterNormalizer.stripRemovedSocial(unmaskTabTokens(resolved));
         } catch (Throwable ignored) {
-            return TabFooterNormalizer.hideUnresolvedSocialLine(template);
+            return safe;
         }
     }
 
@@ -608,7 +601,8 @@ public final class TabListService implements Listener {
     }
 
     static Component renderName(Messages messages, String format, TabContext context, Player player) {
-        return messages.renderTemplate(resolveExternalPlaceholders(format, player), context.placeholders());
+        String resolved = resolveExternalPlaceholders(format, player);
+        return messages.renderTemplate(TabFooterNormalizer.HIDE_LINE.equals(resolved) ? "" : resolved, context.placeholders());
     }
 
     /** Старый отдельный %rank_tag% не должен дублировать ранг и обходить лимит. */

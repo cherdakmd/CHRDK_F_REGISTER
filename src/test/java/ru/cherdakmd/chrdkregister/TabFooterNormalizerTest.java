@@ -37,6 +37,15 @@ class TabFooterNormalizerTest {
     }
 
     @Test
+    void mixedLinesPreserveIndependentContentAndUnknownLegacyTokensAreRemoved() {
+        String mixed = "<gray>Онлайн: %online% · %ChrdkSocial_custom%</gray>";
+        assertEquals(List.of("<gray>Онлайн: %online% · </gray>"), TabFooterNormalizer.normalizeFooter(List.of(mixed)));
+        assertEquals("<gray>Онлайн: %online% · </gray>", TabListService.resolveExternalPlaceholders(mixed, null));
+        assertEquals("<green>%player%</green> ", TabListService.resolveExternalPlaceholders("<green>%player%</green> %chrdksocial_link%", null));
+        assertEquals(TabFooterNormalizer.HIDE_LINE, TabFooterNormalizer.stripRemovedSocial("<gray>%chrdksocial_custom%</gray>"));
+    }
+
+    @Test
     void onlyStandaloneHintLineIsRecognized() {
         assertTrue(TabFooterNormalizer.isAuthHintOnlyLine("<gray>%auth_hint%</gray>"));
         assertTrue(TabFooterNormalizer.isAuthHintOnlyLine("&7%auth_hint%"));

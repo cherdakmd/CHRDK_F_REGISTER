@@ -50,6 +50,15 @@ class TabListServiceTest {
     }
 
     @Test
+    void removedSocialTokensDoNotHideIndependentNameOrFooterContent() {
+        assertEquals("Steve ", PLAIN.serialize(TabListService.renderName(messages(), "%player% %chrdksocial_tab%", context())));
+        assertEquals("", PLAIN.serialize(TabListService.renderName(messages(), "%chrdksocial_tab%", context())));
+        var lines = TabListService.renderLines(messages(), List.of("Онлайн: %online% %chrdksocial_link%"), context());
+        assertEquals(1, lines.size());
+        assertEquals("Онлайн: 7 ", PLAIN.serialize(lines.get(0)));
+    }
+
+    @Test
     void taggedNameIsRenderedAsMarkup() {
         var ctx = new TabListService.TabContext("Steve", 1, 1, 20.0, 0, "w", "", "", 0,
                 new PresentationContext("", "", "", "", ""),
