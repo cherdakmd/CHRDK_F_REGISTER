@@ -44,7 +44,7 @@ $ch = curl_init(UPSTREAM . $path);
 if ($ch === false) reject(503);
 $body = '';
 $tooLarge = false;
-curl_setopt_array($ch, [
+if (!curl_setopt_array($ch, [
     CURLOPT_HTTPGET => true,
     CURLOPT_SSL_VERIFYPEER => true,
     CURLOPT_SSL_VERIFYHOST => 2,
@@ -60,7 +60,7 @@ curl_setopt_array($ch, [
         $body .= $chunk;
         return strlen($chunk);
     },
-]);
+])) { curl_close($ch); reject(503); }
 $ok = curl_exec($ch);
 $status = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
 $contentType = curl_getinfo($ch, CURLINFO_CONTENT_TYPE);

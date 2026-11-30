@@ -1,5 +1,6 @@
 """Exercise the staged read-only HTTPS bridge with real PHP, cURL and a local TLS CA."""
 import json
+import importlib.util
 import os
 from pathlib import Path
 import shutil
@@ -12,10 +13,23 @@ import time
 import unittest
 import urllib.error
 import urllib.request
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT=Path(__file__).resolve().parents[3]
 SOURCE=ROOT/'web/reg-hosting/api-https.php'
+
+class HttpsPackageTest(unittest.TestCase):
+    def test_package_is_reproducible_and_only_contains_the_separate_bridge(self):
+        spec=importlib.util.spec_from_file_location('https_probe_builder',ROOT/'web/tools/build_reg_https_probe.py')
+        builder=importlib.util.module_from_spec(spec); spec.loader.exec_module(builder)
+        with tempfile.TemporaryDirectory() as folder:
+            a,b=Path(folder)/'a.zip',Path(folder)/'b.zip'
+            builder.build(a); builder.build(b)
+            self.assertEqual(a.read_bytes(),b.read_bytes())
+            with zipfile.ZipFile(a) as archive:
+                self.assertEqual(archive.namelist(),['api-https.php'])
+                self.assertEqual(archive.read('api-https.php'),SOURCE.read_bytes())
 
 class Upstream(BaseHTTPRequestHandler):
     protocol_version='HTTP/1.0'

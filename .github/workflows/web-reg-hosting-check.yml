@@ -2,7 +2,7 @@ name: Web shared-hosting read-only checks
 on:
   push:
     branches: ['arena/**']
-    paths: ['web/reg-hosting/**', 'web/tools/build_reg_hosting.py', 'web/tools/build_reg_frontend_update.py', 'web/src/main/resources/site/**', 'web/tests/python/test_reg_hosting.py', 'web/tests/python/test_reg_https.py', '.github/workflows/web-reg-hosting-check.yml']
+    paths: ['web/reg-hosting/**', 'web/tools/build_reg_hosting.py', 'web/tools/build_reg_frontend_update.py', 'web/tools/build_reg_https_probe.py', 'web/src/main/resources/site/**', 'web/tests/python/test_reg_hosting.py', 'web/tests/python/test_reg_https.py', '.github/workflows/web-reg-hosting-check.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -43,14 +43,17 @@ jobs:
         run: |
           python3 web/tools/build_reg_hosting.py --output web/build/chrdk-web-shared-preview.zip
           python3 web/tools/build_reg_frontend_update.py --output web/build/chrdk-web-frontend-update.zip
+          python3 web/tools/build_reg_https_probe.py --output web/build/chrdk-web-https-probe.zip
           unzip -t web/build/chrdk-web-shared-preview.zip
           unzip -t web/build/chrdk-web-frontend-update.zip
-          sha256sum web/build/chrdk-web-shared-preview.zip web/build/chrdk-web-frontend-update.zip
+          unzip -t web/build/chrdk-web-https-probe.zip
+          sha256sum web/build/chrdk-web-shared-preview.zip web/build/chrdk-web-frontend-update.zip web/build/chrdk-web-https-probe.zip
       - uses: actions/upload-artifact@v4
         with:
           name: chrdk-web-shared-preview
           path: |
             web/build/chrdk-web-shared-preview.zip
             web/build/chrdk-web-frontend-update.zip
+            web/build/chrdk-web-https-probe.zip
           if-no-files-found: error
           retention-days: 14
