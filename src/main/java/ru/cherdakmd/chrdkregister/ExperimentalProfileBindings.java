@@ -7,7 +7,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Isolated in-memory experiment, not wired to login, an addon API, or HTTP.
+ * Isolated in-memory experiment, never installed by normal startup, an addon API, or HTTP.
  * A caller must invoke confirm only after every applicable authentication factor
  * AND admission check succeeded for the connection represented by the ticket.
  * A ticket is not authentication evidence. The caller must invalidate on every
