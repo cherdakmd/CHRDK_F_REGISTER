@@ -56,7 +56,20 @@ if (!in_array($_SERVER['HTTPS'] ?? '', ['on', '1'], true)
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') reject(405);
 $route = $_SERVER['QUERY_STRING'] ?? '';
 if ($route === 'route=login') { $path = '/api/auth/login'; $maxBody = 4096; }
-elseif ($route !== 'route=login') {
+elseif ($route === 'route=forum') { $path = '/api/forum/actions'; $maxBody = 24000; }
+elseif ($route === 'route=session') { $path = '/api/auth/session'; $maxBody = 256; }
+elseif ($route === 'route=logout') { $path = '/api/auth/logout'; $maxBody = 256; }
+else reject(400);
+if (!function_exists('curl_init') || !function_exists('curl_setopt_array')) reject(503);
+if (strtolower($_SERVER['CONTENT_TYPE'] ?? '') !== 'application/json'
+    || isset($_SERVER['HTTP_TRANSFER_ENCODING']) || isset($_SERVER['HTTP_CONTENT_ENCODING'])
+    || isset($_SERVER['HTTP_EXPECT'])) reject(400);
+$length = $_SERVER['CONTENT_LENGTH'] ?? '';
+if (!is_string($length) || !preg_match('/^[1-9][0-9]{0,4}$/D', $length) || (int)$length > $maxBody) reject(400);
+$body = file_get_contents('php://input', false, null, 0, $maxBody + 1);
+if (!is_string($body) || strlen($body) !== (int)$length || strlen($body) > $maxBody) reject(400);
+$headers = ['Accept: application/json', 'Content-Type: application/json', 'Origin: ' . PUBLIC_ORIGIN, 'Connection: close', 'Expect:'];
+if ($route !== 'route=login') {
     $token = session_cookie($_SERVER['HTTP_COOKIE'] ?? '');
     if ($token === null) reject(403);
     $headers[] = 'Cookie: ' . COOKIE_NAME . '=' . $token;
