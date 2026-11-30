@@ -16,8 +16,10 @@ public final class WebCoreTestBridge implements AutoCloseable {
     private final RegistrationStore store;
     private final TotpReplayBootstrap guard;
     private final ExperimentalProfileBindings bindings;
+    private final Path coreFolder;
     public WebCoreTestBridge(Path root, UUID id) throws IOException {
-        store=new RegistrationStore(root.resolve("core"),Logger.getAnonymousLogger());
+        coreFolder=root.resolve("core");
+        store=new RegistrationStore(coreFolder,Logger.getAnonymousLogger());
         boolean reopening = java.nio.file.Files.exists(root.resolve("journal/totp-replay.ready"));
         if (reopening) {
             if (!store.isRegistered("Alice")) throw new IOException("Persisted registration missing");
@@ -58,7 +60,58 @@ public final class WebCoreTestBridge implements AutoCloseable {
     public boolean valid(Identity identity) {
         return identity != null && store.experimentalWebIdentityValid(identity.id(),identity.name(),identity.revision(),identity.epoch());
     }
+    /** TEST ONLY: holds Core's global monitor. Never use this callback for real disk/network work. */
+    public <T> T probeWithCoreMonitor(java.util.concurrent.Callable<T> action) throws Exception {
+        synchronized (store) { return action.call(); }
+    }
     public void invalidateBinding() { bindings.invalidate("Alice"); }
+    /** Test actual game password login on mocked Bukkit, with an in-memory observer. */
+    public boolean actualGameLogin(UUID id, String password) {
+        bindings.invalidate("Alice"); // Discard constructor's synthetic binding.
+        var yaml=new org.bukkit.configuration.file.YamlConfiguration();
+        yaml.set("auth.session-minutes",0); yaml.set("auth.dialogs",false);
+        yaml.set("anti-multialt.enabled",false); yaml.set("ranks.enabled",false);
+        yaml.set("reward-boost.welcome-hours",0);
+        var config=PluginConfig.fromBukkitConfig(yaml);
+        var plugin=org.mockito.Mockito.mock(RegisterPlugin.class);
+        org.mockito.Mockito.when(plugin.getDataFolder()).thenReturn(coreFolder.toFile());
+        org.mockito.Mockito.when(plugin.getName()).thenReturn("CHRDK_Core");
+        org.mockito.Mockito.when(plugin.namespace()).thenReturn("chrdk_core");
+        org.mockito.Mockito.when(plugin.getConfig()).thenReturn(yaml);
+        org.mockito.Mockito.when(plugin.externalHooks()).thenReturn(org.mockito.Mockito.mock(ExternalHooks.class));
+        var player=org.mockito.Mockito.mock(org.bukkit.entity.Player.class);
+        var location=org.mockito.Mockito.mock(org.bukkit.Location.class);
+        org.mockito.Mockito.when(location.clone()).thenReturn(location);
+        org.mockito.Mockito.when(player.getName()).thenReturn("Alice");
+        org.mockito.Mockito.when(player.getUniqueId()).thenReturn(id);
+        org.mockito.Mockito.when(player.isOnline()).thenReturn(true);
+        org.mockito.Mockito.when(player.getLocation()).thenReturn(location);
+        org.mockito.Mockito.when(player.getAddress()).thenReturn(new java.net.InetSocketAddress("192.0.2.7",25565));
+        var inventory=org.mockito.Mockito.mock(org.bukkit.inventory.PlayerInventory.class);
+        org.mockito.Mockito.when(inventory.getContents()).thenReturn(new org.bukkit.inventory.ItemStack[0]);
+        org.mockito.Mockito.when(player.getInventory()).thenReturn(inventory);
+        var messages=Messages.from(getClass().getResourceAsStream("/messages.yml"),null,Logger.getAnonymousLogger());
+        try (var bukkit=org.mockito.Mockito.mockStatic(org.bukkit.Bukkit.class);
+             var registry=org.mockito.Mockito.mockStatic(io.papermc.paper.registry.RegistryAccess.class)) {
+            bukkit.when(org.bukkit.Bukkit::isPrimaryThread).thenReturn(true);
+            bukkit.when(org.bukkit.Bukkit::getPluginManager).thenReturn(org.mockito.Mockito.mock(org.bukkit.plugin.PluginManager.class));
+            var provider=org.mockito.Mockito.mock(io.papermc.paper.registry.RegistryAccess.class, invocation -> {
+                if (!invocation.getMethod().getName().equals("getRegistry")) return null;
+                return java.lang.reflect.Proxy.newProxyInstance(org.bukkit.Registry.class.getClassLoader(),new Class<?>[]{org.bukkit.Registry.class},(proxy,method,args) -> {
+                    if (method.getName().equals("getOrThrow") || method.getName().equals("get"))
+                        return java.lang.reflect.Proxy.newProxyInstance(org.bukkit.Sound.class.getClassLoader(),new Class<?>[]{org.bukkit.Sound.class},(p,m,a) -> null);
+                    if (method.getName().equals("iterator")) return java.util.Collections.emptyIterator();
+                    return null;
+                });
+            });
+            registry.when(io.papermc.paper.registry.RegistryAccess::registryAccess).thenReturn(provider);
+            var access=new AccessManager(plugin,config,store,new DonatePayClient(config),messages,Logger.getAnonymousLogger());
+            access.installExperimentalGameBindings(new ExperimentalGameBindings(store,bindings));
+            access.onPlayerJoin(player);
+            access.handleLoginCommand(player,password);
+            return access.getStage(player)==AccessManager.PlayerStage.AUTHENTICATED && bindings.resolve("Alice").isPresent();
+        }
+    }
     public void confirmBinding(UUID id) {
         // Test-only synthetic confirmation; it does not establish an actual game login.
         synchronized (store) {

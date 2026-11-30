@@ -72,6 +72,12 @@ sourceSets {
         java {
             srcDirs = ['web/src/main/java', 'src/webCoreIntegration/java']
             include 'ru/cherdakmd/chrdkweb/WebSessions.java'
+            include 'ru/cherdakmd/chrdkweb/WebSessionCookie.java'
+            include 'ru/cherdakmd/chrdkweb/WebOriginPolicy.java'
+            include 'ru/cherdakmd/chrdkweb/CommunityStore.java'
+            include 'ru/cherdakmd/chrdkweb/ForumQuery.java'
+            include 'ru/cherdakmd/chrdkweb/ForumActionApi.java'
+            include 'ru/cherdakmd/chrdkweb/ForumCoreIntegrationTest.java'
             include 'ru/cherdakmd/chrdkweb/WebCoreIntegrationTest.java'
             include 'ru/cherdakmd/chrdkweb/GlobalChatIntegrationTest.java'
             include 'ru/cherdakmd/chrdkweb/GlobalChatBuffer.java'
