@@ -19,9 +19,9 @@ import static org.junit.jupiter.api.Assertions.*;
  * Test-only composition of real game handlers, Core proof, web session and disk forum.
  * The fence below intentionally holds the Core and session monitors over disk I/O.
  * That is a blocking test probe, NOT a production adapter or a safe server design.
- * The composite fixture has an independent test VK instance and simulated ban/pending
- * inputs; it is not wired to AccessManager's VK state or actual server bans. The
- * session evidence holder and issuance are not safe for a real multi-session gateway.
+ * The composite fixture has an independent test VK instance, simulated VK pending,
+ * and an isolated moderation ledger; it is not wired to live server bans. Session
+ * issuance and publication remain unfenced and unsafe for a real gateway.
  */
 class ForumCoreIntegrationTest {
     @TempDir Path root;
@@ -30,6 +30,11 @@ class ForumCoreIntegrationTest {
     }
     private static boolean valid(WebCoreTestBridge core, WebSessions.Principal principal) {
         return core.valid(new WebCoreTestBridge.Identity(principal.accountId(),principal.playerName(),principal.securityRevision(),principal.coreEpoch()));
+    }
+    private static WebSessions.Issued bound(WebSessions sessions,WebCoreTestBridge.CompositeSecurity composite,
+            WebCoreTestBridge.CompositeSecurity.Evidence evidence,Duration ttl) {
+        return sessions.issueBound(principal(evidence.identity()),ttl,p -> composite.valid(evidence,
+                new WebCoreTestBridge.Identity(p.accountId(),p.playerName(),p.securityRevision(),p.coreEpoch())));
     }
     private static ForumActionApi.Request request(WebSessions.Issued session,String csrf,String body) {
         return new ForumActionApi.Request(true,List.of("https://example.org"),
@@ -110,13 +115,11 @@ class ForumCoreIntegrationTest {
             assertTrue(core.actualGameLogin(id,"secret",secret));
             long usedTime=core.lastTestTotpStep()*30_000L+1_000;
             composite.testClock(usedTime);
-            var evidence=new java.util.concurrent.atomic.AtomicReference<WebCoreTestBridge.CompositeSecurity.Evidence>();
-            WebSessions.AccountVerifier verifier=p -> composite.valid(evidence.get(),
-                    new WebCoreTestBridge.Identity(p.accountId(),p.playerName(),p.securityRevision(),p.coreEpoch()));
+            WebSessions.AccountVerifier verifier=p -> true; // Composite evidence is per-entry, checked by WebSessions.
             var login=new WebLoginApi(new WebOriginPolicy("https://example.org"),admission,(name,pass,totp,peer,ttl) -> {
                 var verified=composite.login(name,pass,totp,peer);
                 if (verified==null) return null;
-                var issued=sessions.issue(principal(verified.identity()),ttl); evidence.set(verified); return issued;
+                return bound(sessions,composite,verified,ttl);
             },Duration.ofHours(1),Duration.ofDays(1));
             var peer=java.net.InetAddress.getLoopbackAddress();
             java.util.function.Function<String,WebLoginApi.Request> request=code -> {
@@ -139,6 +142,28 @@ class ForumCoreIntegrationTest {
             assertTrue(store.publicJson().contains("TOTP composite"));
         }
     }
+    @Test void separateSessionsKeepTheirOwnCompositeEvidence() throws Exception {
+        UUID id=UUID.randomUUID();
+        try (var core=new WebCoreTestBridge(root,id); var sessions=new WebSessions(10,3);
+             var store=new CommunityStore(root.resolve("forum"));
+             var composite=core.composite(root.resolve("web-attempts"))) {
+            assertTrue(core.actualGameLogin(id,"secret"));
+            var peer=java.net.InetAddress.getLoopbackAddress();
+            var evidence1=composite.login("Alice","secret",null,peer); assertNotNull(evidence1);
+            var first=bound(sessions,composite,evidence1,Duration.ofHours(1));
+            composite.banned(true); composite.banned(false); // No request occurred while banned.
+            var evidence2=composite.login("Alice","secret",null,peer); assertNotNull(evidence2);
+            var second=bound(sessions,composite,evidence2,Duration.ofHours(1));
+            var api=api(store,core,sessions,null,p -> true);
+            String body="{\"action\":\"create\",\"category\":\"IDEAS\",\"title\":\"Second session\",\"body\":\"Saved\"}";
+            // A newer login for the same principal must never make old evidence valid again.
+            assertEquals(403,api.post(request(first,first.csrfToken(),body)).status());
+            assertEquals(200,api.post(request(second,second.csrfToken(),body)).status());
+            assertNull(sessions.refreshCsrf(first.sessionToken(),p -> true));
+            assertNotNull(sessions.refreshCsrf(second.sessionToken(),p -> true));
+            assertEquals(1,JsonParser.parseString(store.publicJson()).getAsJsonObject().get("totalTopics").getAsInt());
+        }
+    }
     @Test void compositeAdapterKeepsAttemptBudgetAcrossJournalReopen() throws Exception {
         UUID id=UUID.randomUUID(); long now=1_800_000_000_000L;
         Path attempts=root.resolve("web-attempts");
@@ -147,14 +172,13 @@ class ForumCoreIntegrationTest {
              var admission=new LoginAdmission(2,30,10,20,30,Duration.ofMinutes(1))) {
             assertTrue(core.actualGameLogin(id,"secret"));
             var fixture=new java.util.concurrent.atomic.AtomicReference<>(core.composite(attempts));
-            var evidence=new java.util.concurrent.atomic.AtomicReference<WebCoreTestBridge.CompositeSecurity.Evidence>();
             fixture.get().testClock(now);
-            WebSessions.AccountVerifier verifier=p -> fixture.get().valid(evidence.get(),
-                    new WebCoreTestBridge.Identity(p.accountId(),p.playerName(),p.securityRevision(),p.coreEpoch()));
+            WebSessions.AccountVerifier verifier=p -> true; // Individual entries carry their own evidence.
             var login=new WebLoginApi(new WebOriginPolicy("https://example.org"),admission,(name,pass,totp,peer,ttl) -> {
-                var verified=fixture.get().login(name,pass,totp,peer);
+                var current=fixture.get();
+                var verified=current.login(name,pass,totp,peer);
                 if (verified==null) return null;
-                var issued=sessions.issue(principal(verified.identity()),ttl); evidence.set(verified); return issued;
+                return bound(sessions,current,verified,ttl);
             },Duration.ofHours(1),Duration.ofDays(1));
             var peer=java.net.InetAddress.getLoopbackAddress();
             java.util.function.Function<String,WebLoginApi.Request> request=password -> {
@@ -244,17 +268,12 @@ class ForumCoreIntegrationTest {
              var admission=new LoginAdmission(2,30,10,20,30,Duration.ofMinutes(1));
              var composite=core.composite(root.resolve("web-attempts"))) {
             assertTrue(core.actualGameLogin(id,"secret"));
-            // One live session at a time, test-only evidence holder. Neither this holder
-            // nor the unfenced issuance is a production session/evidence design.
-            var evidence=new java.util.concurrent.atomic.AtomicReference<WebCoreTestBridge.CompositeSecurity.Evidence>();
-            WebSessions.AccountVerifier verifier=p -> composite.valid(evidence.get(),
-                    new WebCoreTestBridge.Identity(p.accountId(),p.playerName(),p.securityRevision(),p.coreEpoch()));
+            // The binding is per session, but issuance still has no production fence.
+            WebSessions.AccountVerifier verifier=p -> true; // Composite evidence is per-entry, checked by WebSessions.
             var loginApi=new WebLoginApi(new WebOriginPolicy("https://example.org"),admission,(name,pass,totp,peer,ttl) -> {
                 var verified=composite.login(name,pass,totp,peer);
                 if (verified==null) return null;
-                var issued=sessions.issue(principal(verified.identity()),ttl);
-                evidence.set(verified);
-                return issued;
+                return bound(sessions,composite,verified,ttl);
             },Duration.ofHours(1),Duration.ofDays(1));
             var sessionApi=new WebSessionApi(new WebOriginPolicy("https://example.org"),sessions,verifier);
             try (var server=new ReadOnlyHttpServer(listener,target -> null,api(store,core,sessions,null,verifier),loginApi,sessionApi,5000,3000)) {

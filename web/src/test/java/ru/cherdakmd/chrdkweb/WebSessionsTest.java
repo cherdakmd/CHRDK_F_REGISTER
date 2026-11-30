@@ -144,6 +144,72 @@ class WebSessionsTest {
             assertNull(sessions.refreshCsrf(expiring.sessionToken(),p -> true));
         }
     }
+    @Test void perSessionBindingIsIndependentAndFailureRevokesOnlyThatEntry() {
+        try (var sessions=sessions(4,4)) {
+            var allowedOne=new java.util.concurrent.atomic.AtomicBoolean(true);
+            var allowedTwo=new java.util.concurrent.atomic.AtomicBoolean(true);
+            var one=sessions.issueBound(alice,Duration.ofHours(1),p -> p.equals(alice) && allowedOne.get());
+            var two=sessions.issueBound(alice,Duration.ofHours(1),p -> p.equals(alice) && allowedTwo.get());
+            assertNotNull(sessions.authenticate(one.sessionToken(),p -> true));
+            assertNotNull(sessions.refreshCsrf(two.sessionToken(),p -> true));
+            allowedOne.set(false);
+            assertNull(sessions.authenticate(one.sessionToken(),p -> true));
+            allowedOne.set(true);
+            assertNull(sessions.refreshCsrf(one.sessionToken(),p -> true));
+            assertFalse(sessions.verifyCsrf(one.sessionToken(),one.csrfToken()));
+            assertNotNull(sessions.authenticate(two.sessionToken(),p -> true));
+            allowedTwo.set(false);
+            assertNull(sessions.refreshCsrf(two.sessionToken(),p -> true));
+            allowedTwo.set(true);
+            assertNull(sessions.authenticate(two.sessionToken(),p -> true));
+            assertThrows(NullPointerException.class,() -> sessions.issueBound(alice,Duration.ofHours(1),null));
+        }
+    }
+    @Test void bindingExceptionDeniesRequestButDoesNotDestroySession() {
+        try (var sessions=sessions(2,2)) {
+            var unavailable=new java.util.concurrent.atomic.AtomicBoolean(true);
+            var issued=sessions.issueBound(alice,Duration.ofHours(1),p -> {
+                if (unavailable.get()) throw new IllegalStateException("offline");
+                return true;
+            });
+            assertNull(sessions.authenticate(issued.sessionToken(),p -> true));
+            assertNull(sessions.refreshCsrf(issued.sessionToken(),p -> true));
+            unavailable.set(false);
+            assertNotNull(sessions.refreshCsrf(issued.sessionToken(),p -> true));
+        }
+    }
+    @Test void negativeBindingRevokesBeforeConcurrentPositiveBindingReturns() throws Exception {
+        try (var sessions=sessions(2,2); var executor=Executors.newSingleThreadExecutor()) {
+            var calls=new java.util.concurrent.atomic.AtomicInteger();
+            var started=new CountDownLatch(1); var release=new CountDownLatch(1);
+            var issued=sessions.issueBound(alice,Duration.ofHours(1),p -> {
+                if (calls.getAndIncrement()==0) { started.countDown(); return release.await(5,TimeUnit.SECONDS); }
+                return false;
+            });
+            var first=executor.submit(() -> sessions.authenticate(issued.sessionToken(),p -> true));
+            try {
+                assertTrue(started.await(5,TimeUnit.SECONDS));
+                assertNull(sessions.refreshCsrf(issued.sessionToken(),p -> true));
+            } finally { release.countDown(); }
+            assertNull(first.get(5,TimeUnit.SECONDS));
+            assertFalse(sessions.verifyCsrf(issued.sessionToken(),issued.csrfToken()));
+        }
+    }
+    @Test void bindingRunsOutsideMonitorAndConcurrentLogoutCannotReturnSession() throws Exception {
+        try (var sessions=sessions(2,2); var executor=Executors.newSingleThreadExecutor()) {
+            var started=new CountDownLatch(1); var release=new CountDownLatch(1);
+            var issued=sessions.issueBound(alice,Duration.ofHours(1),p -> {
+                started.countDown(); return release.await(5,TimeUnit.SECONDS);
+            });
+            var result=executor.submit(() -> sessions.refreshCsrf(issued.sessionToken(),p -> true));
+            try {
+                assertTrue(started.await(5,TimeUnit.SECONDS));
+                // This would deadlock if the binding held the session monitor.
+                assertTrue(sessions.revokeWithCsrf(issued.sessionToken(),issued.csrfToken()));
+            } finally { release.countDown(); }
+            assertNull(result.get(5,TimeUnit.SECONDS));
+        }
+    }
     @Test void restartOrCloseRevokesAll() {
         var sessions = sessions(2, 2);
         var issued = sessions.issue(alice, Duration.ofHours(1));

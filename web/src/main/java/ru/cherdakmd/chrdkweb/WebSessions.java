@@ -43,6 +43,14 @@ final class WebSessions implements AutoCloseable {
         // True only if still registered, unlocked, unchanged and all required factors remain satisfied.
         boolean isValid(Principal principal) throws Exception;
     }
+    /**
+     * Opaque server-side binding to evidence for one session. Must not capture
+     * passwords, tokens or request data. Runs without the session monitor.
+     * It is a building block, not an issuance/publication fence.
+     */
+    @FunctionalInterface interface SessionBinding {
+        boolean isValid(Principal principal) throws Exception;
+    }
     /** Secret material must never be logged or stored in URLs. */
     static final class Issued {
         private final String sessionToken, csrfToken;
@@ -61,7 +69,7 @@ final class WebSessions implements AutoCloseable {
         @Override public String toString() { return "Refreshed[redacted]"; }
     }
     // Access to this bounded collection is always under the session monitor.
-    private record Entry(Principal principal, long createdAt, long ttlNanos, java.util.ArrayDeque<byte[]> csrfHashes) { }
+    private record Entry(Principal principal, long createdAt, long ttlNanos, java.util.ArrayDeque<byte[]> csrfHashes, SessionBinding binding) { }
 
     WebSessions(int maxSessions, int maxPerAccount) {
         this(maxSessions, maxPerAccount, new SecureRandom(), System::nanoTime);
@@ -74,6 +82,13 @@ final class WebSessions implements AutoCloseable {
     }
     /** Caller must only invoke after all credential and factor checks succeed. */
     synchronized Issued issue(Principal principal, Duration ttl) {
+        return issueInternal(principal,ttl,null);
+    }
+    /** Binding is stored inside the bounded session entry, never indexed by raw token. */
+    synchronized Issued issueBound(Principal principal, Duration ttl, SessionBinding binding) {
+        return issueInternal(principal,ttl,Objects.requireNonNull(binding,"binding"));
+    }
+    private Issued issueInternal(Principal principal, Duration ttl, SessionBinding binding) {
         ensureOpen(); Objects.requireNonNull(principal, "principal");
         if (ttl == null || ttl.isZero() || ttl.isNegative() || ttl.compareTo(MAX_TTL) > 0)
             throw new IllegalArgumentException("Invalid session duration");
@@ -85,7 +100,7 @@ final class WebSessions implements AutoCloseable {
             String token=token(), csrf=token(); String key=hashToken(token);
             if (token.equals(csrf) || entries.containsKey(key)) continue;
             var hashes = new java.util.ArrayDeque<byte[]>(); hashes.add(digest(csrf));
-            entries.put(key, new Entry(principal, now, duration, hashes));
+            entries.put(key, new Entry(principal, now, duration, hashes, binding));
             return new Issued(token, csrf);
         }
         throw new IllegalStateException("Could not allocate unique session");
@@ -107,7 +122,7 @@ final class WebSessions implements AutoCloseable {
             if (expired(entry, clock.getAsLong())) { entries.remove(key); return null; }
         }
         try {
-            if (!verifier.isValid(entry.principal())) { invalidate(key,entry); return null; }
+            if (!verifier.isValid(entry.principal()) || (entry.binding()!=null && !entry.binding().isValid(entry.principal()))) { invalidate(key,entry); return null; }
         } catch (Exception e) { return null; }
         // A logout, expiry or account-wide revocation may have happened during verification.
         synchronized (this) {
@@ -144,7 +159,7 @@ final class WebSessions implements AutoCloseable {
             if (entry==null || expired(entry,clock.getAsLong())) { entries.remove(key); return null; }
         }
         try {
-            if (!verifier.isValid(entry.principal())) { invalidate(key,entry); return null; }
+            if (!verifier.isValid(entry.principal()) || (entry.binding()!=null && !entry.binding().isValid(entry.principal()))) { invalidate(key,entry); return null; }
         } catch (Exception unavailable) { return null; }
         synchronized (this) {
             if (closed || entries.get(key)!=entry || expired(entry,clock.getAsLong())) return null;
