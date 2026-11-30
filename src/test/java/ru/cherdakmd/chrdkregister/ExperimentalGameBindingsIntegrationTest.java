@@ -27,6 +27,7 @@ class ExperimentalGameBindingsIntegrationTest {
         final AccessManager access;
         final Player player=mock(Player.class);
         final MockedStatic<Bukkit> bukkit;
+        final MockedStatic<io.papermc.paper.registry.RegistryAccess> registryAccess;
         Fixture(boolean totp, int sessionMinutes, boolean restoreSession) {
             var yaml=new YamlConfiguration();
             yaml.set("auth.session-minutes",sessionMinutes); yaml.set("auth.dialogs",false);
@@ -39,6 +40,9 @@ class ExperimentalGameBindingsIntegrationTest {
             var location=mock(Location.class); when(location.clone()).thenReturn(location);
             when(player.getName()).thenReturn("Alice"); when(player.getUniqueId()).thenReturn(id);
             when(player.isOnline()).thenReturn(true); when(player.getLocation()).thenReturn(location);
+            var inventory=mock(org.bukkit.inventory.PlayerInventory.class);
+            when(inventory.getContents()).thenReturn(new org.bukkit.inventory.ItemStack[0]);
+            when(player.getInventory()).thenReturn(inventory);
             when(player.getAddress()).thenReturn(new InetSocketAddress("192.0.2.7",25565));
             store=new RegistrationStore(directory,Logger.getAnonymousLogger());
             assertTrue(store.registerPassword("Alice",id,"secret123",restoreSession ? "192.0.2.7" : "",System.currentTimeMillis()));
@@ -47,12 +51,25 @@ class ExperimentalGameBindingsIntegrationTest {
             var messages=Messages.from(getClass().getResourceAsStream("/messages.yml"),null,Logger.getAnonymousLogger());
             bukkit=mockStatic(Bukkit.class); bukkit.when(Bukkit::isPrimaryThread).thenReturn(true);
             bukkit.when(Bukkit::getPluginManager).thenReturn(mock(PluginManager.class));
+            registryAccess=mockStatic(io.papermc.paper.registry.RegistryAccess.class);
+            var registryProvider=mock(io.papermc.paper.registry.RegistryAccess.class, invocation -> {
+                if (!invocation.getMethod().getName().equals("getRegistry")) return null;
+                return java.lang.reflect.Proxy.newProxyInstance(org.bukkit.Registry.class.getClassLoader(),
+                        new Class<?>[]{org.bukkit.Registry.class}, (proxy, method, args) -> {
+                            if (method.getName().equals("getOrThrow") || method.getName().equals("get"))
+                                return java.lang.reflect.Proxy.newProxyInstance(org.bukkit.Sound.class.getClassLoader(),
+                                        new Class<?>[]{org.bukkit.Sound.class}, (p, m, a) -> null);
+                            if (method.getName().equals("iterator")) return java.util.Collections.emptyIterator();
+                            return null;
+                        });
+            });
+            registryAccess.when(io.papermc.paper.registry.RegistryAccess::registryAccess).thenReturn(registryProvider);
             try {
                 access=new AccessManager(plugin,config,store,new DonatePayClient(config),messages,Logger.getAnonymousLogger());
                 access.installExperimentalGameBindings(new ExperimentalGameBindings(store,bindings));
-            } catch (RuntimeException | Error error) { bukkit.close(); throw error; }
+            } catch (RuntimeException | Error error) { registryAccess.close(); bukkit.close(); throw error; }
         }
-        @Override public void close() { bukkit.close(); }
+        @Override public void close() { registryAccess.close(); bukkit.close(); }
     }
 
     @Test void actualPasswordLoginConfirmsOnlyAfterCompletion() {
