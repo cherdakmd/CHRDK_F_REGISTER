@@ -202,6 +202,50 @@ class ExperimentalGameBindingsIntegrationTest {
             assertTrue(f.bindings.resolve("Alice").isEmpty());
         }
     }
+    @Test void changeAfterEnrollmentBeforeCompletionRejectsRefreshedEvidence() {
+        var store=new RegistrationStore(directory,Logger.getAnonymousLogger());
+        assertTrue(store.registerPassword("Alice",id,"secret123","",System.currentTimeMillis()));
+        var bindings=new ExperimentalProfileBindings();
+        var observer=new ExperimentalGameBindings(store,bindings);
+        var player=mock(Player.class);
+        when(player.getName()).thenReturn("Alice"); when(player.getUniqueId()).thenReturn(id);
+        when(player.isOnline()).thenReturn(true);
+        observer.join(player);
+        synchronized (store) {
+            assertTrue(store.verifyPassword("Alice","secret123"));
+            observer.passwordVerified(player);
+        }
+        assertTrue(observer.enableRequiredTotp(player,SECRET,1,System.currentTimeMillis()));
+        assertTrue(store.changePassword("Alice","secret123","new-secret"));
+        observer.completed(player,true);
+        assertTrue(bindings.resolve("Alice").isEmpty());
+    }
+    @Test void disconnectWhileEnrollmentWaitsForCoreCannotReviveAttempt() throws Exception {
+        var store=new RegistrationStore(directory,Logger.getAnonymousLogger());
+        assertTrue(store.registerPassword("Alice",id,"secret123","",System.currentTimeMillis()));
+        var bindings=new ExperimentalProfileBindings();
+        var observer=new ExperimentalGameBindings(store,bindings);
+        var player=mock(Player.class);
+        when(player.getName()).thenReturn("Alice"); when(player.getUniqueId()).thenReturn(id);
+        when(player.isOnline()).thenReturn(true);
+        observer.join(player);
+        synchronized (store) {
+            assertTrue(store.verifyPassword("Alice","secret123"));
+            observer.passwordVerified(player);
+        }
+        var started=new java.util.concurrent.CountDownLatch(1);
+        try (var executor=java.util.concurrent.Executors.newSingleThreadExecutor()) {
+            java.util.concurrent.Future<Boolean> result;
+            synchronized (store) {
+                result=executor.submit(() -> { started.countDown(); return observer.enableRequiredTotp(player,SECRET,1,System.currentTimeMillis()); });
+                assertTrue(started.await(5,java.util.concurrent.TimeUnit.SECONDS));
+                observer.disconnect(player);
+            }
+            assertTrue(result.get(5,java.util.concurrent.TimeUnit.SECONDS));
+            observer.completed(player,true);
+            assertTrue(bindings.resolve("Alice").isEmpty());
+        }
+    }
     @Test void wrongPasswordAndDisconnectedPlayerNeverConfirm() {
         try (var f=new Fixture(false,0,false)) {
             f.access.onPlayerJoin(f.player);
