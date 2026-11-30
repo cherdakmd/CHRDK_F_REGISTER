@@ -98,7 +98,7 @@ class ForumSocialTest {
         var file = directory.resolve("community.json");
         Files.writeString(file, "{\"schema\":2,\"topics\":[],\"feedback\":[]}");
         try (var store = new CommunityStore(directory)) { store.createTopic(alice, "Migrated", "Body"); }
-        assertEquals(3, JsonParser.parseString(Files.readString(file)).getAsJsonObject().get("schema").getAsInt());
+        assertEquals(4, JsonParser.parseString(Files.readString(file)).getAsJsonObject().get("schema").getAsInt());
         var value = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
         value.getAsJsonObject("social").add("likes", JsonParser.parseString("[{\"targetId\":\"" + UUID.randomUUID() + "\",\"accountId\":\"" + bob.accountId() + "\"}]"));
         String corrupt = value.toString(); Files.writeString(file, corrupt);
