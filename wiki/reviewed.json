@@ -1,9 +1,9 @@
 {
   "pages": {
     "about": {
-      "reason": "Сверен подсчёт модулей Gradle и отдельный экспериментальный Fishing",
-      "sources": "d0c8b5581219e3b3b58a15b4a9808b71d25c65d9a2e4a9210f8b7a699c72a0c3",
-      "text": "4409bb0fff66447ae3b054dc4c5c12e1ded20c527e0b0ac3fb8539806ec59def"
+      "reason": "Сверены состав settings.gradle, динамические таблицы и отсутствие действующего VK/MAX",
+      "sources": "947a57592660e4f07e751610b0266d6cb494626e905dc0e46b539848be985f16",
+      "text": "75be46f9a1fa9714731effb985eb27bab1d68c53eb3b8fbff1feea3c72a24b47"
     },
     "achievements": {
       "reason": "Добавлено главное меню чар и сохранены существующие операции и команды",
@@ -46,8 +46,8 @@
       "text": "50a9a056b0f984435fea5d8a4c255b262334ef0dde7ca94a75b71942bbe73811"
     },
     "custom-items": {
-      "reason": "Сверены встроенный каталог, виртуальная навигация и состав общего пака",
-      "sources": "8a8549fcc4216f551176669b068eedf6db9fef07710d55a73c354f1429c045dd",
+      "reason": "Сверены изменение визуальной миграции и неизменность каталога и команд CustomItems",
+      "sources": "9cb36cb0d74e0b2cc2ad165e43fb942cea28bf986f0b7399d892321a65e0df50",
       "text": "0686812b12be372b4a7558f704d021a66e1fb9f81925ebdc61c988ae83f96e20"
     },
     "dailies": {
@@ -96,9 +96,9 @@
       "text": "fc09c6073bebb5a10bba973c65945abb764ee17d783f90ae4788b99c25a61c4b"
     },
     "index": {
-      "reason": "Сверены маршруты, динамические данные магазина и отдельная рыбалка",
-      "sources": "259bdd0c2b1cc9b2af1d5098cac2833fdb9df50d6f9579f7deba1437e6974bb6",
-      "text": "70a433b9831fdaa9ee18c7fca79abf0afc484bfbc152fe21dc28fbfe0930a007"
+      "reason": "Сверены состав settings.gradle, динамические таблицы и отсутствие действующего VK/MAX",
+      "sources": "dabe2b69e0a8538bd4572886b1ecbe3a9731ae8564ffab7602baa9513f6f0d76",
+      "text": "426436ae0e495c526d1069f2087fba89d5ee0e9ecfa9065e6e4188d9f88d71b5"
     },
     "menu": {
       "reason": "Добавлено главное меню чар и сохранены существующие операции и команды",
@@ -145,11 +145,6 @@
       "sources": "6ad25ceef0044feb01481582c6f2c67c81e00d718562715a9a45e510db2549dc",
       "text": "c935a934937697420e4c8f52089e3c8bba2be6047a6ea7bf67c2662d8b5825d5"
     },
-    "social-link": {
-      "reason": "Добавлено главное меню чар и сохранены существующие операции и команды",
-      "sources": "9e1f2d1e845b883718d941989bf9ac94594a3aff93dc1f9c58844063b895a19e",
-      "text": "f7a6d9f53d5db5774add224ab3c2003147a23099f52d220df3376a7f43c06221"
-    },
     "start": {
       "reason": "Сверены новые ячейки мастерской и прямые команды",
       "sources": "00a28760763b53a0fc4499c3cb0354d31b3e19092f5a1f5a1e59f2a7e89edfaf",
@@ -174,11 +169,6 @@
       "reason": "Добавлено главное меню чар и сохранены существующие операции и команды",
       "sources": "fd764f0089561c96ddf0d1a5657ea367cb5df93b7432a281d90ec4b39911217f",
       "text": "86d8fb7e52ba88ed0e3ba02254a6ac983a5903dd96d0e8cd1b347320788e0b45"
-    },
-    "vk": {
-      "reason": "Добавлено главное меню чар и сохранены существующие операции и команды",
-      "sources": "9e1f2d1e845b883718d941989bf9ac94594a3aff93dc1f9c58844063b895a19e",
-      "text": "31fcf8c3f35756819485537623221f47f527e420aa2a3ccf263f75f6c32545c2"
     }
   },
   "schema": 1

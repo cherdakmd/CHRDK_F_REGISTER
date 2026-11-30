@@ -16,6 +16,7 @@ PATTERNS = (
                + ALIASES + r")(?![a-z0-9_/-])"),
 )
 RETIRED_PATHS = ("disasters", "wiki/disasters.md", "bosses", "treasures", "wiki/bosses.md", "wiki/treasures.md", "docs/TREASURES_ARSENAL.md", "streams", "wiki/streams.md", "events", "wiki/events.md", "queue", "wiki/queue.md", "lottery", "party", "referrals", "wiki/lottery.md", "wiki/party.md", "wiki/referrals.md", "hunt", "professions", "wiki/hunt.md", "wiki/professions.md", "tier-forge", "wiki/tierforge.md")
+SOCIAL_RETIRED_PATHS = ("vk", "max", "tools/social", "wiki/vk.md", "wiki/social-link.md", "custom-items/resource-pack/assets/chrdk_vk")
 GENERATED_DIRS = {"node_modules", "test-results", "playwright-report", "__pycache__"}
 SUFFIXES = {".json", ".java", ".yml", ".yaml", ".md", ".py", ".js", ".html", ".gradle", ".properties"}
 # Новая команда групп реализована в модуле гильдий; старый аддон, его
@@ -45,6 +46,13 @@ def active_files(root: Path) -> list[Path]:
 def check(root: Path) -> list[str]:
     errors = [f"{name}: остался файл/каталог снятого аддона"
               for name in RETIRED_PATHS if (root / name).exists()]
+    for name in SOCIAL_RETIRED_PATHS:
+        path = root / name
+        # Пустые каталоги Git не хранит; оставшийся Python bytecode — не исходный модуль.
+        if path.is_symlink() or path.is_file() or (path.is_dir() and any(
+                p.is_file() and not GENERATED_DIRS.intersection(p.relative_to(root).parts)
+                for p in path.rglob("*"))):
+            errors.append(f"{name}: остался файл/каталог снятого социального модуля")
     for path in active_files(root):
         relative = path.relative_to(root).as_posix()
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
@@ -63,6 +71,25 @@ def check(root: Path) -> list[str]:
             if relative == "settings.gradle" and re.search(
                     r"(?i)^\s*include\s+['\"](?:bosses|treasures|streams|events|queue|lottery|party|referrals|hunt|professions|tier-forge)['\"]", line):
                 errors.append(f"{relative}:{number}: снятый модуль включён в сборку")
+    # Социальный модуль снят; старые снимки настроек и история релизов могут
+    # упоминать его, но актуальные игроковые инструкции и дефолты — нет.
+    social_pattern = re.compile(
+        r"(?i)https?://(?:www\.)?vk\.(?:com|ru|me)(?:/|\b)|%chrdksocial_[a-z0-9_]+%|"
+        r"(?:^|[^a-z0-9_])/(?:vk|vkontakte|vkadmin|social|socialadmin|max)(?![a-z0-9_/-])|"
+        r"\bsocial-access(?:-day)?\b"
+    )
+    social_files = [root / "src/main/resources" / name for name in
+                    ("config.yml", "messages.yml", "plugin.yml", "server-menu-visuals.yml")]
+    social_files.extend((root / "wiki").glob("*.md"))
+    web_site = root / "web/src/main/resources/site"
+    if web_site.is_dir():
+        social_files.extend(p for p in web_site.rglob("*") if p.is_file() and p.suffix in SUFFIXES)
+    for path in social_files:
+        if not path.is_file() or path == root / "wiki/updates.md":
+            continue
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if social_pattern.search(line):
+                errors.append(f"{path.relative_to(root).as_posix()}:{number}: ссылка на снятую социальную интеграцию")
     return errors
 
 

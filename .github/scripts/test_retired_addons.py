@@ -25,6 +25,22 @@ class RetiredAddonsGuardTest(unittest.TestCase):
     def test_current_repository_is_clean(self):
         self.assertEqual([], check(ROOT))
 
+    def test_social_module_and_active_player_references_cannot_return(self):
+        for name in ("vk/build.gradle", "max/build.gradle", "tools/social/run.py",
+                     "wiki/vk.md", "wiki/social-link.md", "custom-items/resource-pack/assets/chrdk_vk/a.json"):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                path = root / name; path.parent.mkdir(parents=True, exist_ok=True); path.write_text("")
+                self.assertTrue(check(root))
+        for text in ("/vk link", "/max status", "/social donor", "%chrdksocial_tab%",
+                     "https://vk.ru/example", "social-access-day"):
+            with self.subTest(text=text), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory); path = root / "wiki/start.md"
+                path.parent.mkdir(parents=True); path.write_text(text)
+                self.assertTrue(check(root))
+        self.write("wiki/start.md", "/socialspy и /profile social set discord")
+        self.assertEqual([], check(self.root))
+
     def test_new_group_command_is_narrowly_allowed(self):
         for path in ("wiki/guilds.md", "guilds/src/main/resources/plugin.yml",
                      "guilds/src/main/resources/messages.yml"):
