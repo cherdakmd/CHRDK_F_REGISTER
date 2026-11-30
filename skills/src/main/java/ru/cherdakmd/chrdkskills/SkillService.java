@@ -62,6 +62,24 @@ public final class SkillService {
         this.store = store;
     }
 
+    /** Read-only public projection from one consistent persisted progress snapshot. */
+    java.util.Optional<Map<String, Integer>> publicLevels(UUID playerId) {
+        if (playerId == null || store == null || plugin == null || !plugin.isEnabled()) return java.util.Optional.empty();
+        SkillsConfig config = plugin.config();
+        if (config == null || !config.enabled() || config.curve() == null) return java.util.Optional.empty();
+        return store.progressSnapshot(playerId.toString()).map(snapshot -> {
+            Map<String, Integer> levels = new java.util.LinkedHashMap<>();
+            for (SkillType skill : SkillType.values()) {
+                var settings = config.skill(skill);
+                if (settings != null && settings.enabled()) {
+                    long xp = Math.max(0, snapshot.xp().getOrDefault(skill, 0L));
+                    levels.put(skill.id(), SkillCurve.levelFor(xp, config.curve()));
+                }
+            }
+            return java.util.Collections.unmodifiableMap(levels);
+        });
+    }
+
     /* --------------------------------- прогресс -------------------------------- */
 
     public SkillCurve.Params curve() {

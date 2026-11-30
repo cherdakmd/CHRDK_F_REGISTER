@@ -1,8 +1,8 @@
-name: Public achievement profile checks
+name: Public player profile checks
 on:
   push:
     branches: ['arena/**']
-    paths: ['achievements/src/**', 'achievements/build.gradle', 'src/main/java/ru/cherdakmd/chrdkregister/api/**', '.github/workflows/public-profile-check.yml']
+    paths: ['achievements/src/**', 'achievements/build.gradle', 'skills/src/**', 'skills/build.gradle', 'src/main/java/ru/cherdakmd/chrdkregister/api/**', '.github/workflows/public-profile-check.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,6 +20,9 @@ jobs:
       - name: Test privacy projection and achievement storage
         run: |
           ./gradlew --no-daemon --no-configuration-cache -Pchrdk.papiJar=build/dependencies/PlaceholderAPI-2.12.3.jar :achievements:test --tests 'ru.cherdakmd.chrdkachievements.PublicAchievementsTest' --tests 'ru.cherdakmd.chrdkachievements.AchievementRegistryTest' --tests 'ru.cherdakmd.chrdkachievements.AchievementStoreTest' :achievements:jar
+      - name: Test public skills and existing storage
+        run: |
+          ./gradlew --no-daemon --no-configuration-cache -Pchrdk.papiJar=build/dependencies/PlaceholderAPI-2.12.3.jar :skills:test --tests 'ru.cherdakmd.chrdkskills.PublicSkillsTest' --tests 'ru.cherdakmd.chrdkskills.SkillStoreTest' --tests 'ru.cherdakmd.chrdkskills.SkillCurveTest' :skills:jar
       - name: Verify test reports
         run: |
           python3 - <<'PY'
@@ -29,6 +32,10 @@ jobs:
               root=ET.parse(Path('achievements/build/test-results/test') / f'TEST-ru.cherdakmd.chrdkachievements.{name}.xml').getroot()
               if int(root.get('tests','0')) < 1 or any(int(root.get(k,'0')) for k in ('failures','errors','skipped')):
                   raise SystemExit(f'Invalid test report: {name}')
+          for name in ('PublicSkillsTest', 'SkillStoreTest', 'SkillCurveTest'):
+              root=ET.parse(Path('skills/build/test-results/test') / f'TEST-ru.cherdakmd.chrdkskills.{name}.xml').getroot()
+              if int(root.get('tests','0')) < 1 or any(int(root.get(k,'0')) for k in ('failures','errors','skipped')):
+                  raise SystemExit(f'Invalid test report: {name}')
           PY
       - name: Surface failures
         if: failure()
@@ -36,7 +43,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET
-          for p in Path('achievements/build/test-results/test').glob('TEST-*.xml'):
+          for p in list(Path('achievements/build/test-results/test').glob('TEST-*.xml')) + list(Path('skills/build/test-results/test').glob('TEST-*.xml')):
               for case in ET.parse(p).getroot().findall('testcase'):
                   for failure in case.findall('failure') + case.findall('error'):
                       text=(failure.text or failure.get('message','failure'))[:6000].replace('%','%25').replace('\n','%0A').replace('\r','%0D')

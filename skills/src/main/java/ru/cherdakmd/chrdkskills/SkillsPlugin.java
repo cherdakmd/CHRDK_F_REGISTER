@@ -383,7 +383,7 @@ public final class SkillsPlugin extends JavaPlugin {
     }
 
     /** Тонкая обёртка: аддоны не видят внутренние классы и не могут сломать состояние. */
-    private record SkillsApiImpl(SkillService service) implements ChrdkSkillsApi {
+    record SkillsApiImpl(SkillService service) implements ChrdkSkillsApi {
 
         @Override
         public long xp(Player player, String skillId) {
@@ -400,6 +400,11 @@ public final class SkillsPlugin extends JavaPlugin {
         @Override
         public int totalLevel(Player player) {
             return service.totalLevel(player);
+        }
+
+        @Override
+        public java.util.Optional<java.util.Map<String, Integer>> publicLevels(java.util.UUID playerId) {
+            return service.publicLevels(playerId);
         }
 
         @Override
