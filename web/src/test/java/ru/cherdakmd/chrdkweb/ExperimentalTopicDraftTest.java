@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class ExperimentalTopicDraftTest {
     @TempDir Path root;
     private final CommunityStore.Identity alice=new CommunityStore.Identity(UUID.randomUUID(),"Alice");
-    private CommunityStore.ExperimentalTopicDraft draft(CommunityStore store,String title) throws IOException {
+    private CommunityStore.ExperimentalPublicationDraft draft(CommunityStore store,String title) throws IOException {
         return store.prepareExperimentalTopic(alice,CommunityStore.Category.IDEAS,title,"body");
     }
     private long files() throws IOException {
@@ -46,7 +46,7 @@ class ExperimentalTopicDraftTest {
     }
     @Test void concurrentDraftsFromSameSnapshotHaveExactlyOneWinner() throws Exception {
         try (var store=new CommunityStore(root); var pool=java.util.concurrent.Executors.newFixedThreadPool(4)) {
-            var drafts=new ArrayList<CommunityStore.ExperimentalTopicDraft>();
+            var drafts=new ArrayList<CommunityStore.ExperimentalPublicationDraft>();
             try {
                 for (int i=0;i<4;i++) drafts.add(draft(store,"Candidate "+i));
                 var start=new java.util.concurrent.CountDownLatch(1);
@@ -66,7 +66,7 @@ class ExperimentalTopicDraftTest {
     }
     @Test void cancelledClosedAndCapacityLimitedDraftsNeverBecomePublic() throws Exception {
         try (var store=new CommunityStore(root)) {
-            var drafts=new ArrayList<CommunityStore.ExperimentalTopicDraft>();
+            var drafts=new ArrayList<CommunityStore.ExperimentalPublicationDraft>();
             try {
                 for (int i=0;i<16;i++) drafts.add(draft(store,"Private "+i));
                 assertThrows(IOException.class,() -> draft(store,"Too many"));

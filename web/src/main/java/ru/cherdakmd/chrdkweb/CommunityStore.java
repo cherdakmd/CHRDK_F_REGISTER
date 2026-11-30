@@ -162,7 +162,7 @@ final class CommunityStore implements Closeable {
      * checking a session before calling this method is not sufficient.
      * This is not used by HTTP or WebPlugin and does not implement that fence.
      */
-    ExperimentalTopicDraft prepareExperimentalTopic(Identity actor, Category category, String title, String body) throws IOException {
+    ExperimentalPublicationDraft prepareExperimentalTopic(Identity actor, Category category, String title, String body) throws IOException {
         final Snapshot expected, next;
         final String id;
         synchronized (this) {
@@ -177,6 +177,24 @@ final class CommunityStore implements Closeable {
             next=new Snapshot(SCHEMA,List.copyOf(topics),state.feedback(),state.social(),state.moderation());
             experimentalDrafts++;
         }
+        return stageExperimentalPublication(expected,next,id);
+    }
+    /** Stage a reply and its notifications together, outside the Core monitor.
+     * Like topic drafts, this requires an external authorization fence at commit. */
+    ExperimentalPublicationDraft prepareExperimentalReply(Identity actor, String topicId, String body) throws IOException {
+        final Snapshot expected, next;
+        final String id;
+        synchronized (this) {
+            ensureOpen();
+            if (experimentalDrafts>=MAX_EXPERIMENTAL_DRAFTS) throw new IOException("Draft capacity reached");
+            expected=state;
+            ReplyUpdate update=buildReply(expected,actor,topicId,body);
+            next=update.snapshot(); id=update.id();
+            experimentalDrafts++;
+        }
+        return stageExperimentalPublication(expected,next,id);
+    }
+    private ExperimentalPublicationDraft stageExperimentalPublication(Snapshot expected, Snapshot next, String id) throws IOException {
         Path temporary=null; boolean success=false;
         try {
             validate(next);
@@ -190,7 +208,7 @@ final class CommunityStore implements Closeable {
                 channel.force(true);
             }
             synchronized (this) { ensureOpen(); }
-            var draft=new ExperimentalTopicDraft(expected,next,temporary,id);
+            var draft=new ExperimentalPublicationDraft(expected,next,temporary,id);
             success=true; return draft;
         } finally {
             if (!success) {
@@ -200,12 +218,12 @@ final class CommunityStore implements Closeable {
         }
     }
     /** Opaque, one-shot, AutoCloseable; no public path or browser-supplied identity. */
-    final class ExperimentalTopicDraft implements AutoCloseable {
+    final class ExperimentalPublicationDraft implements AutoCloseable {
         private final Snapshot expected,next;
         private final Path temporary;
         private final String id;
         private boolean attempted, released;
-        private ExperimentalTopicDraft(Snapshot expected,Snapshot next,Path temporary,String id) {
+        private ExperimentalPublicationDraft(Snapshot expected,Snapshot next,Path temporary,String id) {
             this.expected=expected; this.next=next; this.temporary=temporary; this.id=id;
         }
         /** Must only be called inside the caller's complete authorization fence. */
@@ -227,29 +245,34 @@ final class CommunityStore implements Closeable {
             }
             Files.deleteIfExists(temporary);
         }
-        @Override public String toString() { return "ExperimentalTopicDraft[redacted]"; }
+        @Override public String toString() { return "ExperimentalPublicationDraft[redacted]"; }
     }
     synchronized void addReply(Identity actor, String topicId, String body) throws IOException {
-        ensureOpen(); requireIdentity(actor); body = validText(body, 4000); requireUuid(topicId);
-        var topics = new ArrayList<>(state.topics());
+        ensureOpen();
+        save(buildReply(state,actor,topicId,body).snapshot());
+    }
+    private record ReplyUpdate(Snapshot snapshot, String id) { }
+    /** Build one immutable reply + notification update from the same input snapshot. */
+    private static ReplyUpdate buildReply(Snapshot source, Identity actor, String topicId, String body) throws IOException {
+        requireIdentity(actor); body=validText(body,4000); requireUuid(topicId);
+        var topics=new ArrayList<>(source.topics());
         for (int i=0; i<topics.size(); i++) {
-            Topic t = topics.get(i);
+            Topic t=topics.get(i);
             if (!t.id().equals(topicId)) continue;
             if (t.closed()) throw new IOException("Topic is closed");
-            if (t.replies().size() >= MAX_REPLIES) throw new IOException("Topic capacity reached");
-            var replies = new ArrayList<>(t.replies());
-            Reply reply = new Reply(UUID.randomUUID().toString(), actor.accountId().toString(), actor.playerName(), body, Instant.now().toString());
+            if (t.replies().size()>=MAX_REPLIES) throw new IOException("Topic capacity reached");
+            var replies=new ArrayList<>(t.replies());
+            Reply reply=new Reply(UUID.randomUUID().toString(),actor.accountId().toString(),actor.playerName(),body,Instant.now().toString());
             replies.add(reply);
-            topics.set(i, new Topic(t.id(), t.authorId(), t.author(), t.title(), t.body(), t.createdAt(), List.copyOf(replies), t.category(), t.closed(), t.pinned()));
-            var notifications = new ArrayList<>(state.social().notifications());
-            for (Subscription sub : state.social().subscriptions()) {
-                if (sub.topicId().equals(topicId) && !sub.accountId().equals(reply.authorId())) {
-                    notifications.add(new Notification(UUID.randomUUID().toString(), sub.accountId(), topicId, reply.id(), reply.createdAt(), false));
-                }
+            topics.set(i,new Topic(t.id(),t.authorId(),t.author(),t.title(),t.body(),t.createdAt(),List.copyOf(replies),t.category(),t.closed(),t.pinned()));
+            var notifications=new ArrayList<>(source.social().notifications());
+            for (Subscription sub : source.social().subscriptions()) {
+                if (sub.topicId().equals(topicId) && !sub.accountId().equals(reply.authorId()))
+                    notifications.add(new Notification(UUID.randomUUID().toString(),sub.accountId(),topicId,reply.id(),reply.createdAt(),false));
             }
-            if (notifications.size() > MAX_NOTIFICATIONS) notifications.subList(0, notifications.size() - MAX_NOTIFICATIONS).clear();
-            Social social = new Social(state.social().likes(), state.social().subscriptions(), List.copyOf(notifications));
-            save(new Snapshot(SCHEMA, List.copyOf(topics), state.feedback(), social, state.moderation())); return;
+            if (notifications.size()>MAX_NOTIFICATIONS) notifications.subList(0,notifications.size()-MAX_NOTIFICATIONS).clear();
+            Social social=new Social(source.social().likes(),source.social().subscriptions(),List.copyOf(notifications));
+            return new ReplyUpdate(new Snapshot(SCHEMA,List.copyOf(topics),source.feedback(),social,source.moderation()),reply.id());
         }
         throw new IOException("Topic not found");
     }

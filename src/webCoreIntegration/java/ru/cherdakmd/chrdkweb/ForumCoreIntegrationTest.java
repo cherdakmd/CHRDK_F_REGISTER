@@ -117,6 +117,34 @@ class ForumCoreIntegrationTest {
             assertFalse(reopened.publicJson().contains("Staged secret"));
         }
     }
+    @Test void stagedReplyIsDiscardedWhenGamePasswordChangesBeforeCommit() throws Exception {
+        UUID id=UUID.randomUUID();
+        try (var core=new WebCoreTestBridge(root,id); var sessions=new WebSessions(10,2);
+             var store=new CommunityStore(root.resolve("forum"))) {
+            assertTrue(core.actualGameLogin(id,"secret"));
+            var session=login(core,sessions);
+            var identity=new CommunityStore.Identity(id,"Alice");
+            String topic=store.createTopic(identity,"Topic","Body");
+            try (var draft=store.prepareExperimentalReply(identity,topic,"Revoked reply")) {
+                try (var pool=Executors.newSingleThreadExecutor()) {
+                    pool.submit(core::changePassword).get(5,TimeUnit.SECONDS);
+                }
+                var result=core.probeWithCoreMonitor(() -> {
+                    synchronized (sessions) {
+                        var player=sessions.authenticate(session.sessionToken(),p -> valid(core,p));
+                        if (player==null || !sessions.verifyCsrf(session.sessionToken(),session.csrfToken())) return null;
+                        // Test-only fence: filesystem I/O still holds Core; not production safe.
+                        return draft.commit();
+                    }
+                });
+                assertNull(result);
+            }
+            assertFalse(store.publicJson().contains("Revoked reply"));
+        }
+        try (var reopened=new CommunityStore(root.resolve("forum"))) {
+            assertFalse(reopened.publicJson().contains("Revoked reply"));
+        }
+    }
     @Test void gameAndWebTotpStepsLeadToForumWithoutReusingCode() throws Exception {
         UUID id=UUID.randomUUID(); String secret="JBSWY3DPEHPK3PXP";
         try (var core=new WebCoreTestBridge(root,id); var sessions=new WebSessions(10,3);
