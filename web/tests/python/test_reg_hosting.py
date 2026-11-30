@@ -55,6 +55,24 @@ class PackageTest(unittest.TestCase):
                     self.assertIn(b"/api.php?route=forum&",z.read('app.js'))
         finally: sys.path.pop(0)
 
+    def test_https_frontend_switch_changes_only_bridge_routes(self):
+        import sys
+        sys.path.insert(0,str(ROOT/'web/tools'))
+        try:
+            from build_reg_https_frontend import build as build_switch
+            with tempfile.TemporaryDirectory() as folder:
+                folder=Path(folder); full,first,second=folder/'full.zip',folder/'update.zip',folder/'second.zip'
+                builder.build(full); build_switch(first); build_switch(second)
+                self.assertEqual(first.read_bytes(),second.read_bytes())
+                with zipfile.ZipFile(full) as old, zipfile.ZipFile(first) as new:
+                    self.assertEqual(new.namelist(),['app.js','index.html'])
+                    self.assertEqual(new.read('index.html'),old.read('index.html'))
+                    self.assertIn(b'mc.chrdk.space',new.read('index.html'))
+                    before=old.read('app.js').decode('utf-8'); after=new.read('app.js').decode('utf-8')
+                    self.assertEqual(after,before.replace('/api.php?route=news','/api-https.php?route=news').replace('/api.php?route=forum&','/api-https.php?route=forum&'))
+                    self.assertIn('mc.chrdk.space',after)
+        finally: sys.path.pop(0)
+
 class FakeUpstream(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.0'
     def do_GET(self):
