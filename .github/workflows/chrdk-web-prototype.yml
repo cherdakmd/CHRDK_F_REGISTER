@@ -44,8 +44,8 @@ jobs:
           if log.exists():
               lines=log.read_text(errors='replace').splitlines()
               for i,line in enumerate(lines):
-                  if 'error:' in line or ' FAILED' in line:
-                      text=' | '.join(lines[i:i+5])[:3000].replace('%','%25').replace('\r','%0D')
+                  if 'error:' in line or ' FAILED' in line or 'Could not' in line or 'What went wrong:' in line:
+                      text=' | '.join(lines[i:i+8])[:6000].replace('%','%25').replace('\r','%0D')
                       print(f'::error title=Gradle::{text}')
           PY
       - name: Verify test reports and packaged safety defaults
