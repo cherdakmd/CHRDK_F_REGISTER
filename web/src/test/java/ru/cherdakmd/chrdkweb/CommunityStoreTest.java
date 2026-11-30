@@ -44,5 +44,55 @@ class CommunityStoreTest {
     Path file=directory.resolve("community.json"); Files.writeString(file,"{ broken");
     assertThrows(java.io.IOException.class, () -> new CommunityStore(directory));
     assertEquals("{ broken",Files.readString(file));
+    assertFalse(Files.exists(directory.resolve("community.initialized")));
+ }
+ @Test void deletedSnapshotIsNotSilentlyRecreatedOnRestartOrWrite() throws Exception {
+    var author=new CommunityStore.Identity(UUID.randomUUID(),"TestPlayer");
+    Path file=directory.resolve("community.json");
+    try(var store=new CommunityStore(directory)) {
+        store.createTopic(author,"Saved topic","Body");
+        assertTrue(Files.exists(directory.resolve("community.initialized")));
+        Files.delete(file);
+        assertThrows(java.io.IOException.class, () -> store.createTopic(author,"Other topic","Body"));
+        assertFalse(Files.exists(file));
+    }
+    assertThrows(java.io.IOException.class, () -> new CommunityStore(directory));
+    assertFalse(Files.exists(file));
+ }
+ @Test void missingOrDamagedMarkerBlocksUpdatesAndDamagedMarkerBlocksRestart() throws Exception {
+    var author=new CommunityStore.Identity(UUID.randomUUID(),"TestPlayer");
+    Path marker=directory.resolve("community.initialized"), file=directory.resolve("community.json");
+    String before;
+    try(var store=new CommunityStore(directory)) {
+        store.createTopic(author,"Saved","Body"); before=Files.readString(file);
+        Files.delete(marker);
+        assertThrows(java.io.IOException.class, () -> store.createTopic(author,"No write","Body"));
+        assertEquals(before,Files.readString(file));
+        Files.writeString(marker,"damaged");
+        assertThrows(java.io.IOException.class, () -> store.addFeedback(author,"No write"));
+        assertEquals(before,Files.readString(file));
+    }
+    assertThrows(java.io.IOException.class, () -> new CommunityStore(directory));
+    assertEquals(before,Files.readString(file));
+ }
+ @Test void legacySnapshotGetsMarkerWithoutBeingRewritten() throws Exception {
+    String old="{\"schema\":2,\"topics\":[],\"feedback\":[]}";
+    Path file=directory.resolve("community.json"); Files.writeString(file,old);
+    try(var store=new CommunityStore(directory)) {
+        assertEquals(old,Files.readString(file));
+        assertTrue(Files.isRegularFile(directory.resolve("community.initialized")));
+    }
+    try(var store=new CommunityStore(directory)) { assertEquals(old,Files.readString(file)); }
+ }
+ @Test void stagedWriteAlsoRefusesLostSnapshot() throws Exception {
+    var author=new CommunityStore.Identity(UUID.randomUUID(),"TestPlayer");
+    Path file=directory.resolve("community.json");
+    try(var store=new CommunityStore(directory);
+        var draft=store.prepareExperimentalTopic(author,CommunityStore.Category.IDEAS,"Not saved","Body")) {
+        Files.delete(file);
+        assertThrows(java.io.IOException.class,draft::commit);
+        assertFalse(Files.exists(file));
+    }
+    assertThrows(java.io.IOException.class, () -> new CommunityStore(directory));
  }
 }

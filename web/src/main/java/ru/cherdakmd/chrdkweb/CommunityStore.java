@@ -32,7 +32,8 @@ final class CommunityStore implements Closeable {
     private static final int MAX_MODERATION_EVENTS = 5_000;
     private static final int MAX_LIKES = 20_000, MAX_SUBSCRIPTIONS = 10_000, MAX_SUBSCRIBERS_PER_TOPIC = 200, MAX_NOTIFICATIONS = 5_000;
     private static final Pattern NAME = Pattern.compile("[A-Za-z0-9_]{1,16}");
-    private final Path directory, file;
+    private static final String INITIALIZED_MARKER = "CHRDK community storage 1\n";
+    private final Path directory, file, marker;
     private final FileChannel lockChannel;
     private final FileLock lock;
     private Snapshot state;
@@ -75,6 +76,7 @@ final class CommunityStore implements Closeable {
         if (!Files.isDirectory(this.directory)) throw new IOException("Not a directory");
         restrict(this.directory, true);
         this.file = this.directory.resolve("community.json");
+        this.marker = this.directory.resolve("community.initialized");
         lockChannel = FileChannel.open(this.directory.resolve("community.lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
         FileLock acquired = null;
         try {
@@ -83,6 +85,7 @@ final class CommunityStore implements Closeable {
             if (acquired == null) throw new IOException("Community data already in use");
             lock = acquired;
             state = load();
+            initializeStorage();
         } catch (IOException | RuntimeException error) {
             if (acquired != null) acquired.release();
             lockChannel.close();
@@ -210,6 +213,7 @@ final class CommunityStore implements Closeable {
             synchronized (CommunityStore.this) {
                 if (attempted || released) throw new IOException("Draft already consumed");
                 attempted=true; ensureOpen();
+                requireStorageFiles();
                 if (state!=expected) throw new IOException("Forum changed; retry required");
                 try { Files.move(temporary,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING); }
                 catch (AtomicMoveNotSupportedException e) { throw new IOException("Atomic storage unavailable; refusing update",e); }
@@ -441,8 +445,13 @@ final class CommunityStore implements Closeable {
     }
 
     private Snapshot load() throws IOException {
-        if (!Files.exists(file)) return new Snapshot(SCHEMA, List.of(), List.of(), emptySocial(), List.of());
-        if (!Files.isRegularFile(file) || Files.size(file) > MAX_BYTES) throw new IOException("Invalid community file");
+        boolean hasMarker=Files.exists(marker, java.nio.file.LinkOption.NOFOLLOW_LINKS);
+        if (hasMarker) requireMarker();
+        if (!Files.exists(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            if (hasMarker) throw new IOException("Community data missing; restore a consistent backup");
+            return new Snapshot(SCHEMA, List.of(), List.of(), emptySocial(), List.of());
+        }
+        if (!Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS) || Files.size(file) > MAX_BYTES) throw new IOException("Invalid community file");
         try {
             Snapshot value = GSON.fromJson(Files.readString(file, StandardCharsets.UTF_8), Snapshot.class);
             if (value != null && value.schema() == 1) value = migrateLegacy(value);
@@ -547,7 +556,40 @@ final class CommunityStore implements Closeable {
         }
         return text;
     }
+    /** Initialise the marker only after validating existing data, or writing a fresh empty snapshot.
+     * Existing pre-marker installations remain readable without rewriting their schema.
+     * This does not detect a rollback of both files, nor disappearance of an entire directory.
+     */
+    private void initializeStorage() throws IOException {
+        if (Files.exists(marker, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            requireStorageFiles();
+            return;
+        }
+        if (!Files.exists(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)) persist(state);
+        try (FileChannel channel=FileChannel.open(marker, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
+            restrict(marker, false);
+            ByteBuffer buffer=StandardCharsets.UTF_8.encode(INITIALIZED_MARKER);
+            while (buffer.hasRemaining()) channel.write(buffer);
+            channel.force(true);
+        }
+        requireStorageFiles();
+    }
+    private void requireMarker() throws IOException {
+        if (!Files.isRegularFile(marker, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                || Files.size(marker)!=INITIALIZED_MARKER.getBytes(StandardCharsets.UTF_8).length
+                || !INITIALIZED_MARKER.equals(Files.readString(marker, StandardCharsets.UTF_8)))
+            throw new IOException("Invalid community marker; restore a consistent backup");
+    }
+    private void requireStorageFiles() throws IOException {
+        requireMarker();
+        if (!Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+            throw new IOException("Community data missing or invalid; refusing update");
+    }
     private void save(Snapshot next) throws IOException {
+        requireStorageFiles();
+        persist(next);
+    }
+    private void persist(Snapshot next) throws IOException {
         validate(next);
         byte[] data = GSON.toJson(next).getBytes(StandardCharsets.UTF_8);
         if (data.length > MAX_BYTES) throw new IOException("Community data capacity reached");
