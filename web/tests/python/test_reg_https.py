@@ -63,6 +63,8 @@ class HttpsBridgeTest(unittest.TestCase):
         ]:
             code=source.replace(orig,f"const UPSTREAM = '{upstream}';")
             if trust: code=code.replace('    CURLOPT_HTTPGET => true,',f"    CURLOPT_CAINFO => '{root / 'ca.pem'}',\n    CURLOPT_HTTPGET => true,")
+            # Test-only diagnostics; these values refer exclusively to the synthetic local server.
+            code=code.replace('curl_close($ch);',f"file_put_contents('{root / (name+'.log')}', json_encode([curl_error($ch), $ok, $status, $contentType, $body]));\ncurl_close($ch);")
             (root/f'{name}.php').write_text(code)
         with socket.socket() as sock: sock.bind(('127.0.0.1',0)); php_port=sock.getsockname()[1]
         cls.base=f'http://127.0.0.1:{php_port}'
@@ -85,7 +87,8 @@ class HttpsBridgeTest(unittest.TestCase):
         with response: return response.status,response.read()
     def test_trusted_tls_only_public_requests_and_no_credentials(self):
         status,body=self.request('trusted','route=forum&q=hello',headers={'Cookie':'secret=1','Authorization':'Bearer secret','X-Forwarded-For':'1.2.3.4'})
-        self.assertEqual(status,200); self.assertEqual(json.loads(body)['path'],'/api/forum?q=hello')
+        debug=Path(self.temp.name)/'trusted.log'
+        self.assertEqual(status,200,debug.read_text() if debug.exists() else 'no curl diagnostic'); self.assertEqual(json.loads(body)['path'],'/api/forum?q=hello')
         headers={key.lower():value for key,value in self.backend.seen[-1][1].items()}
         for header in ('cookie','authorization','x-forwarded-for'): self.assertNotIn(header,headers)
         self.assertEqual(self.request('trusted',method='POST')[0],405)
