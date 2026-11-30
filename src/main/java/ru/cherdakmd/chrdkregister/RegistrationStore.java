@@ -94,6 +94,8 @@ public final class RegistrationStore {
     private final java.util.concurrent.Semaphore webPasswordSlots = new java.util.concurrent.Semaphore(2);
     // Changes on each store instance; prevents reuse of old web sessions after Core restart.
     private final UUID experimentalWebEpoch = UUID.randomUUID();
+    // Test-only; production never installs a profile binding source.
+    private ExperimentalProfileBindings experimentalProfileBindings;
     private static final String WEB_DUMMY_HASH = "pbkdf2_sha256$65536$d2ViLWR1bW15LXNhbHQhIQ$HESkEFocMVvuL_5RaP4Myqcs4eN7MX0i6E58zlJZPOY";
     // Only a package-private integration test may currently install this guard.
     // Production startup never invokes it; it is not an addon API.
@@ -1185,11 +1187,11 @@ public final class RegistrationStore {
     static final class WebCredentialProof {
         private final RegistrationStore owner;
         private final String accountKey, playerName;
-        private final UUID accountId;
+        private final UUID accountId, bindingEpoch;
         private final long revision, issuedNanos;
         private boolean consumed;
-        private WebCredentialProof(RegistrationStore owner, String key, String name, UUID id, long revision, long now) {
-            this.owner=owner; this.accountKey=key; this.playerName=name; this.accountId=id; this.revision=revision; this.issuedNanos=now;
+        private WebCredentialProof(RegistrationStore owner, String key, String name, UUID id, long revision, UUID bindingEpoch, long now) {
+            this.owner=owner; this.accountKey=key; this.playerName=name; this.accountId=id; this.revision=revision; this.bindingEpoch=bindingEpoch; this.issuedNanos=now;
         }
         @Override public String toString() { return "WebCredentialProof[redacted]"; }
     }
@@ -1231,11 +1233,12 @@ public final class RegistrationStore {
                         || current.loginFrozen || current.webSecurityRevision != revision
                         || current.webSecurityRevision == Long.MAX_VALUE || !validWebUuid(current.uuid)) return null;
                 UUID accountId=UUID.fromString(current.uuid);
-                if (requireGuard && (!uniqueRegisteredUuid(accountId) || !healthyReplayGuard(accountId))) return null;
+                if (current.webSecurityRevision == Long.MAX_VALUE || current.playerName == null || !current.playerName.matches("[A-Za-z0-9_]{1,16}")) return null;
+                UUID bindingEpoch = requireGuard ? experimentalBindingEpoch(current.playerName, accountId) : null;
+                if (requireGuard && (bindingEpoch == null || !uniqueRegisteredUuid(accountId) || !healthyReplayGuard(accountId))) return null;
                 if (checkTotp && current.isTotpEnabled() && !verifyTotp(playerName, code, nowMillis, windowSteps)) return null;
                 if (checkTotp && !current.isTotpEnabled() && code != null && !code.isBlank()) return null;
-                if (current.webSecurityRevision == Long.MAX_VALUE || current.playerName == null || !current.playerName.matches("[A-Za-z0-9_]{1,16}")) return null;
-                return new WebCredentialProof(this, key, current.playerName, accountId, current.webSecurityRevision, System.nanoTime());
+                return new WebCredentialProof(this, key, current.playerName, accountId, current.webSecurityRevision, bindingEpoch, System.nanoTime());
             }
         } finally { webPasswordSlots.release(); }
     }
@@ -1251,9 +1254,10 @@ public final class RegistrationStore {
         if (account == null || !account.isRegistered() || account.loginFrozen || account.webSecurityRevision != proof.revision
                 || account.webSecurityRevision == Long.MAX_VALUE || !proof.accountId.toString().equals(account.uuid)
                 || !proof.playerName.equals(account.playerName) || !uniqueRegisteredUuid(proof.accountId)
+                || proof.bindingEpoch == null || !proof.bindingEpoch.equals(experimentalBindingEpoch(proof.playerName, proof.accountId))
                 || !healthyReplayGuard(proof.accountId)) return null;
         proof.consumed=true;
-        return new WebVerifiedIdentity(proof.accountId,proof.playerName,proof.revision,experimentalWebEpoch);
+        return new WebVerifiedIdentity(proof.accountId,proof.playerName,proof.revision,proof.bindingEpoch);
     }
     /**
      * Checks only Core identity revision, not VK/CAPTCHA/bans or web permissions.
@@ -1261,11 +1265,30 @@ public final class RegistrationStore {
      */
     synchronized boolean experimentalWebIdentityValid(UUID id, String name, long revision, UUID epoch) {
         if (id == null || name == null || !name.matches("[A-Za-z0-9_]{1,16}") || revision < 0
-                || epoch == null || !experimentalWebEpoch.equals(epoch)) return false;
+                || epoch == null || !epoch.equals(experimentalBindingEpoch(name, id))) return false;
         PlayerAccount account=data.accounts.get(canonicalName(name));
         return account != null && account.isRegistered() && !account.loginFrozen && account.webSecurityRevision == revision
                 && revision != Long.MAX_VALUE && id.toString().equals(account.uuid) && name.equals(account.playerName)
                 && uniqueRegisteredUuid(id) && healthyReplayGuard(id);
+    }
+    /** Test-only injection; no live login handler or addon can install a binding source. */
+    synchronized void installExperimentalProfileBindings(ExperimentalProfileBindings bindings) {
+        if (bindings == null || experimentalProfileBindings != null) throw new IllegalStateException("Invalid binding source");
+        experimentalProfileBindings = bindings;
+    }
+    // Caller holds the Core monitor; the model is in-memory only and takes no disk/network locks.
+    private UUID experimentalBindingEpoch(String name, UUID id) {
+        if (experimentalProfileBindings == null) return null;
+        var binding = experimentalProfileBindings.resolve(name).orElse(null);
+        if (binding == null || !binding.id().equals(id) || !binding.name().equals(name)) return null;
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest((experimentalWebEpoch + ":" + binding.epoch()).getBytes(StandardCharsets.US_ASCII));
+            var bytes = java.nio.ByteBuffer.wrap(digest);
+            return new UUID(bytes.getLong(), bytes.getLong());
+        } catch (java.security.NoSuchAlgorithmException unavailable) {
+            return null; // Fail closed if the digest implementation is unavailable.
+        }
     }
     private boolean uniqueRegisteredUuid(UUID id) {
         int count=0;

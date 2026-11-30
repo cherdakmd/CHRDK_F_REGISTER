@@ -36,7 +36,7 @@ final class ExperimentalProfileBindings {
         private Ticket(String key, String name, UUID id) { this.key = key; this.name = name; this.id = id; }
     }
 
-    record Identity(String name, UUID id) {
+    record Identity(String name, UUID id, UUID epoch) {
         @Override public String toString() { return "Identity[redacted]"; }
     }
     private static final class Entry {
@@ -74,7 +74,7 @@ final class ExperimentalProfileBindings {
             owners.clear();
             return false;
         }
-        entry.confirmed = new Identity(ticket.name, ticket.id);
+        entry.confirmed = new Identity(ticket.name, ticket.id, UUID.randomUUID());
         owners.put(ticket.id, ticket.key);
         return true;
     }

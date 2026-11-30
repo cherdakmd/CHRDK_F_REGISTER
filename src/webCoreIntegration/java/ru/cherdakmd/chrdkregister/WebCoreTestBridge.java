@@ -25,6 +25,10 @@ public final class WebCoreTestBridge implements AutoCloseable {
         }
         guard=reopening ? TotpReplayBootstrap.openRequired(store,root.resolve("journal"))
                 : TotpReplayBootstrap.provision(store,root.resolve("journal"));
+        // Synthetic binding for tests only; no real game login was performed here.
+        var bindings = new ExperimentalProfileBindings();
+        if (!bindings.confirm(bindings.begin("Alice", id).orElseThrow())) throw new IOException("Test binding failed");
+        store.installExperimentalProfileBindings(bindings);
     }
     public Identity login(String password) {
         var proof=store.createExperimentalWebProof("Alice",password,null,1_800_000_000_000L,0);
