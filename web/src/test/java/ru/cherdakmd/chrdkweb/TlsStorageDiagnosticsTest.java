@@ -15,7 +15,7 @@ class TlsStorageDiagnosticsTest {
         Files.writeString(probe,"marker"); Files.writeString(store,"not a real keystore");
         Files.setPosixFilePermissions(probe,PosixFilePermissions.fromString("rw-------"));
         Files.setPosixFilePermissions(store,PosixFilePermissions.fromString("rw-------"));
-        assertEquals(new TlsStorageDiagnostics.Result("ok","ok","ok"),TlsStorageDiagnostics.inspect(dir));
+        assertEquals(new TlsStorageDiagnostics.Result("ok","ok","ok","missing"),TlsStorageDiagnostics.inspect(dir));
         assertEquals("not a real keystore",Files.readString(store));
         Files.setPosixFilePermissions(store,PosixFilePermissions.fromString("rw-r--r--"));
         assertEquals("unsafe",TlsStorageDiagnostics.inspect(dir).keystore());
@@ -28,10 +28,10 @@ class TlsStorageDiagnosticsTest {
     }
     @Test void reportsMissingAndSymbolicLinksWithoutFollowingThem() throws Exception {
         Files.setPosixFilePermissions(dir,PosixFilePermissions.fromString("rwx------"));
-        assertEquals(new TlsStorageDiagnostics.Result("ok","missing","missing"),TlsStorageDiagnostics.inspect(dir));
+        assertEquals(new TlsStorageDiagnostics.Result("ok","missing","missing","missing"),TlsStorageDiagnostics.inspect(dir));
         Path target=dir.resolve("target"); Files.writeString(target,"test");
         Files.createSymbolicLink(dir.resolve(TlsStorageDiagnostics.PROBE),target);
         Files.createSymbolicLink(dir.resolve("web-tls.p12"),target);
-        assertEquals(new TlsStorageDiagnostics.Result("ok","unsafe","unsafe"),TlsStorageDiagnostics.inspect(dir));
+        assertEquals(new TlsStorageDiagnostics.Result("ok","unsafe","unsafe","missing"),TlsStorageDiagnostics.inspect(dir));
     }
 }

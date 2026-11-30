@@ -27,10 +27,16 @@ public final class WebPlugin extends JavaPlugin {
     }
     @Override public void onEnable() {
         saveDefaultConfig();
-        // The empty, non-secret marker explicitly opts into a metadata-only storage check.
-        if (java.nio.file.Files.exists(getDataFolder().toPath().resolve(TlsStorageDiagnostics.PROBE), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
-            var result=TlsStorageDiagnostics.inspect(getDataFolder().toPath());
-            getLogger().info("TLS storage check (POSIX only): directory="+result.directory()+", probe="+result.probe()+", keystore="+result.keystore());
+        var directory=getDataFolder().toPath();
+        // A separate marker explicitly requests local permission repair and password creation.
+        if (java.nio.file.Files.exists(directory.resolve(TlsStorageSetup.REQUEST), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            try { TlsStorageSetup.prepare(directory); getLogger().info("TLS storage setup: prepared (password never logged)."); }
+            catch (IOException | SecurityException error) { getLogger().warning("TLS storage setup: not prepared; check ownership, POSIX permissions and existing files."); }
+        }
+        // The non-secret probe marker explicitly opts into a metadata-only storage check.
+        if (java.nio.file.Files.exists(directory.resolve(TlsStorageDiagnostics.PROBE), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            var result=TlsStorageDiagnostics.inspect(directory);
+            getLogger().info("TLS storage check (POSIX only): directory="+result.directory()+", probe="+result.probe()+", keystore="+result.keystore()+", password="+result.password());
         }
         if (!getConfig().getBoolean("enabled", false)) { getLogger().info("CHRDK_Web OBT disabled by default."); return; }
         try {

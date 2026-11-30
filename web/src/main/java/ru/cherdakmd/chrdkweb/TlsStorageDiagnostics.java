@@ -12,18 +12,18 @@ final class TlsStorageDiagnostics {
     static final String PROBE = "web-tls-permissions-probe.txt";
     private TlsStorageDiagnostics() { }
 
-    record Result(String directory, String probe, String keystore) { }
+    record Result(String directory, String probe, String keystore, String password) { }
 
     static Result inspect(Path directory) {
         try {
             if (directory == null || !Files.isDirectory(directory,LinkOption.NOFOLLOW_LINKS))
-                return new Result("unsafe", "unknown", "unknown");
+                return new Result("unsafe", "unknown", "unknown", "unknown");
             Set<PosixFilePermission> permissions=Files.getPosixFilePermissions(directory,LinkOption.NOFOLLOW_LINKS);
             boolean directorySafe=!permissions.contains(PosixFilePermission.GROUP_WRITE)
                     && !permissions.contains(PosixFilePermission.OTHERS_WRITE);
-            return new Result(directorySafe ? "ok" : "unsafe", file(directory, PROBE), file(directory, "web-tls.p12"));
+            return new Result(directorySafe ? "ok" : "unsafe", file(directory, PROBE), file(directory, "web-tls.p12"), file(directory, "web-tls-password.txt"));
         } catch (IOException | UnsupportedOperationException | SecurityException error) {
-            return new Result("unknown", "unknown", "unknown");
+            return new Result("unknown", "unknown", "unknown", "unknown");
         }
     }
     private static String file(Path directory, String name) throws IOException {

@@ -1,6 +1,6 @@
 plugins { id 'java' }
 group = 'ru.cherdakmd'
-version = '0.3.2-dev'
+version = '0.3.3-dev'
 base { archivesName = 'chrdk-web' }
 repositories {
     mavenCentral()
