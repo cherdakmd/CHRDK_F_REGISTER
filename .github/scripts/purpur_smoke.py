@@ -143,4 +143,7 @@ def main() -> None:
 if __name__ == '__main__':
     try: main()
     except (OSError, ValueError, RuntimeError) as error:
+        if os.environ.get('GITHUB_ACTIONS') == 'true':
+            message=str(error).replace('%','%25').replace('\r','%0D').replace('\n','%0A')
+            print(f'::error title=Purpur smoke test::{message}')
         raise SystemExit(f'Smoke test failed: {error}')
