@@ -1,0 +1,119 @@
+<?php
+declare(strict_types=1);
+
+// NOT DEPLOYED. Do not enable until production Core authentication, authorization,
+// rate limiting, TLS termination, proxy identity and recovery are verified end-to-end.
+// Never use this bridge to bypass missing Core checks. No passwords belong in logs.
+const PRIVATE_BRIDGE_ENABLED = false;
+const PUBLIC_HOST = 'chrdk.space';
+const PUBLIC_ORIGIN = 'https://chrdk.space';
+const UPSTREAM = 'https://web-api.chrdk.space:18566';
+const COOKIE_NAME = '__Host-chrdk_session';
+const MAX_RESPONSE = 1000000;
+ini_set('display_errors', '0');
+header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store');
+header('X-Content-Type-Options: nosniff');
+header('Referrer-Policy: no-referrer');
+
+function reject(int $status): never {
+    http_response_code($status);
+    if ($status === 405) header('Allow: POST');
+    echo '{"ok":false}';
+    exit;
+}
+function token_ok(string $token): bool {
+    if (!preg_match('/^[A-Za-z0-9_-]{43}$/D', $token)) return false;
+    $bytes = base64_decode(strtr($token, '-_', '+/') . '=', true);
+    return is_string($bytes) && strlen($bytes) === 32 && rtrim(strtr(base64_encode($bytes), '+/', '-_'), '=') === $token;
+}
+function session_cookie(string $header): ?string {
+    if (strlen($header) > 4096 || preg_match('/[^\x20-\x7e]/', $header)) return null;
+    $found = null;
+    foreach (explode(';', $header) as $part) {
+        $pair = trim($part); $at = strpos($pair, '=');
+        if ($at === false || $at === 0) return null;
+        if (substr($pair, 0, $at) !== COOKIE_NAME) continue;
+        $value = substr($pair, $at + 1);
+        if ($found !== null || !token_ok($value)) return null;
+        $found = $value;
+    }
+    return $found;
+}
+function allowed_set_cookie(string $value): bool {
+    // The upstream may only set the one host-only secure cookie. Never copy other headers.
+    $pattern = '/^' . preg_quote(COOKIE_NAME, '/') . '=([A-Za-z0-9_-]{43}); Path=\/; Secure; HttpOnly; SameSite=Strict(?:; Max-Age=([1-9][0-9]{0,6}))?$/D';
+    if (!preg_match($pattern, $value, $matches) || !token_ok($matches[1])) return false;
+    return !isset($matches[2]) || (int)$matches[2] <= 2592000;
+}
+
+if (!PRIVATE_BRIDGE_ENABLED) reject(503);
+// Only the web server's local HTTPS indication is trusted; forwarded headers never count.
+// If the host terminates TLS elsewhere this intentionally fails closed until configured safely.
+if (!in_array($_SERVER['HTTPS'] ?? '', ['on', '1'], true)
+    || ($_SERVER['HTTP_HOST'] ?? '') !== PUBLIC_HOST
+    || ($_SERVER['HTTP_ORIGIN'] ?? '') !== PUBLIC_ORIGIN) reject(403);
+if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') reject(405);
+$route = $_SERVER['QUERY_STRING'] ?? '';
+if ($route === 'route=login') { $path = '/api/auth/login'; $maxBody = 4096; }
+elseif ($route === 'route=forum') { $path = '/api/forum/actions'; $maxBody = 24000; }
+else reject(400);
+if (!function_exists('curl_init') || !function_exists('curl_setopt_array')) reject(503);
+if (strtolower($_SERVER['CONTENT_TYPE'] ?? '') !== 'application/json'
+    || isset($_SERVER['HTTP_TRANSFER_ENCODING']) || isset($_SERVER['HTTP_CONTENT_ENCODING'])
+    || isset($_SERVER['HTTP_EXPECT'])) reject(400);
+$length = $_SERVER['CONTENT_LENGTH'] ?? '';
+if (!is_string($length) || !preg_match('/^[1-9][0-9]{0,4}$/D', $length) || (int)$length > $maxBody) reject(400);
+$body = file_get_contents('php://input', false, null, 0, $maxBody + 1);
+if (!is_string($body) || strlen($body) !== (int)$length || strlen($body) > $maxBody) reject(400);
+$headers = ['Accept: application/json', 'Content-Type: application/json', 'Origin: ' . PUBLIC_ORIGIN, 'Connection: close', 'Expect:'];
+if ($route === 'route=forum') {
+    $token = session_cookie($_SERVER['HTTP_COOKIE'] ?? '');
+    $csrf = $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';
+    if ($token === null || !is_string($csrf) || !token_ok($csrf)) reject(403);
+    $headers[] = 'Cookie: ' . COOKIE_NAME . '=' . $token;
+    $headers[] = 'X-CSRF-Token: ' . $csrf;
+}
+$ch = curl_init(UPSTREAM . $path);
+if ($ch === false) reject(503);
+$response = ''; $cookies = []; $tooLarge = false; $badHeaders = false; $headerBytes = 0;
+if (!curl_setopt_array($ch, [
+    CURLOPT_POST => true,
+    CURLOPT_POSTFIELDS => $body,
+    CURLOPT_SSL_VERIFYPEER => true,
+    CURLOPT_SSL_VERIFYHOST => 2,
+    CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+    CURLOPT_FOLLOWLOCATION => false,
+    CURLOPT_CONNECTTIMEOUT => 2,
+    CURLOPT_TIMEOUT => 8,
+    CURLOPT_NOSIGNAL => true,
+    CURLOPT_HTTPHEADER => $headers,
+    CURLOPT_USERAGENT => 'CHRDK-Web-private-bridge/0.1',
+    CURLOPT_HEADERFUNCTION => static function ($curl, string $line) use (&$cookies, &$headerBytes, &$badHeaders): int {
+        $headerBytes += strlen($line);
+        if ($headerBytes > 8192) { $badHeaders = true; return 0; }
+        if (stripos($line, 'Set-Cookie:') === 0) $cookies[] = trim(substr($line, strlen('Set-Cookie:')));
+        return strlen($line);
+    },
+    CURLOPT_WRITEFUNCTION => static function ($curl, string $chunk) use (&$response, &$tooLarge): int {
+        if (strlen($response) + strlen($chunk) > MAX_RESPONSE) { $tooLarge = true; return 0; }
+        $response .= $chunk; return strlen($chunk);
+    },
+])) { curl_close($ch); reject(503); }
+$ok = curl_exec($ch);
+$status = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+$contentType = curl_getinfo($ch, CURLINFO_CONTENT_TYPE);
+curl_close($ch);
+// Do not emit details from curl, PHP, upstream headers or failed requests.
+if ($ok === false || $tooLarge || $badHeaders || !in_array($status, [200, 400, 403, 503], true)
+    || !is_string($contentType) || !preg_match('~^application/json(?:\s*;|$)~i', $contentType)) reject(503);
+$data = json_decode($response, true, 64);
+if (!is_array($data) || json_last_error() !== JSON_ERROR_NONE || !isset($data['ok']) || !is_bool($data['ok'])
+    || ($status === 200) !== $data['ok']) reject(503);
+if ($route === 'route=login' && $status === 200) {
+    if (count($cookies) !== 1 || !allowed_set_cookie($cookies[0]) || count($data) !== 2
+        || !isset($data['csrf']) || !is_string($data['csrf']) || !token_ok($data['csrf'])) reject(503);
+    header('Set-Cookie: ' . $cookies[0], false);
+} elseif ($cookies) reject(503);
+http_response_code($status);
+echo $response;
