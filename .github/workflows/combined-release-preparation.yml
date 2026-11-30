@@ -1,0 +1,158 @@
+name: Combined release preparation (not a release)
+
+# This rehearsal runs only on explicit workflow changes or manual dispatch.
+# It cannot create releases, tags or deploy anything. Do not install its outputs.
+on:
+  push:
+    branches: ['arena/**']
+    paths: ['.github/workflows/combined-release-preparation.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  plugins:
+    name: Core and Fishing candidate tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CANDIDATE_VERSION: 2.0.26-rc.64
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Test candidate verifier and offline Fishing checks
+        run: |
+          python3 -m unittest discover -s .github/scripts -p 'test_prepare_combined_candidate.py' -v
+          python3 -m unittest discover -s .github/scripts -p 'test_verify_fishing_bundle.py' -v
+          python3 -m unittest discover -s fishing/tests -p 'test_*.py' -v
+          python3 -m unittest discover -s custom-items/tests -p 'test_*.py' -v
+          python3 .github/scripts/prepare_papi.py
+      # The Core bank/Fishing recovery integration is deferred at the owner's
+      # request in existing candidate workflows; it is NOT a passed release gate.
+      - name: Build all core modules and test experimental web integration
+        run: |
+          ./gradlew --no-daemon --no-configuration-cache \
+            -Pplugin_version="$CANDIDATE_VERSION" \
+            -Pchrdk.papiJar=build/dependencies/PlaceholderAPI-2.12.3.jar \
+            build webCoreIntegrationTest
+      - name: Test Fishing and prevent accidental stable builds
+        run: |
+          if ./gradlew -p fishing --no-daemon -PfishingVersion=2.0.26 help > /dev/null 2>&1; then
+            echo 'Fishing unexpectedly accepted a stable version' >&2; exit 1
+          fi
+          ./gradlew -p fishing --no-daemon --no-configuration-cache \
+            -PfishingVersion="$CANDIDATE_VERSION" clean test jar fishingResourcePack
+      - name: Require nonempty unskipped web integration and Fishing test reports
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree as ET
+          for folder, required in {
+              'build/test-results/webCoreIntegrationTest': {'WebCoreIntegrationTest', 'ForumCoreIntegrationTest', 'GlobalChatIntegrationTest'},
+              'fishing/build/test-results/test': {'FishSaleJournalTest', 'RodUpgradeGuiTest'},
+          }.items():
+              reports = list(Path(folder).glob('TEST-*.xml'))
+              if not reports: raise SystemExit(f'No reports: {folder}')
+              seen = set()
+              for report in reports:
+                  suite = ET.parse(report).getroot()
+                  if any(int(suite.get(key, 0)) for key in ('failures', 'errors', 'skipped')):
+                      raise SystemExit(f'Failed or skipped tests: {report}')
+                  if int(suite.get('tests', 0)):
+                      seen.add(suite.get('name', '').split('.')[-1])
+              if required - seen: raise SystemExit(f'Missing required tests: {sorted(required-seen)}')
+          PY
+      - name: Verify and package non-release rehearsal
+        run: |
+          python3 .github/scripts/prepare_combined_candidate.py \
+            "$CANDIDATE_VERSION" "$GITHUB_SHA" build/combined-rehearsal
+          python3 .github/scripts/verify_combined_pack.py custom-items/build/resource-packs/chrdk-custom-items-prototype.zip \
+            --jar "custom-items/build/libs/chrdk-custom-items-${CANDIDATE_VERSION}.jar"
+          mkdir -p build/rehearsal-inputs
+          unzip -q "build/combined-rehearsal/chrdk-plugins-with-fishing-${CANDIDATE_VERSION}-NOT-RELEASE.zip" -d build/rehearsal-inputs
+          python3 .github/scripts/fishing_release_dry_run.py build/rehearsal-inputs \
+            custom-items/build/resource-packs/chrdk-custom-items-prototype.zip \
+            "$CANDIDATE_VERSION" "$GITHUB_SHA" build/combined-rehearsal/fishing-pack-NOT-RELEASE.zip
+          sha256sum build/combined-rehearsal/*.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NOT-RELEASE-plugins-and-fishing-${{ github.sha }}
+          path: build/combined-rehearsal/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: combined-candidate-test-reports-${{ github.sha }}
+          path: |
+            build/test-results/**/*.xml
+            fishing/build/test-results/**/*.xml
+          if-no-files-found: ignore
+          retention-days: 14
+
+  web:
+    name: Web and forum experimental tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.1'
+          extensions: curl
+          coverage: none
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Test web UI, private bridge and local TLS
+        env:
+          REQUIRE_PHP: '1'
+        run: |
+          npm ci --prefix web --ignore-scripts --no-audit --no-fund
+          npm test --prefix web
+          php -l web/reg-hosting/api-private.php
+          python3 -m unittest discover -s web/tests/python -p 'test_*.py' -v
+      - name: Test web code and isolated forum preview
+        run: ./gradlew --no-daemon --no-configuration-cache -p web clean test forumPreviewTest jar
+      - name: Verify real forum is still disabled in rehearsal
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          from xml.etree import ElementTree as ET
+          for task in ('test', 'forumPreviewTest'):
+              reports = list(Path('web/build/test-results', task).glob('TEST-*.xml'))
+              if not reports: raise SystemExit(f'No web {task} reports')
+              for report in reports:
+                  suite=ET.parse(report).getroot()
+                  if not int(suite.get('tests', 0)) or any(int(suite.get(k, 0)) for k in ('failures', 'errors', 'skipped')):
+                      raise SystemExit(f'Invalid web test report: {report}')
+          if 'const PRIVATE_BRIDGE_ENABLED = false;' not in Path('web/reg-hosting/api-private.php').read_text():
+              raise SystemExit('Unreviewed private bridge must remain disabled')
+          jars=list(Path('web/build/libs').glob('*.jar'))
+          if len(jars)!=1: raise SystemExit('Expected one development web JAR')
+          with ZipFile(jars[0]) as jar:
+              names=jar.namelist()
+              if any('ForumDevServer' in name or name.startswith('staging/') or name in {'site/forum.html','site/forum.js','site/forum.css'} for name in names):
+                  raise SystemExit('Unsafe preview/staging UI in read-only web JAR')
+              config=jar.read('config.yml').decode()
+              if 'enabled: false' not in config or 'public-read-only: false' not in config:
+                  raise SystemExit('Unsafe web defaults')
+          print('Experimental web checks passed; production login and forum are NOT enabled.')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: forum-test-reports-${{ github.sha }}
+          path: web/build/test-results/**/*.xml
+          if-no-files-found: ignore
+          retention-days: 14
