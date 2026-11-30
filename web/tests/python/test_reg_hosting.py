@@ -35,6 +35,25 @@ class PackageTest(unittest.TestCase):
                 self.assertNotIn("fetch('/api/news',",app)
                 self.assertNotIn("fetch('/api/forum?' +",app)
                 self.assertIn(b'only', z.read('api.php').lower())
+                self.assertIn(b'mc.chrdk.space', z.read('index.html'))
+                self.assertIn(b'mc.chrdk.space', z.read('app.js'))
+
+    def test_frontend_update_contains_only_static_files_and_same_hosting_routes(self):
+        import sys
+        sys.path.insert(0,str(ROOT/'web/tools'))
+        try:
+            from build_reg_frontend_update import build_update
+            with tempfile.TemporaryDirectory() as folder:
+                first,second=Path(folder)/'update.zip',Path(folder)/'update2.zip'
+                build_update(first); build_update(second)
+                self.assertEqual(first.read_bytes(),second.read_bytes())
+                with zipfile.ZipFile(first) as z:
+                    self.assertEqual(set(z.namelist()),{'index.html','app.js'})
+                    self.assertIn(b'mc.chrdk.space',z.read('index.html'))
+                    self.assertIn(b'mc.chrdk.space',z.read('app.js'))
+                    self.assertIn(b"/api.php?route=news",z.read('app.js'))
+                    self.assertIn(b"/api.php?route=forum&",z.read('app.js'))
+        finally: sys.path.pop(0)
 
 class FakeUpstream(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.0'

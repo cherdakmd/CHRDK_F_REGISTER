@@ -7,8 +7,8 @@ function announce(message) {
 }
 document.querySelectorAll('.disabled-action').forEach(button => button.addEventListener('click', () => announce(button.dataset.explanation)));
 document.getElementById('copy-ip').addEventListener('click', async () => {
-  try { await navigator.clipboard.writeText('chrdk.ru-mc.ru'); document.getElementById('copy-status').textContent = 'Адрес скопирован: chrdk.ru-mc.ru'; }
-  catch { document.getElementById('copy-status').textContent = 'Адрес сервера: chrdk.ru-mc.ru'; }
+  try { await navigator.clipboard.writeText('mc.chrdk.space'); document.getElementById('copy-status').textContent = 'Адрес скопирован: mc.chrdk.space'; }
+  catch { document.getElementById('copy-status').textContent = 'Адрес сервера: mc.chrdk.space'; }
 });
 const feed = document.getElementById('news-feed');
 const newsStatus = document.getElementById('news-status');

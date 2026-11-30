@@ -62,7 +62,13 @@ class SecureTransportTest {
         assertThrows(Exception.class, () -> SecureTransport.bind(InetAddress.getLoopbackAddress(),0,key,"wrong-password".toCharArray(),"site.example.test",trust));
         // Self-signed test certificate must NOT pass the platform's production trust store.
         assertThrows(Exception.class, () -> SecureTransport.bind(InetAddress.getLoopbackAddress(),0,key,PASS,"site.example.test"));
-        var listener=SecureTransport.bind(InetAddress.getLoopbackAddress(),0,key,PASS,"site.example.test",trust);
+        Files.setPosixFilePermissions(dir,PosixFilePermissions.fromString("rwx------"));
+        Path passwordFile=dir.resolve("web-tls-password.txt"); Files.writeString(passwordFile,"unit-test-pass\n");
+        Files.setPosixFilePermissions(passwordFile,PosixFilePermissions.fromString("rw-------"));
+        char[] fromFile=TlsPasswordFile.read(dir);
+        javax.net.ssl.SSLServerSocket listener;
+        try { listener=SecureTransport.bind(InetAddress.getLoopbackAddress(),0,key,fromFile,"site.example.test",trust); }
+        finally { java.util.Arrays.fill(fromFile,'\0'); }
         try (var server=new ReadOnlyHttpServer(listener, path -> new ReadOnlyHttpServer.Response(200,"text/plain; charset=utf-8","secure".getBytes(StandardCharsets.UTF_8)),3000,2000)) {
             server.start(); SSLContext client=client(trust);
             assertTrue(request(client,server.port(),"site.example.test","GET / HTTP/1.1\r\nHost: site.example.test\r\n\r\n").startsWith("HTTP/1.1 200"));

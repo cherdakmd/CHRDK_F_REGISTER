@@ -86,6 +86,19 @@ test('without news backend, it does not invent content; unavailable features exp
  dom.window.close();
 });
 
+test('new Java server address is shown and copied, including clipboard fallback', async () => {
+ const dom=await setup(async url=>({ok:true,json:async()=>url==='/api/forum'?{topics:[]}:{releases:[]}}));
+ const doc=dom.window.document, status=doc.querySelector('#copy-status');
+ assert.equal(status.textContent,'mc.chrdk.space');
+ let copied='';
+ Object.defineProperty(dom.window.navigator,'clipboard',{value:{writeText:async value=>{copied=value;}},configurable:true});
+ doc.querySelector('#copy-ip').click(); await new Promise(resolve=>setTimeout(resolve,0));
+ assert.equal(copied,'mc.chrdk.space'); assert.match(status.textContent,/mc\.chrdk\.space/);
+ Object.defineProperty(dom.window.navigator,'clipboard',{value:{writeText:async()=>{throw new Error('denied');}},configurable:true});
+ doc.querySelector('#copy-ip').click(); await new Promise(resolve=>setTimeout(resolve,0));
+ assert.equal(status.textContent,'Адрес сервера: mc.chrdk.space'); dom.window.close();
+});
+
 const waitForForum = () => new Promise(resolve => setTimeout(resolve, 310));
 test('forum is read only and renders user content as text, not markup', async () => {
  const dom=await setup(async url => ({ok:true,json:async()=>url==='/api/forum' ? {topics:[{title:'<img src=x>',body:'<script>alert(1)</script>',author:'Alice',createdAt:'2026-01-01T00:00:00Z',replies:[{author:'Bob',body:'<b>hello</b>'}]}]} : {releases:[]}}));

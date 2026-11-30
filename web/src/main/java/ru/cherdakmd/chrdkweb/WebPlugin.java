@@ -51,9 +51,15 @@ public final class WebPlugin extends JavaPlugin {
                 throw new IllegalArgumentException("TLS enabled must be a boolean");
             boolean useTls=getConfig().getBoolean("tls.enabled", false);
             if (useTls) {
-                String pass=System.getenv("CHRDK_WEB_TLS_PASSWORD");
-                if (pass == null || pass.isEmpty()) throw new IllegalArgumentException("TLS key password is not configured");
-                char[] password=pass.toCharArray();
+                String passwordSource=getConfig().getString("tls.password-source", "environment");
+                char[] password;
+                if ("environment".equals(passwordSource)) {
+                    String pass=System.getenv("CHRDK_WEB_TLS_PASSWORD");
+                    if (pass == null || pass.isEmpty()) throw new IllegalArgumentException("TLS key password is not configured");
+                    password=pass.toCharArray();
+                } else if ("file".equals(passwordSource)) {
+                    password=TlsPasswordFile.read(getDataFolder().toPath());
+                } else throw new IllegalArgumentException("Invalid TLS password source");
                 try {
                     var listener=SecureTransport.bind(InetAddress.getByName(host),port,
                             getDataFolder().toPath().resolve("web-tls.p12"),password,

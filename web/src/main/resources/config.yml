@@ -10,6 +10,8 @@ public-read-only: false
 tls:
   enabled: false
   hostname: ''
+  # environment (default) or file; file uses owner-only web-tls-password.txt.
+  password-source: 'environment'
 news:
   # Только чтение публичных релизов GitHub; при отсутствии доступа новости не загрузятся.
   github-enabled: true
