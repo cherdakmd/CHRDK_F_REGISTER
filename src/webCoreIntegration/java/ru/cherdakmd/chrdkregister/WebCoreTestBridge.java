@@ -140,6 +140,12 @@ public final class WebCoreTestBridge implements AutoCloseable {
             if (value) moderation.ban("Alice","test","Admin",clock.get());
             else moderation.unban("Alice","Admin",clock.get());
         }
+        /** Test only: simulate loss and manual recreation of the fictional empty state. */
+        public void removeTestVkState() throws IOException { java.nio.file.Files.delete(coreFolder.resolve("vk-second-factor.json")); }
+        public void restoreEmptyTestVkState() throws IOException {
+            java.nio.file.Files.writeString(coreFolder.resolve("vk-second-factor.json"),"{\"schema\":1,\"accounts\":{}}",
+                    java.nio.file.StandardOpenOption.CREATE_NEW);
+        }
         public void changeVk(boolean enable) {
             var session=UUID.randomUUID();
             var purpose=enable ? VkSecondFactor.Purpose.ENABLE : VkSecondFactor.Purpose.DISABLE;

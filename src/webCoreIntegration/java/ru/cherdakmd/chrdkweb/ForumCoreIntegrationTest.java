@@ -172,6 +172,25 @@ class ForumCoreIntegrationTest {
             assertTrue(store.publicJson().contains("TOTP composite"));
         }
     }
+    @Test void observedVkFileLossRevokesSessionAndBlocksForumAfterRestoration() throws Exception {
+        UUID id=UUID.randomUUID();
+        try (var core=new WebCoreTestBridge(root,id); var sessions=new WebSessions(10,2);
+             var store=new CommunityStore(root.resolve("forum"));
+             var composite=core.composite(root.resolve("web-attempts"))) {
+            assertTrue(core.actualGameLogin(id,"secret"));
+            var peer=java.net.InetAddress.getLoopbackAddress();
+            var evidence=composite.login("Alice","secret",null,peer); assertNotNull(evidence);
+            var session=bound(sessions,composite,evidence,Duration.ofHours(1));
+            var api=api(store,core,sessions,null,p -> true);
+            var body="{\"action\":\"create\",\"category\":\"IDEAS\",\"title\":\"Blocked after file loss\",\"body\":\"Text\"}";
+            composite.removeTestVkState();
+            assertEquals(403,api.post(request(session,session.csrfToken(),body)).status());
+            composite.restoreEmptyTestVkState();
+            assertEquals(403,api.post(request(session,session.csrfToken(),body)).status());
+            assertNull(composite.login("Alice","secret",null,peer));
+            assertFalse(store.publicJson().contains("Blocked after file loss"));
+        }
+    }
     @Test void separateSessionsKeepTheirOwnCompositeEvidence() throws Exception {
         UUID id=UUID.randomUUID();
         try (var core=new WebCoreTestBridge(root,id); var sessions=new WebSessions(10,3);
