@@ -207,6 +207,7 @@ class ExperimentalGameBindingsIntegrationTest {
         }
     }
     @Test void realVkQueueInvalidatesCompositeEvidenceBeforeAsyncCommit() throws Exception {
+        java.nio.file.Files.writeString(directory.resolve("vk-second-factor.json"),"{\"schema\":1,\"accounts\":{}}");
         try (var f=new Fixture(false,0,false);
              var attempts=ExperimentalWebAttemptJournal.createNew(directory.resolve("web-attempts"))) {
             f.store.installExperimentalProfileBindings(f.bindings);
@@ -243,6 +244,7 @@ class ExperimentalGameBindingsIntegrationTest {
         }
     }
     @Test void vkSchedulerFailureKeepsGamePendingAndRejectsWebEvidence() throws Exception {
+        java.nio.file.Files.writeString(directory.resolve("vk-second-factor.json"),"{\"schema\":1,\"accounts\":{}}");
         try (var f=new Fixture(false,0,false);
              var attempts=ExperimentalWebAttemptJournal.createNew(directory.resolve("web-attempts"))) {
             f.store.installExperimentalProfileBindings(f.bindings);

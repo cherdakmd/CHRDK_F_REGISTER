@@ -3,6 +3,7 @@ package ru.cherdakmd.chrdkregister;
 import com.google.gson.*;
 import ru.cherdakmd.chrdkregister.storage.SafeJsonWriter;
 import java.nio.file.*;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.*;
 import java.util.*;
@@ -38,6 +39,8 @@ final class VkSecondFactor {
     private final Logger logger;
     private final Object commitLock = new Object();
     private final BiPredicate<Path, String> writer;
+    @FunctionalInterface interface ExperimentalFileReader { byte[] read(Path path) throws IOException; }
+    private final ExperimentalFileReader experimentalFileReader;
     private final SecureRandom random = new SecureRandom();
     private final Map<String, Long> enabled = new HashMap<>(), lastSent = new HashMap<>();
     private final Map<UUID, Ticket> pending = new HashMap<>();
@@ -45,16 +48,25 @@ final class VkSecondFactor {
     // Experimental web-only observation state. Not used by game authentication.
     private long experimentalWebGeneration;
     private boolean experimentalWebWriteInProgress, experimentalWebWriteUncertain;
+    // A missing file is acceptable to the game on fresh installs, but not to web observation.
+    private byte[] experimentalWebFileHash;
+    private boolean experimentalWebFileFault=true;
 
     VkSecondFactor(Path folder, Logger logger) {
         this(folder, logger, (file, json) -> SafeJsonWriter.write(file, json, logger, "[VK 2FA]"));
     }
     VkSecondFactor(Path folder, Logger logger, BiPredicate<Path, String> writer) {
+        this(folder,logger,writer,VkSecondFactor::readExperimentalFile);
+    }
+    // Reader injection is for deterministic concurrency and I/O failure tests only.
+    VkSecondFactor(Path folder, Logger logger, BiPredicate<Path, String> writer, ExperimentalFileReader reader) {
         file = folder.resolve("vk-second-factor.json"); this.logger = logger; this.writer = writer;
+        this.experimentalFileReader=Objects.requireNonNull(reader);
         if (!Files.exists(file)) return;
         try {
             if (Files.size(file) > 1_000_000) throw new IllegalStateException();
-            JsonObject root = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+            String loaded=Files.readString(file);
+            JsonObject root = JsonParser.parseString(loaded).getAsJsonObject();
             if (!root.get("schema").toString().equals("1")) throw new IllegalStateException();
             for (var entry : root.getAsJsonObject("accounts").entrySet()) {
                 if (!entry.getValue().toString().matches("[1-9][0-9]{0,9}")) throw new IllegalStateException();
@@ -62,6 +74,8 @@ final class VkSecondFactor {
                 if (!entry.getKey().matches("[a-z0-9_]{1,16}") || id <= 0 || id >= 2_000_000_000L) throw new IllegalStateException();
                 enabled.put(entry.getKey(), id);
             }
+            experimentalWebFileHash=digestBytes(loaded.getBytes(StandardCharsets.UTF_8));
+            experimentalWebFileFault=false;
         } catch (Exception failure) {
             blocked = true;
             logger.severe("[VK 2FA] Хранилище защиты не прочитано: завершение входа заблокировано. Восстановите файл из резервной копии, не удаляйте его.");
@@ -101,6 +115,47 @@ final class VkSecondFactor {
                 && snapshot.name.equals(key(name)) && !blocked && !experimentalWebWriteInProgress
                 && !experimentalWebWriteUncertain && experimentalWebGeneration != Long.MAX_VALUE
                 && snapshot.generation == experimentalWebGeneration && !enabled.containsKey(snapshot.name);
+    }
+
+    /**
+     * Experimental web-only disk observation. Never call on the game thread.
+     * Missing, unreadable or unexpectedly modified file permanently poisons this
+     * observer. This cannot detect a consistent whole-file rollback at restart.
+     * No factor or gate lock is held while reading disk.
+     */
+    boolean experimentalWebFileIntact() {
+        byte[] expected; long generation;
+        synchronized (this) {
+            if (blocked || experimentalWebFileFault || experimentalWebFileHash==null
+                    || experimentalWebWriteInProgress || experimentalWebWriteUncertain) return false;
+            expected=experimentalWebFileHash; generation=experimentalWebGeneration;
+        }
+        byte[] observed=null;
+        try { observed=digestBytes(experimentalFileReader.read(file)); }
+        catch (IOException | RuntimeException ignored) { /* fail closed below */ }
+        synchronized (this) {
+            // A concurrent legitimate VK write may have replaced the file during the read.
+            // Deny this observation, but do not mistake it for unexplained tampering.
+            if (blocked || experimentalWebWriteInProgress || experimentalWebWriteUncertain
+                    || generation!=experimentalWebGeneration || expected!=experimentalWebFileHash) return false;
+            if (observed==null || !MessageDigest.isEqual(expected,observed)) {
+                experimentalWebFileFault=true;
+                return false;
+            }
+            return !experimentalWebFileFault;
+        }
+    }
+    private static byte[] readExperimentalFile(Path path) throws IOException {
+        if (!Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS)) throw new IOException("VK state unavailable");
+        try (var input=Files.newInputStream(path,LinkOption.NOFOLLOW_LINKS)) {
+            byte[] data=input.readNBytes(1_000_001);
+            if (data.length>1_000_000) throw new IOException("VK state too large");
+            return data;
+        }
+    }
+    private static byte[] digestBytes(byte[] data) {
+        try { return MessageDigest.getInstance("SHA-256").digest(data); }
+        catch (NoSuchAlgorithmException impossible) { throw new IllegalStateException("SHA-256 unavailable"); }
     }
 
     synchronized Issued issue(String name, UUID session, long recipient, Purpose purpose, long now) {
@@ -148,7 +203,7 @@ final class VkSecondFactor {
                 root.add("accounts", new Gson().toJsonTree(next));
                 String json = root.toString();
                 if (json.length() > 1_000_000 || !writer.test(file, json)) return false;
-                synchronized (this) { enabled.clear(); enabled.putAll(next); published = true; }
+                synchronized (this) { enabled.clear(); enabled.putAll(next); experimentalWebFileHash=digestBytes(json.getBytes(StandardCharsets.UTF_8)); published = true; }
                 return true;
             } finally {
                 synchronized (this) {

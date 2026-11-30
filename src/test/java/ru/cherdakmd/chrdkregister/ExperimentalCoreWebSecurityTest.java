@@ -47,6 +47,7 @@ class ExperimentalCoreWebSecurityTest {
         assertTrue(store.registerPassword("Alice",id,"secret","",NOW));
         bindings=new ExperimentalProfileBindings(); confirm(); store.installExperimentalProfileBindings(bindings);
         throttle=new AuthThrottle(store,policy::get);
+        java.nio.file.Files.writeString(root.resolve("vk-second-factor.json"),"{\"schema\":1,\"accounts\":{}}");
         vk=new VkSecondFactor(root,Logger.getAnonymousLogger());
         vkGate=new ExperimentalVkGate(vk,java.util.concurrent.ConcurrentHashMap.newKeySet());
         attempts=ExperimentalWebAttemptJournal.createNew(root.resolve("attempts"));
@@ -132,6 +133,19 @@ class ExperimentalCoreWebSecurityTest {
             var ticket=vk.verify("Alice",session,VkSecondFactor.Purpose.ENABLE,issued.code,NOW+1);
             assertTrue(vk.commit(ticket));
             assertFalse(security.valid(second)); assertNull(proof("new",null));
+        }
+    }
+    @Test void vkFileLossRevokesProofAndIdentityAndDoesNotReviveAfterRestore() throws Exception {
+        setup();
+        try (var guard=TotpReplayBootstrap.provision(store,root.resolve("journal"))) {
+            var first=security.consume(proof("secret",null)); var pending=proof("secret",null);
+            assertNotNull(first); assertNotNull(pending);
+            var file=root.resolve("vk-second-factor.json");
+            String original=java.nio.file.Files.readString(file);
+            java.nio.file.Files.delete(file);
+            assertFalse(security.valid(first)); assertNull(security.consume(pending));
+            java.nio.file.Files.writeString(file,original);
+            assertFalse(security.valid(first)); assertNull(proof("secret",null));
         }
     }
     @Test void ledgerBanAndUnbanBetweenChecksNeverRevivesEvidence() throws Exception {

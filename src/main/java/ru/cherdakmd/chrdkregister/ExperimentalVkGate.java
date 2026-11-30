@@ -51,12 +51,28 @@ final class ExperimentalVkGate {
         // the conservative block lasts until restart, as it did before this observer.
         if (change!=null && change.owner==this) uncertain=true;
     }
-    synchronized Clear snapshot(String name) {
-        if (name==null || !name.matches("[A-Za-z0-9_]{1,16}") || uncertain || generation==Long.MAX_VALUE || pending.contains(VkSecondFactor.key(name))) return null;
-        var clear=factor.experimentalWebClear(name);
-        return clear==null ? null : new Clear(this,VkSecondFactor.key(name),generation,clear);
+    Clear snapshot(String name) {
+        final long observed;
+        final VkSecondFactor.ExperimentalWebClear clear;
+        synchronized (this) {
+            if (name==null || !name.matches("[A-Za-z0-9_]{1,16}") || uncertain || generation==Long.MAX_VALUE || pending.contains(VkSecondFactor.key(name))) return null;
+            clear=factor.experimentalWebClear(name); observed=generation;
+            if (clear==null) return null;
+        }
+        // This can perform disk I/O: never hold the game-facing queue lock here.
+        if (!factor.experimentalWebFileIntact()) return null;
+        synchronized (this) {
+            if (uncertain || observed!=generation || generation==Long.MAX_VALUE || pending.contains(VkSecondFactor.key(name))
+                    || !factor.experimentalWebClearValid(clear,name)) return null;
+            return new Clear(this,VkSecondFactor.key(name),generation,clear);
+        }
     }
-    synchronized boolean valid(Clear clear,String name) {
+    boolean valid(Clear clear,String name) {
+        synchronized (this) { if (!validInMemory(clear,name)) return false; }
+        if (!factor.experimentalWebFileIntact()) return false;
+        synchronized (this) { return validInMemory(clear,name); }
+    }
+    private boolean validInMemory(Clear clear,String name) {
         return clear!=null && clear.owner==this && name!=null && name.matches("[A-Za-z0-9_]{1,16}")
                 && clear.name.equals(VkSecondFactor.key(name)) && !uncertain && generation!=Long.MAX_VALUE
                 && clear.generation==generation && !pending.contains(clear.name)

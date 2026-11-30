@@ -26,6 +26,12 @@ public final class WebCoreTestBridge implements AutoCloseable {
         } else if (!store.registerPassword("Alice",id,"secret","",1_800_000_000_000L)) {
             throw new IOException("Registration failed");
         }
+        // Explicit fictional fixture provisioning; never recreate missing VK state on reopen.
+        if (!reopening) {
+            java.nio.file.Files.createDirectories(coreFolder);
+            java.nio.file.Files.writeString(coreFolder.resolve("vk-second-factor.json"),"{\"schema\":1,\"accounts\":{}}",
+                    java.nio.file.StandardOpenOption.CREATE_NEW);
+        }
         guard=reopening ? TotpReplayBootstrap.openRequired(store,root.resolve("journal"))
                 : TotpReplayBootstrap.provision(store,root.resolve("journal"));
         // Synthetic binding for tests only; no real game login was performed here.
