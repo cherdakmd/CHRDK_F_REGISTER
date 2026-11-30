@@ -18,6 +18,7 @@ class ExperimentalWebAttemptJournalTest {
     static final long NOW=1_800_000_000_000L;
     final InetAddress ip=InetAddress.getByAddress(new byte[]{(byte)192,0,2,1});
     final InetAddress other=InetAddress.getByAddress(new byte[]{(byte)192,0,2,2});
+    ExperimentalWebAttemptJournalTest() throws java.net.UnknownHostException { }
 
     @Test void accountBudgetSurvivesRestartAndCountsSuccessesEqually() throws Exception {
         try (var j=ExperimentalWebAttemptJournal.createNew(dir)) {
