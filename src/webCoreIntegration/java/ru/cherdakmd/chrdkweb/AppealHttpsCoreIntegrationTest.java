@@ -71,7 +71,8 @@ class AppealHttpsCoreIntegrationTest {
         UUID gameId=UUID.randomUUID(); Cookie old;
         try (var core=new WebCoreTestBridge(root,gameId)) {
             core.enableTestTotp(SECRET); core.invalidateBinding();
-            try (var moderation=core.composite(root.resolve("moderation-fixture"));
+            try (var checkpoint=core.testSecurityCheckpoint(root.resolve("security-checkpoint"),false);
+                 var moderation=core.composite(root.resolve("moderation-fixture"));
                  var security=core.appealSecurity(root.resolve("web-attempts"),false)) {
                 moderation.banned(true); // Isolated ledger: NOT a real server ban provider.
                 security.testClock(NOW); String code=security.testCode(SECRET,NOW);
@@ -87,7 +88,8 @@ class AppealHttpsCoreIntegrationTest {
         }
         try (var core=new WebCoreTestBridge(root,gameId)) {
             core.invalidateBinding();
-            try (var moderation=core.reopenComposite(root.resolve("moderation-fixture"));
+            try (var checkpoint=core.testSecurityCheckpoint(root.resolve("security-checkpoint"),true);
+                 var moderation=core.reopenComposite(root.resolve("moderation-fixture"));
                  var security=core.appealSecurity(root.resolve("web-attempts"),true)) {
                 moderation.banned(true);
                 security.testClock(NOW);

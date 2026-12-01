@@ -138,6 +138,10 @@ public final class WebCoreTestBridge implements AutoCloseable {
     }
     /** Test-only appeal proof: no throttle, captcha, session fence or live moderation. */
     public void enableAppealPrototype() throws IOException { store.enableExperimentalAppealIds(); }
+    /** Install the checkpoint on this isolated Core instance, never plugin startup. */
+    public AutoCloseable testSecurityCheckpoint(Path directory,boolean reopen) throws IOException {
+        return reopen ? store.openWebSecurityState(directory) : store.provisionWebSecurityState(directory);
+    }
     /** Test-only composite over real Core credentials and attempt journal; never a Bukkit service. */
     public AppealSecurity appealSecurity(Path directory,boolean reopen) throws IOException {
         store.enableExperimentalAppealIds();
