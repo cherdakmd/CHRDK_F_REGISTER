@@ -1805,8 +1805,8 @@ public final class AccessManager {
 
     // Internal test-only construction; not a Bukkit service or a production gateway.
     ExperimentalCoreWebSecurity experimentalWebSecurity(ExperimentalWebAttemptJournal journal, ModerationLedger moderation,
-            java.util.function.Predicate<RegistrationStore.WebVerifiedIdentity> bans, java.util.function.LongSupplier clock) {
-        return new ExperimentalCoreWebSecurity(store,throttle,journal,moderation,this::config,bans,clock);
+            ModerationStore moderationStore, java.util.function.Predicate<RegistrationStore.WebVerifiedIdentity> bans, java.util.function.LongSupplier clock) {
+        return new ExperimentalCoreWebSecurity(store,throttle,journal,moderation,moderationStore,this::config,bans,clock);
     }
 
     private void completeAuthentication(Player player, String successKey) {

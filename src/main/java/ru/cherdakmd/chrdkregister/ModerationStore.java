@@ -42,6 +42,39 @@ public final class ModerationStore {
     private final Gson gson = new GsonBuilder().disableHtmlEscaping().create();
     private boolean playerLoadFailed;
     private boolean globalFrozen;
+    // Experimental web-only health evidence; not a production authorization fence.
+    private ModerationLedger experimentalLoadedLedger;
+    private boolean experimentalTrusted, experimentalPoisoned;
+    private long experimentalGeneration;
+
+    static final class ExperimentalHealth {
+        private final ModerationStore owner;
+        private final ModerationLedger ledger;
+        private final long generation;
+        private ExperimentalHealth(ModerationStore owner, ModerationLedger ledger, long generation) {
+            this.owner=owner; this.ledger=ledger; this.generation=generation;
+        }
+        @Override public String toString() { return "ExperimentalModerationHealth[redacted]"; }
+    }
+    private void invalidateExperimentalHealth() {
+        if (experimentalGeneration != Long.MAX_VALUE) experimentalGeneration++;
+        else experimentalPoisoned=true;
+    }
+    private boolean experimentalFilesPresent() {
+        return Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                && Files.isRegularFile(playerStore.warnsFile(), java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                && Files.isRegularFile(playerStore.bansFile(), java.nio.file.LinkOption.NOFOLLOW_LINKS);
+    }
+    synchronized ExperimentalHealth experimentalHealth(ModerationLedger ledger) {
+        if (!experimentalTrusted || experimentalPoisoned || ledger == null || ledger != experimentalLoadedLedger) return null;
+        if (!experimentalFilesPresent()) { experimentalPoisoned=true; invalidateExperimentalHealth(); return null; }
+        return new ExperimentalHealth(this,ledger,experimentalGeneration);
+    }
+    synchronized boolean experimentalHealthValid(ExperimentalHealth evidence, ModerationLedger ledger) {
+        if (evidence==null || evidence.owner!=this || evidence.ledger!=ledger
+                || evidence.generation!=experimentalGeneration) return false;
+        return experimentalHealth(ledger)!=null;
+    }
 
     public ModerationStore(Path dataFolder, Logger logger) {
         this.dataFolder = dataFolder;
@@ -67,7 +100,9 @@ public final class ModerationStore {
     }
 
     /** Читает состояние; любой повреждённый файл не роняет плагин, а стартует с пустой части. */
-    public ModerationLedger load() {
+    public synchronized ModerationLedger load() {
+        invalidateExperimentalHealth();
+        experimentalTrusted=false; experimentalPoisoned=false; experimentalLoadedLedger=null;
         ModerationLedger ledger = new ModerationLedger();
         playerLoadFailed = false;
         globalFrozen = false;
@@ -145,6 +180,8 @@ public final class ModerationStore {
         PlayerDataFiles.writeReadme(dataFolder, ModerationPlayerStore.README, logger, TAG);
         ModerationPlayerStore.applyTo(state, document);
         ledger.restore(state);
+        experimentalLoadedLedger=ledger;
+        experimentalTrusted=!globalCorrupted && !playerLoadFailed && !globalFrozen && experimentalGeneration!=Long.MAX_VALUE;
         return ledger;
     }
 
@@ -188,18 +225,25 @@ public final class ModerationStore {
      * и два YAML с варнами/банами. При сбое одного файла возвращает false,
      * состояние в памяти остаётся доступным для следующей попытки.
      */
-    public boolean save(ModerationLedger ledger) {
+    public synchronized boolean save(ModerationLedger ledger) {
+        invalidateExperimentalHealth();
+        try { return saveInternal(ledger); }
+        catch (RuntimeException | Error failure) { experimentalPoisoned=true; throw failure; }
+    }
+    private boolean saveInternal(ModerationLedger ledger) {
+        if (ledger == null || ledger != experimentalLoadedLedger) experimentalPoisoned=true;
         if (ledger == null) return false;
         ModerationLedger.State full = ledger.snapshot();
         boolean playersOk = !playerLoadFailed;
         if (playerLoadFailed) {
+            experimentalPoisoned=true;
             logger.warning(TAG + " players/warns.yml или players/bans.yml отсутствуют либо повреждены: "
                     + "сохранение всех данных модерации пропущено, восстановите копию и перезапустите сервер.");
             return false;
         } else {
             playersOk = playerStore.save(ModerationPlayerStore.fromState(full));
         }
-        if (globalFrozen) return false;
+        if (globalFrozen) { experimentalPoisoned=true; return false; }
         JsonObject root = gson.toJsonTree(full).getAsJsonObject();
         root.remove("checksum");
         root.remove("warns");
@@ -207,6 +251,7 @@ public final class ModerationStore {
         root.remove("nextWarnId");
         root.addProperty("checksum", checksumOf(root));
         boolean globalOk = SafeJsonWriter.write(file, gson.toJson(root), logger, TAG);
+        if (!globalOk || !playersOk) experimentalPoisoned=true;
         return globalOk && playersOk;
     }
 

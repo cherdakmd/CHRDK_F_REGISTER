@@ -29,7 +29,8 @@ class ExperimentalCoreWebSecurityTest {
     ExperimentalProfileBindings bindings;
     AuthThrottle throttle;
     ExperimentalWebAttemptJournal attempts;
-    final ModerationLedger moderation=new ModerationLedger();
+    ModerationStore moderationStore;
+    ModerationLedger moderation;
     @AfterEach void closeAttempts() throws Exception { if(attempts!=null) attempts.close(); }
     ExperimentalCoreWebSecurity security;
 
@@ -46,7 +47,9 @@ class ExperimentalCoreWebSecurityTest {
         bindings=new ExperimentalProfileBindings(); confirm(); store.installExperimentalProfileBindings(bindings);
         throttle=new AuthThrottle(store,policy::get);
         attempts=ExperimentalWebAttemptJournal.createNew(root.resolve("attempts"));
-        security=new ExperimentalCoreWebSecurity(store,throttle,attempts,moderation,policy::get,i -> allowed.get(),time::get);
+        moderationStore=new ModerationStore(root.resolve("moderation"),Logger.getAnonymousLogger());
+        moderation=moderationStore.load(); assertTrue(moderationStore.save(moderation));
+        security=new ExperimentalCoreWebSecurity(store,throttle,attempts,moderation,moderationStore,policy::get,i -> allowed.get(),time::get);
     }
     void confirm() {
         synchronized (store) {
@@ -103,7 +106,7 @@ class ExperimentalCoreWebSecurityTest {
             assertNull(proof("secret",null));
             assertEquals(0,throttle.totalFailures("Alice"));
             attempts.close(); attempts=ExperimentalWebAttemptJournal.openExisting(root.resolve("attempts"));
-            security=new ExperimentalCoreWebSecurity(store,throttle,attempts,moderation,policy::get,i -> allowed.get(),time::get);
+            security=new ExperimentalCoreWebSecurity(store,throttle,attempts,moderation,moderationStore,policy::get,i -> allowed.get(),time::get);
             assertNull(proof("secret",null));
             time.addAndGet(600_000);
             var p=proof("secret",null); assertNotNull(p);
@@ -135,11 +138,43 @@ class ExperimentalCoreWebSecurityTest {
             assertFalse(security.valid(fresh));
         }
     }
+    @Test void moderationFailureAndMissingDataRevokeEvidenceWithoutResurrectingIt() throws Exception {
+        setup();
+        try (var guard=TotpReplayBootstrap.provision(store,root.resolve("journal"))) {
+            var verified=security.consume(proof("secret",null));
+            var pending=proof("secret",null);
+            assertNotNull(verified); assertNotNull(pending);
+            var bans=moderationStore.bansFile(); byte[] saved=java.nio.file.Files.readAllBytes(bans);
+            java.nio.file.Files.delete(bans);
+            assertFalse(security.valid(verified)); assertNull(security.consume(pending));
+            java.nio.file.Files.write(bans,saved);
+            assertFalse(security.valid(verified)); assertNull(proof("secret",null),"обнаруженную потерю нельзя скрыть возвратом файла");
+        }
+    }
+    @Test void moderationSaveInvalidatesOldEvidenceAndAcceptsFreshEvidence() throws Exception {
+        setup();
+        try (var guard=TotpReplayBootstrap.provision(store,root.resolve("journal"))) {
+            var verified=security.consume(proof("secret",null)); var pending=proof("secret",null);
+            assertNotNull(verified); assertNotNull(pending);
+            assertTrue(moderationStore.save(moderation));
+            assertFalse(security.valid(verified)); assertNull(security.consume(pending));
+            assertNotNull(security.consume(proof("secret",null)));
+        }
+    }
+    @Test void corruptedModerationNeverYieldsWebEvidence() throws Exception {
+        setup();
+        java.nio.file.Files.writeString(moderationStore.bansFile(),"schema: 1\nbans: [broken\n");
+        moderation=moderationStore.load(); assertTrue(moderationStore.playerLoadFailed());
+        security=new ExperimentalCoreWebSecurity(store,throttle,attempts,moderation,moderationStore,policy::get,i -> true,time::get);
+        try (var guard=TotpReplayBootstrap.provision(store,root.resolve("journal"))) {
+            assertNull(proof("secret",null));
+        }
+    }
     @Test void proofIsSingleUseAndBoundToInstanceAndPolicy() throws Exception {
         setup();
         try (var guard=TotpReplayBootstrap.provision(store,root.resolve("journal")); var pool=Executors.newFixedThreadPool(6)) {
             var p=proof("secret",null); assertNotNull(p);
-            var other=new ExperimentalCoreWebSecurity(store,throttle,attempts,moderation,policy::get,i -> true,time::get);
+            var other=new ExperimentalCoreWebSecurity(store,throttle,attempts,moderation,moderationStore,policy::get,i -> true,time::get);
             assertNull(other.consume(p));
             var futures=new java.util.ArrayList<java.util.concurrent.Future<ExperimentalCoreWebSecurity.Verified>>();
             for(int i=0;i<6;i++) futures.add(pool.submit(() -> security.consume(p)));

@@ -84,7 +84,8 @@ public final class WebCoreTestBridge implements AutoCloseable {
     public CompositeSecurity reopenComposite(Path attemptDirectory) throws IOException { return new CompositeSecurity(attemptDirectory,true); }
     public final class CompositeSecurity implements AutoCloseable {
         private final ExperimentalWebAttemptJournal journal;
-        private final ModerationLedger moderation=new ModerationLedger();
+        private final ModerationStore moderationStore;
+        private final ModerationLedger moderation;
         private final java.util.concurrent.atomic.AtomicLong clock=new java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis());
         private final ExperimentalCoreWebSecurity security;
         private final AuthThrottle throttle;
@@ -96,7 +97,10 @@ public final class WebCoreTestBridge implements AutoCloseable {
             yaml.set("auth.captcha-after-attempts",0);
             var config=PluginConfig.fromBukkitConfig(yaml);
             throttle=new AuthThrottle(store,() -> config);
-            security=new ExperimentalCoreWebSecurity(store,throttle,journal,moderation,() -> config,
+            moderationStore=new ModerationStore(directory.resolve("moderation"),java.util.logging.Logger.getAnonymousLogger());
+            moderation=moderationStore.load();
+            if (!moderationStore.save(moderation)) { journal.close(); throw new IOException("Test moderation unavailable"); }
+            security=new ExperimentalCoreWebSecurity(store,throttle,journal,moderation,moderationStore,() -> config,
                     identity -> true,clock::get);
         }
         public final class Evidence {
