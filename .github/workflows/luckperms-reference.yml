@@ -1,0 +1,29 @@
+name: Inspect LuckPerms reference (not a release)
+on:
+  push:
+    branches: ['arena/**']
+    paths: ['.github/workflows/luckperms-reference.yml']
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Download from official LuckPerms host and inspect without executing
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --max-time 120 https://download.luckperms.net/1678/bukkit/loader/LuckPerms-Bukkit-5.5.91.jar -o reference.jar
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib,zipfile
+          path=Path('reference.jar'); raw=path.read_bytes()
+          if not (100_000 < len(raw) < 10_000_000): raise SystemExit('Unexpected file size')
+          with zipfile.ZipFile(path) as jar:
+              if jar.testzip() or jar.namelist().count('plugin.yml')!=1: raise SystemExit('Corrupt or invalid reference')
+              descriptor=jar.read('plugin.yml').decode('utf-8')
+              if 'name: LuckPerms' not in descriptor or 'version: 5.5.91' not in descriptor:
+                  raise SystemExit('Unexpected plugin descriptor')
+          print('::notice title=Official downloaded reference::SHA-256 '+hashlib.sha256(raw).hexdigest()+f', {len(raw)} bytes. Not independently authenticated or matched to user file.')
+          PY
