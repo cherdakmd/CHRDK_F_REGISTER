@@ -39,6 +39,9 @@ final class CommunityStore implements Closeable {
     private Snapshot state;
     private boolean closed;
     private int experimentalDrafts;
+    // Only set while an internal, synchronous staging callback owns this monitor.
+    private boolean stagingOperation;
+    private Snapshot stagedSnapshot;
     private static final int MAX_EXPERIMENTAL_DRAFTS = 16;
 
     record Identity(UUID accountId, String playerName) {
@@ -252,6 +255,82 @@ final class CommunityStore implements Closeable {
             Files.deleteIfExists(temporary);
         }
         @Override public String toString() { return "ExperimentalPublicationDraft[redacted]"; }
+    }
+    /**
+     * Build exactly one existing store operation against an immutable snapshot and
+     * write its candidate file without holding the Core monitor. This is internal:
+     * callers must recheck their session and Core authority atomically at commit.
+     * Commit still performs filesystem operations, so this is NOT a nonblocking
+     * production fence. A concurrent store change makes the candidate stale.
+     */
+    <T> StagedOperation<T> stageOperation(java.util.concurrent.Callable<T> operation) throws Exception {
+        java.util.Objects.requireNonNull(operation);
+        final Snapshot expected, next;
+        final T result;
+        synchronized (this) {
+            ensureOpen();
+            if (stagingOperation || experimentalDrafts>=MAX_EXPERIMENTAL_DRAFTS)
+                throw new IOException("Draft capacity reached or nested staging");
+            expected=state; stagingOperation=true; stagedSnapshot=null;
+            try { result=operation.call(); next=stagedSnapshot; }
+            finally { stagingOperation=false; stagedSnapshot=null; }
+            experimentalDrafts++;
+        }
+        Path temporary=null; boolean success=false;
+        try {
+            if (next!=null) {
+                validate(next);
+                byte[] data=GSON.toJson(next).getBytes(StandardCharsets.UTF_8);
+                if (data.length>MAX_BYTES) throw new IOException("Community data capacity reached");
+                temporary=Files.createTempFile(directory,".community-draft-",".tmp");
+                restrict(temporary,false);
+                try (FileChannel channel=FileChannel.open(temporary,StandardOpenOption.WRITE,StandardOpenOption.TRUNCATE_EXISTING)) {
+                    ByteBuffer bytes=ByteBuffer.wrap(data);
+                    while (bytes.hasRemaining()) if (channel.write(bytes)<=0) throw new IOException("Incomplete draft write");
+                    channel.force(true);
+                }
+            }
+            synchronized (this) { ensureOpen(); }
+            var staged=new StagedOperation<T>(expected,next,temporary,result);
+            success=true; return staged;
+        } finally {
+            if (!success) {
+                try { if (temporary!=null) Files.deleteIfExists(temporary); }
+                finally { synchronized (this) { experimentalDrafts--; } }
+            }
+        }
+    }
+    final class StagedOperation<T> implements AutoCloseable {
+        private final Snapshot expected,next;
+        private final Path temporary;
+        private final T result;
+        private boolean attempted,released;
+        private StagedOperation(Snapshot expected,Snapshot next,Path temporary,T result) {
+            this.expected=expected; this.next=next; this.temporary=temporary; this.result=result;
+        }
+        /** Authorization must be revalidated under the caller's fence immediately before commit. */
+        T commit() throws IOException {
+            synchronized (CommunityStore.this) {
+                if (attempted || released) throw new IOException("Draft already consumed");
+                attempted=true; ensureOpen();
+                if (state!=expected) throw new IOException("Community changed; retry required");
+                requireStorageFiles();
+                if (next!=null) {
+                    try { Files.move(temporary,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING); }
+                    catch (AtomicMoveNotSupportedException e) { throw new IOException("Atomic storage unavailable; refusing update",e); }
+                    state=next;
+                }
+                return result;
+            }
+        }
+        @Override public void close() throws IOException {
+            synchronized (CommunityStore.this) {
+                if (released) return;
+                released=true; experimentalDrafts--;
+            }
+            if (temporary!=null) Files.deleteIfExists(temporary);
+        }
+        @Override public String toString() { return "StagedOperation[redacted]"; }
     }
     synchronized void addReply(Identity actor, String topicId, String body) throws IOException {
         ensureOpen();
@@ -648,6 +727,11 @@ final class CommunityStore implements Closeable {
             throw new IOException("Community data missing or invalid; refusing update");
     }
     private void save(Snapshot next) throws IOException {
+        if (stagingOperation) {
+            if (stagedSnapshot!=null) throw new IOException("Multiple updates in one staged operation");
+            stagedSnapshot=next;
+            return;
+        }
         requireStorageFiles();
         persist(next);
     }

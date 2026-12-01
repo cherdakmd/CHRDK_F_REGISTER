@@ -12,8 +12,10 @@ final class LocalWebRuntime implements AutoCloseable {
     final WebLoginApi login;
     final WebSessionApi session;
     final FeedbackActionApi feedback;
-    LocalWebRuntime(CoreWebGateway core,CommunityStore store,String origin) {
-        Objects.requireNonNull(core); Objects.requireNonNull(store);
+    LocalWebRuntime(CoreWebGateway core,CommunityStore store,String origin) { this(core,store,origin,() -> { }); }
+    // Test-only hook to deterministically pause after staging and exercise revocation races.
+    LocalWebRuntime(CoreWebGateway core,CommunityStore store,String origin,Runnable stagedHook) {
+        Objects.requireNonNull(core); Objects.requireNonNull(store); Objects.requireNonNull(stagedHook);
         var policy=new WebOriginPolicy(origin);
         login=new WebLoginApi(policy,admission,(name,password,totp,peer,ttl) ->
             core.login(name,password,totp,peer,evidence -> {
@@ -23,21 +25,44 @@ final class LocalWebRuntime implements AutoCloseable {
                         current.accountId(),current.playerName(),current.securityRevision(),current.coreEpoch())));
             }),Duration.ofHours(1),Duration.ofDays(1));
         session=new WebSessionApi(policy,sessions,p -> true); // Session entry checks its Core evidence.
-        forum=new ForumActionApi(store,policy,(token,csrf,operation) -> core.underCoreFence(() -> {
-            synchronized (sessions) {
-                var player=sessions.authenticate(token,p -> true);
-                if (player==null || !sessions.verifyCsrf(token,csrf)) return null;
-                return operation.apply(new CommunityStore.Identity(player.accountId(),player.playerName()));
+        forum=new ForumActionApi(store,policy,(token,csrf,operation) -> {
+            var principal=authorize(core,token,csrf);
+            if (principal==null) return null;
+            var identity=new CommunityStore.Identity(principal.accountId(),principal.playerName());
+            // Validation, serialization and file force happen outside Core's monitor.
+            try (var draft=store.stageOperation(() -> operation.apply(identity))) {
+                stagedHook.run();
+                return core.underCoreFence(() -> {
+                    synchronized (sessions) {
+                        return principal.equals(authorizeInsideFence(token,csrf)) ? draft.commit() : null;
+                    }
+                });
             }
-        }));
-        feedback=new FeedbackActionApi(store,policy,(token,csrf,operation) -> core.underCoreFence(() -> {
-            synchronized (sessions) {
-                var player=sessions.authenticate(token,p -> true);
-                if (player==null || !sessions.verifyCsrf(token,csrf)) return null;
-                // No moderator authority is provided by this local-only adapter.
-                return operation.apply(new CommunityStore.Actor(new CommunityStore.Identity(player.accountId(),player.playerName()),false));
+        });
+        feedback=new FeedbackActionApi(store,policy,(token,csrf,operation) -> {
+            var principal=authorize(core,token,csrf);
+            if (principal==null) return null;
+            // No moderator authority is provided by this local-only adapter.
+            var actor=new CommunityStore.Actor(new CommunityStore.Identity(principal.accountId(),principal.playerName()),false);
+            try (var draft=store.stageOperation(() -> operation.apply(actor))) {
+                stagedHook.run();
+                return core.underCoreFence(() -> {
+                    synchronized (sessions) {
+                        return principal.equals(authorizeInsideFence(token,csrf)) ? draft.commit() : null;
+                    }
+                });
             }
-        }));
+        });
+    }
+    private WebSessions.Principal authorize(CoreWebGateway core,String token,String csrf) throws Exception {
+        return core.underCoreFence(() -> {
+            synchronized (sessions) { return authorizeInsideFence(token,csrf); }
+        });
+    }
+    // Caller holds both Core and session monitors in that order.
+    private WebSessions.Principal authorizeInsideFence(String token,String csrf) {
+        var principal=sessions.authenticate(token,p -> true);
+        return principal!=null && sessions.verifyCsrf(token,csrf) ? principal : null;
     }
     @Override public void close() { admission.close(); sessions.close(); }
 }
