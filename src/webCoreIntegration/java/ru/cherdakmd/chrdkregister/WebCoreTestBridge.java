@@ -138,6 +138,42 @@ public final class WebCoreTestBridge implements AutoCloseable {
     }
     /** Test-only appeal proof: no throttle, captcha, session fence or live moderation. */
     public void enableAppealPrototype() throws IOException { store.enableExperimentalAppealIds(); }
+    /** Test-only composite over real Core credentials and attempt journal; never a Bukkit service. */
+    public AppealSecurity appealSecurity(Path directory,boolean reopen) throws IOException {
+        store.enableExperimentalAppealIds();
+        return new AppealSecurity(directory,reopen);
+    }
+    public final class AppealSecurity implements AutoCloseable {
+        private final ExperimentalWebAttemptJournal journal;
+        private final ExperimentalAppealWebSecurity security;
+        private final java.util.concurrent.atomic.AtomicLong clock=new java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis());
+        public final class Evidence {
+            private final ExperimentalAppealWebSecurity.Verified value;
+            private Evidence(ExperimentalAppealWebSecurity.Verified value) { this.value=value; }
+            public Identity identity() {
+                var i=value.identity(); return new Identity(i.accountId(),i.playerName(),i.securityRevision(),i.epoch());
+            }
+            @Override public String toString() { return "AppealEvidence[redacted]"; }
+        }
+        private AppealSecurity(Path directory,boolean reopen) throws IOException {
+            journal=reopen ? ExperimentalWebAttemptJournal.openExisting(directory) : ExperimentalWebAttemptJournal.createNew(directory);
+            var yaml=new org.bukkit.configuration.file.YamlConfiguration();
+            yaml.set("auth.brute-force.backoff-seconds",java.util.List.of(0));
+            yaml.set("auth.captcha-after-attempts",0); yaml.set("totp.window-steps",0);
+            var config=PluginConfig.fromBukkitConfig(yaml);
+            security=new ExperimentalAppealWebSecurity(store,new AuthThrottle(store,() -> config),journal,() -> config,clock::get);
+        }
+        public <T> T login(String name,String password,String totp,java.net.InetAddress peer,java.util.function.Function<Evidence,T> issue) {
+            var proof=security.prepare(name,password,totp,peer);
+            return security.complete(proof,value -> issue.apply(new Evidence(value)));
+        }
+        public boolean valid(Evidence evidence,Identity identity) {
+            return evidence!=null && evidence.identity().equals(identity) && security.valid(evidence.value);
+        }
+        public void testClock(long value) { clock.set(value); }
+        public String testCode(String secret,long value) { return TotpService.generateCode(secret,value); }
+        @Override public void close() throws IOException { journal.close(); }
+    }
     public Identity appealLogin(String password) {
         var proof=store.createExperimentalAppealProof("Alice",password,null,1_800_000_000_000L,0);
         var identity=store.consumeExperimentalAppealProof(proof);

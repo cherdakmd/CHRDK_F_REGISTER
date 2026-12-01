@@ -52,6 +52,9 @@ jobs:
           root=ET.parse(report).getroot()
           if int(root.get('tests','0')) < 4 or any(int(root.get(k,'0')) for k in ('failures','errors','skipped')):
               raise SystemExit('Invalid Core/web integration report')
+          appeal=ET.parse(Path('build/test-results/webCoreIntegrationTest/TEST-ru.cherdakmd.chrdkweb.AppealHttpsCoreIntegrationTest.xml')).getroot()
+          if int(appeal.get('tests','0')) < 1 or any(int(appeal.get(k,'0')) for k in ('failures','errors','skipped')):
+              raise SystemExit('Invalid HTTPS Core appeal integration report')
           chat=ET.parse(Path('build/test-results/webCoreIntegrationTest/TEST-ru.cherdakmd.chrdkweb.GlobalChatIntegrationTest.xml')).getroot()
           if int(chat.get('tests','0')) < 4 or any(int(chat.get(k,'0')) for k in ('failures','errors','skipped')):
               raise SystemExit('Invalid global chat integration report')
