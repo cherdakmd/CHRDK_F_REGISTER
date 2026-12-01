@@ -137,6 +137,7 @@ public final class ModerationStore {
             } catch (IOException | RuntimeException exception) {
                 preserveBroken();
                 globalCorrupted = true;
+                globalFrozen = true;
                 state = new ModerationLedger.State();
                 state.playerDataSchema = ModerationLedger.PLAYER_DATA_SCHEMA;
                 logger.log(Level.WARNING,
@@ -148,6 +149,14 @@ public final class ModerationStore {
 
         ModerationPlayerStore.Result players = playerStore.load();
         ModerationPlayerStore.Document document = new ModerationPlayerStore.Document();
+        boolean freshInitialization = false;
+        // Player files without their global counterpart can be an interrupted
+        // initialization or data loss. Never infer that the global state was empty.
+        if (!globalFileExpected && (!players.missingWarns() || !players.missingBans())) {
+            globalFrozen = true;
+            logger.severe(TAG + " moderation.json отсутствует при наличии данных игроков; сохранение заблокировано. "
+                    + "Проверьте и восстановите согласованную копию при остановленном сервере.");
+        }
         boolean needsMigration = !globalCorrupted && root != null
                 && (hasLegacyPlayerFields(root)
                     || state.playerDataSchema < ModerationLedger.PLAYER_DATA_SCHEMA);
@@ -172,13 +181,15 @@ public final class ModerationStore {
             } else if (players.missing()) {
                 // A fresh installation has no global JSON or player files. Once a
                 // split store exists, missing files are ambiguous data loss, not empty lists.
-                if (root != null || !players.missingWarns() || !players.missingBans()) {
+                if (root != null || globalCorrupted || globalFrozen || !players.missingWarns() || !players.missingBans()) {
                     playerLoadFailed = true;
                     logger.severe(TAG + " Отсутствует часть данных модерации; файлы не создаются заново. "
                             + "Остановите сервер и восстановите согласованную копию.");
                 } else if (!playerStore.saveMissing(document, true, true)) {
                     playerLoadFailed = true;
                     logger.warning(TAG + " Не удалось создать пустые players/warns.yml и players/bans.yml.");
+                } else {
+                    freshInitialization = true;
                 }
             }
         }
@@ -187,6 +198,13 @@ public final class ModerationStore {
         ModerationPlayerStore.applyTo(state, document);
         ledger.restore(state);
         experimentalLoadedLedger=ledger;
+        // Make an ordinary clean first startup restartable even if no moderation
+        // action happens. An interrupted initialization remains ambiguous and is
+        // deliberately blocked on the next startup.
+        if (freshInitialization && !writeGlobal(ledger.snapshot())) {
+            globalFrozen = true;
+            logger.severe(TAG + " Не удалось завершить создание хранилища модерации; сохранение заблокировано.");
+        }
         experimentalTrusted=!globalCorrupted && !playerLoadFailed && !globalFrozen && experimentalGeneration!=Long.MAX_VALUE;
         return ledger;
     }
@@ -227,9 +245,9 @@ public final class ModerationStore {
     }
 
     /**
-     * Атомарно сохраняет полный снимок: глобальный JSON с контрольной суммой
-     * и два YAML с варнами/банами. При сбое одного файла возвращает false,
-     * состояние в памяти остаётся доступным для следующей попытки.
+     * Сохраняет глобальный JSON и два YAML отдельными заменами файлов, не общей
+     * транзакцией. При сбое одного файла возвращает false; остальные файлы уже
+     * могли измениться. Для восстановления нужна согласованная резервная копия.
      */
     public synchronized boolean save(ModerationLedger ledger) {
         invalidateExperimentalHealth();
@@ -261,16 +279,21 @@ public final class ModerationStore {
         } else {
             playersOk = playerStore.save(ModerationPlayerStore.fromState(full));
         }
+        boolean globalOk = writeGlobal(full);
+        if (!globalOk || !playersOk) experimentalPoisoned=true;
+        return globalOk && playersOk;
+    }
+
+    private boolean writeGlobal(ModerationLedger.State full) {
         JsonObject root = gson.toJsonTree(full).getAsJsonObject();
         root.remove("checksum");
         root.remove("warns");
         root.remove("bans");
         root.remove("nextWarnId");
         root.addProperty("checksum", checksumOf(root));
-        boolean globalOk = SafeJsonWriter.write(file, gson.toJson(root), logger, TAG);
-        if (globalOk) globalFileExpected=true;
-        if (!globalOk || !playersOk) experimentalPoisoned=true;
-        return globalOk && playersOk;
+        boolean written = SafeJsonWriter.write(file, gson.toJson(root), logger, TAG);
+        if (written) globalFileExpected = true;
+        return written;
     }
 
     /** Не даём следующему save() безвозвратно затереть подозрительный файл. */

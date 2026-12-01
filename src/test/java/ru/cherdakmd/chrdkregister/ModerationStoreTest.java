@@ -84,10 +84,61 @@ class ModerationStoreTest {
         assertEquals(0, ledger.warnTotal());
         assertNotNull(ledger.snapshot());
         assertTrue(Files.exists(folder.resolve("moderation.json.broken")),
-                "подозрительный файл сохраняем до перезаписи");
-        assertTrue(Files.isRegularFile(store.warnsFile()));
-        assertTrue(Files.isRegularFile(store.bansFile()));
-        assertTrue(store.save(ledger), "после сбоя чтения запись продолжает работать");
+                "подозрительный файл сохраняем для восстановления");
+        assertFalse(Files.exists(store.warnsFile()));
+        assertFalse(Files.exists(store.bansFile()));
+        assertFalse(store.save(ledger), "повреждённое состояние нельзя перезаписывать");
+        assertEquals("{ это не json", Files.readString(store.file()));
+    }
+
+    @Test
+    void cleanFirstStartupCanRestartBeforeAnyModerationAction() throws Exception {
+        ModerationStore first = new ModerationStore(folder, LOGGER);
+        first.load();
+        assertTrue(Files.isRegularFile(first.file()));
+        ModerationStore second = new ModerationStore(folder, LOGGER);
+        ModerationLedger ledger = second.load();
+        assertFalse(second.playerLoadFailed());
+        assertTrue(second.save(ledger));
+    }
+
+    @Test
+    void missingGlobalOnRestartDoesNotOverwritePlayerFiles() throws Exception {
+        ModerationStore first = new ModerationStore(folder, LOGGER);
+        ModerationLedger ledger = first.load();
+        ledger.ban("Alex", "reason", "Owner", 2);
+        assertTrue(first.save(ledger));
+        byte[] global = Files.readAllBytes(first.file());
+        String warns = Files.readString(first.warnsFile()), bans = Files.readString(first.bansFile());
+        Files.delete(first.file());
+        ModerationStore reopened = new ModerationStore(folder, LOGGER);
+        ModerationLedger partial = reopened.load();
+        assertTrue(partial.isBanned("Alex"));
+        assertFalse(reopened.save(partial));
+        assertFalse(Files.exists(reopened.file()));
+        assertEquals(warns, Files.readString(reopened.warnsFile()));
+        assertEquals(bans, Files.readString(reopened.bansFile()));
+        Files.write(reopened.file(), global);
+        assertFalse(reopened.save(partial));
+        ModerationStore restored = new ModerationStore(folder, LOGGER);
+        assertTrue(restored.save(restored.load()));
+    }
+
+    @Test
+    void corruptedGlobalKeepsExistingPlayerFilesUnchanged() throws Exception {
+        ModerationStore first = new ModerationStore(folder, LOGGER);
+        ModerationLedger ledger = first.load();
+        ledger.ban("Alex", "reason", "Owner", 2);
+        assertTrue(first.save(ledger));
+        String warns = Files.readString(first.warnsFile()), bans = Files.readString(first.bansFile());
+        Files.writeString(first.file(), "{broken");
+        ModerationStore reopened = new ModerationStore(folder, LOGGER);
+        ModerationLedger partial = reopened.load();
+        assertTrue(partial.isBanned("Alex"));
+        assertFalse(reopened.save(partial));
+        assertEquals("{broken", Files.readString(reopened.file()));
+        assertEquals(warns, Files.readString(reopened.warnsFile()));
+        assertEquals(bans, Files.readString(reopened.bansFile()));
     }
 
     @Test
