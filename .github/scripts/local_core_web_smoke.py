@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Disposable Purpur/Core/Web lifecycle test; never deploy or use existing data."""
 import argparse
+import base64
+import hashlib
 import http.client
+import json
 import os
 from pathlib import Path
 import shutil
@@ -9,6 +12,8 @@ import socket
 import ssl
 import subprocess
 import tempfile
+import time
+import uuid
 
 from purpur_smoke import run_once
 
@@ -20,6 +25,21 @@ def replace_once(text, old, new):
     if text.count(old) != 1:
         raise ValueError('unexpected generated plugin config')
     return text.replace(old, new, 1)
+
+
+def seed_synthetic_account(snapshot):
+    """Edit only the disposable, empty CI server snapshot while the server is stopped."""
+    data=json.loads(snapshot.read_text(encoding='utf-8'))
+    if data.get('accounts') != {}: raise ValueError('Expected fresh empty test accounts')
+    salt=os.urandom(16)
+    encode=lambda raw: base64.urlsafe_b64encode(raw).decode('ascii').rstrip('=')
+    password_hash='pbkdf2_sha256$65536$'+encode(salt)+'$'+encode(hashlib.pbkdf2_hmac('sha256',b'synthetic-secret',salt,65536))
+    data['accounts']['alice']={'canonicalName':'alice','playerName':'Alice','uuid':str(uuid.uuid4()),
+                               'webAccountId':str(uuid.uuid4()),'passwordHash':password_hash,
+                               'registeredAt':int(time.time()*1000),'lastTotpStep':-1}
+    raw=json.dumps(data,ensure_ascii=False,indent=2).encode('utf-8')
+    snapshot.write_bytes(raw)
+    snapshot.with_name(snapshot.name+'.sha256').write_text(hashlib.sha256(raw).hexdigest(),encoding='ascii')
 
 
 def main():
@@ -47,6 +67,7 @@ def main():
         core=plugins/'CHRDK_Core'; web=plugins/'CHRDK_Web'
         if not (core/'data.json').is_file() or not (core/'data.json.sha256').is_file():
             raise RuntimeError('Core did not persist its initial synthetic account snapshot')
+        seed_synthetic_account(core/'data.json')
         core_config=core/'config.yml'
         core_config.write_text(replace_once(core_config.read_text(),'web-local:\n  enabled: false','web-local:\n  enabled: true'))
         (core/'local-web.setup-request').write_text('CHRDK-LOCAL-WEB-SETUP-1\n',encoding='ascii')
@@ -69,22 +90,45 @@ def main():
         os.environ['CHRDK_WEB_TLS_PASSWORD']=PASSWORD
         # Test certificate is trusted only by this disposable Java process.
         os.environ['JAVA_TOOL_OPTIONS']=f'-Djavax.net.ssl.trustStore={web / "web-tls.p12"} -Djavax.net.ssl.trustStorePassword={PASSWORD} -Djavax.net.ssl.trustStoreType=PKCS12'
-        def check(lines):
-            if not any('Local Core/Web test running on loopback HTTPS' in line for line in lines):
-                raise RuntimeError('Web did not enable the Core integration')
+        def request(path, data=None, cookie=None, csrf=None):
             context=ssl.create_default_context(cafile=str(cert))
             with socket.create_connection(('127.0.0.1',port),timeout=10) as raw:
                 with context.wrap_socket(raw,server_hostname=HOST) as tls:
-                    body=b'{"name":"Alice","password":"synthetic","totp":"","remember":false}'
-                    tls.sendall(b'POST /api/auth/login HTTP/1.1\r\nHost: '+HOST.encode()+b'\r\nOrigin: https://'+HOST.encode()+b':'+str(port).encode()+b'\r\nContent-Type: application/json\r\nContent-Length: '+str(len(body)).encode()+b'\r\n\r\n'+body)
-                    response=http.client.HTTPResponse(tls); response.begin(); response.read()
-                    if response.status != 403 or response.getheader('Set-Cookie') is not None:
-                        raise RuntimeError(f'Unexpected synthetic empty-account login response: {response.status}')
+                    payload=json.dumps(data,separators=(',',':')).encode() if data is not None else b''
+                    method='POST' if data is not None else 'GET'
+                    headers=[f'{method} {path} HTTP/1.1',f'Host: {HOST}:{port}',f'Origin: https://{HOST}:{port}',
+                             'Connection: close',f'Content-Length: {len(payload)}']
+                    if data is not None: headers.append('Content-Type: application/json')
+                    if cookie: headers.append(f'Cookie: {cookie}')
+                    if csrf: headers.append(f'X-CSRF-Token: {csrf}')
+                    tls.sendall(('\r\n'.join(headers)+'\r\n\r\n').encode()+payload)
+                    response=http.client.HTTPResponse(tls); response.begin(); content=response.read()
+                    return response.status,dict(response.getheaders()),json.loads(content)
+        def check(lines, first):
+            if not any('Local Core/Web test running on loopback HTTPS' in line for line in lines):
+                raise RuntimeError('Web did not enable the Core integration')
+            login={'name':'Alice','password':'synthetic-secret','totp':'','remember':False}
+            if first:
+                status,headers,_=request('/api/auth/login',{**login,'password':'wrong'})
+                if status != 403 or 'Set-Cookie' in headers: raise RuntimeError('Wrong password accepted')
+            status,headers,data=request('/api/auth/login',login)
+            if status != 200 or not data.get('csrf') or 'Set-Cookie' not in headers: raise RuntimeError(f'Synthetic login failed: {status}')
+            cookie=headers['Set-Cookie'].split(';',1)[0]; csrf=data['csrf']
+            if first:
+                status,_,_=request('/api/forum/actions',{'action':'create','category':'IDEAS','title':'Synthetic topic','body':'Test post'},cookie,csrf)
+                if status != 200: raise RuntimeError(f'Synthetic forum post failed: {status}')
+                status,_,_=request('/api/feedback/actions',{'action':'create','body':'Synthetic private appeal'},cookie,csrf)
+                if status != 200: raise RuntimeError(f'Synthetic appeal failed: {status}')
+            status,_,forum=request('/api/forum')
+            if status != 200 or 'Synthetic topic' not in json.dumps(forum): raise RuntimeError('Synthetic topic unavailable after restart')
+            if 'Synthetic private appeal' in json.dumps(forum): raise RuntimeError('Private appeal leaked publicly')
+            status,_,tickets=request('/api/feedback/actions',{'action':'list'},cookie,csrf)
+            if status != 200 or 'Synthetic private appeal' not in json.dumps(tickets): raise RuntimeError('Synthetic appeal unavailable after restart')
         for number in (2,3):
-            run_once(work,java,logs/f'local-web-{number}.log',{'CHRDK_Core','CHRDK_Web'},600,check)
+            run_once(work,java,logs/f'local-web-{number}.log',{'CHRDK_Core','CHRDK_Web'},600,lambda lines: check(lines,number==2))
             if (core/'local-web.setup-request').exists() or not (core/'local-web-state'/'local-web.ready').is_file():
                 raise RuntimeError('Local setup did not complete correctly')
-    print('Disposable Core/Web plugin startup, TLS denial and restart passed; no player accounts tested.')
+    print('Disposable Core/Web plugins: synthetic HTTPS login, forum, private appeal and restart passed.')
 
 
 if __name__=='__main__':
