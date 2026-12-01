@@ -84,7 +84,7 @@ class CommunityOperationsTest {
             assertTrue(store.ticketsJson(a).contains("Private old ticket"));
             store.replyToTicket(a, ticket, "New message");
         }
-        assertTrue(Files.readString(directory.resolve("community.json")).contains("\"schema\":4"));
+        assertEquals(5,com.google.gson.JsonParser.parseString(Files.readString(directory.resolve("community.json"))).getAsJsonObject().get("schema").getAsInt());
         try (var store = new CommunityStore(directory)) {
             assertTrue(store.publicJson().contains("Old topic"));
             assertTrue(store.ticketsJson(a).contains("New message"));
