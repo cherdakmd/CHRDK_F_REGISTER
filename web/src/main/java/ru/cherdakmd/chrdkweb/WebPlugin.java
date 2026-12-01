@@ -15,12 +15,16 @@ public final class WebPlugin extends JavaPlugin {
     private static final Map<String, String> FILES = Map.of(
         "/", "index.html", "/index.html", "index.html", "/style.css", "style.css",
         "/app.js", "app.js", "/hero.png", "hero.png");
+    private static final Map<String,String> LOCAL_FILES=Map.of(
+        "/local-test-forum", "forum.html", "/local-test-forum.css", "forum.css",
+        "/local-test-forum.js", "forum.js", "/local-test-start.js", "start.js");
     private final ReleaseFeed releases = new ReleaseFeed();
     private ReadOnlyHttpServer server;
     private CommunityStore community;
     private LocalWebRuntime localRuntime;
     private ScheduledExecutorService news;
     private Map<String,ReadOnlyHttpServer.Response> assets;
+    private Map<String,ReadOnlyHttpServer.Response> localAssets=Map.of();
 
     static boolean validHost(String host, boolean publicOptIn) {
         if ("127.0.0.1".equals(host) || "::1".equals(host)) return true;
@@ -70,6 +74,20 @@ public final class WebPlugin extends JavaPlugin {
                 String origin=getConfig().getString("local-core-test.origin", "");
                 if (!LocalWebPolicy.allows(host,useTls,hostname,port,origin))
                     throw new IllegalArgumentException("Core test requires loopback, TLS and a matching origin");
+                Map<String,ReadOnlyHttpServer.Response> local=new HashMap<>();
+                for (var entry:LOCAL_FILES.entrySet()) {
+                    String file=entry.getValue();
+                    String mime=file.endsWith(".html") ? "text/html; charset=utf-8"
+                            : file.endsWith(".css") ? "text/css; charset=utf-8" : "text/javascript; charset=utf-8";
+                    byte[] bytes;
+                    try (var resource=getResource("local-core-test-site/"+file)) {
+                        if (resource==null) throw new IOException("Missing local test website asset");
+                        bytes=resource.readNBytes(1_000_001);
+                    }
+                    if (bytes.length>1_000_000) throw new IOException("Local test website asset too large");
+                    local.put(entry.getKey(),new ReadOnlyHttpServer.Response(200,mime,bytes));
+                }
+                localAssets=Map.copyOf(local);
                 localRuntime=LocalWebBootstrap.open(this,community,origin);
             }
             if (useTls) {
@@ -110,6 +128,8 @@ public final class WebPlugin extends JavaPlugin {
         var forum=ForumHttp.route(community,target);
         if (forum != null) return forum;
         String path=target.split("\\?",2)[0];
+        // Never expose test UI in read-only mode, even if the assets are in the JAR.
+        if (localRuntime!=null && localAssets.containsKey(path)) return localAssets.get(path);
         if ("/api/news".equals(path)) return json(releases.json());
         return assets.get(path);
     }
@@ -120,6 +140,7 @@ public final class WebPlugin extends JavaPlugin {
         if (server != null) { server.close(); server = null; }
         if (news != null) { news.shutdownNow(); news = null; }
         if (localRuntime != null) { localRuntime.close(); localRuntime = null; }
+        localAssets=Map.of();
         if (community != null) { try { community.close(); } catch (IOException e) { getLogger().warning("Could not close community storage"); } community = null; }
     }
 }

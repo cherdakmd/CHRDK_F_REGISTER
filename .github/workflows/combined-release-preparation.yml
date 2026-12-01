@@ -5,7 +5,7 @@ name: Combined release preparation (not a release)
 on:
   push:
     branches: ['arena/**']
-    paths: ['.github/workflows/combined-release-preparation.yml', '.github/scripts/purpur_smoke.py', '.github/scripts/test_purpur_smoke.py', '.github/scripts/local_core_web_smoke.py', '.github/scripts/test_local_core_web_smoke.py', 'src/main/**', 'src/test/**', 'fishing/src/**', 'web/src/**']
+    paths: ['.github/workflows/combined-release-preparation.yml', '.github/scripts/purpur_smoke.py', '.github/scripts/test_purpur_smoke.py', '.github/scripts/local_core_web_smoke.py', '.github/scripts/test_local_core_web_smoke.py', 'src/main/**', 'src/test/**', 'fishing/src/**', 'web/src/**', 'web/staging/**', 'web/tools/build_local_core_frontend.py', 'web/tests/**', 'web/package*.json']
   workflow_dispatch:
 permissions:
   contents: read
@@ -24,6 +24,11 @@ jobs:
           distribution: temurin
           java-version: '25'
       - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install isolated browser test dependencies
+        run: npm ci --prefix web --ignore-scripts --no-audit --no-fund
       - name: Test candidate verifier and offline Fishing checks
         run: |
           python3 -m unittest discover -s .github/scripts -p 'test_prepare_combined_candidate.py' -v
@@ -132,7 +137,7 @@ jobs:
           ./gradlew -p web --no-daemon --no-configuration-cache clean jar
           python3 .github/scripts/local_core_web_smoke.py \
             --server-jar build/purpur-26.3-2647.jar --core-jar "build/libs/chrdk-core-${CANDIDATE_VERSION}.jar" \
-            --web-jar web/build/libs/chrdk-web-0.3.4-dev.jar --logs build/local-core-web-smoke --accept-eula
+            --web-jar web/build/libs/chrdk-web-0.3.4-dev.jar --logs build/local-core-web-smoke --accept-eula --browser
       - name: Surface synthetic server errors for diagnostics
         if: failure()
         run: |

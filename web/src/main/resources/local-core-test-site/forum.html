@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="referrer" content="no-referrer">
+  <title>Чердак — разработка форума</title>
+  <link rel="stylesheet" href="/local-test-forum.css">
+  <script src="/local-test-forum.js" defer></script>
+  <script src="/local-test-start.js" defer></script>
+</head>
+<body>
+  <header><a href="#top" class="brand">⌂ &nbsp; ЧЕРДАК <small>ФОРУМ СООБЩЕСТВА</small></a><a href="#account">Вход игрока ↗</a></header>
+  <main id="top">
+    <div class="warning" role="status"><strong>Изолированный стенд: только вымышленные учётные записи.</strong> Не вводите настоящие игровые пароли или личные данные. Не открывайте этот стенд в интернет.</div>
+    <section class="intro"><span class="kicker">СЛОВО ЗА ВАМИ</span><h1>Истории интереснее,<br>когда они <em>общие.</em></h1><p>Обсуждайте приключения, спрашивайте и делитесь постройками.</p><a href="#forum" class="button">К темам ↓</a></section>
+    <section id="account" class="panel"><span class="kicker">АККАУНТ ИГРОКА</span><h2>Вход на форум</h2>
+      <p>Введите вымышленный ник и тестовый пароль. Если на тестовом аккаунте включён TOTP, укажите его код.</p>
+      <p id="account-status" class="status" role="status" aria-live="polite">Загрузка тестового интерфейса…</p>
+      <form id="login-form" method="post" action="" autocomplete="on"><fieldset id="login-fields" disabled><label for="login-name">Игровой ник</label><input id="login-name" name="username" autocomplete="username" maxlength="16" required pattern="[A-Za-z0-9_]{1,16}"><label for="login-password">Игровой пароль</label><input id="login-password" name="password" type="password" autocomplete="current-password" maxlength="1024" required><label for="login-totp">Код TOTP, если включён</label><input id="login-totp" name="totp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}"><label class="check"><input id="remember" type="checkbox"> Запомнить меня</label><button type="submit">Войти</button></fieldset></form>
+      <div id="signed-in" hidden><p>Вы вошли как <strong id="player-name"></strong>.</p><button id="logout" type="button">Выйти</button></div>
+      <button id="restore" type="button" disabled>Восстановить сессию</button>
+    </section>
+    <section id="feedback" class="panel" hidden>
+      <span class="kicker">ЛИЧНЫЕ ОБРАЩЕНИЯ</span><h2>Связь с администрацией</h2>
+      <p>Можно написать об игровом бане. Обращение видите только вы и уполномоченная администрация. Не отправляйте пароли или коды.</p>
+      <p id="feedback-status" class="status" role="status" aria-live="polite"></p>
+      <button id="feedback-refresh" type="button">Загрузить обращения</button>
+      <div id="feedback-list"></div>
+      <form id="feedback-form" method="post" action=""><fieldset id="feedback-fields" disabled>
+        <label for="feedback-body">Новое обращение</label><textarea id="feedback-body" rows="5" maxlength="4000" required></textarea>
+        <button type="submit">Отправить обращение</button>
+      </fieldset></form>
+    </section>
+    <section id="forum" class="forum"><div class="section-heading"><div><span class="kicker">СООБЩЕСТВО</span><h2>Форум <em>Чердака</em></h2><p>Читать могут все; писать смогут зарегистрированные игроки, уже посещавшие сервер.</p></div><button id="refresh" type="button" disabled>Обновить ↻</button></div>
+      <form id="search-form" class="filters" method="post" action=""><fieldset id="search-fields" disabled><label>Поиск <input id="search" maxlength="120" type="search" autocomplete="off"></label><label>Раздел <select id="filter-category"><option value="">Все разделы</option><option value="DISCUSSION">Обсуждения</option><option value="QUESTIONS">Вопросы</option><option value="IDEAS">Идеи</option><option value="BUILDS">Постройки</option><option value="COMPLAINTS">Жалобы</option></select></label><button type="submit">Найти</button></fieldset></form>
+      <p id="forum-status" class="status" role="status" aria-live="polite">Загрузка тестового форума…</p>
+      <div id="topics" class="topics"></div><nav class="pagination" aria-label="Страницы форума"><button type="button" id="prev" disabled>← Назад</button><span id="page"></span><button type="button" id="next" disabled>Вперёд →</button></nav>
+      <section id="composer" class="panel" hidden><h3>Новая тема</h3><form id="topic-form" method="post" action=""><fieldset id="topic-fields" disabled><label for="category">Раздел</label><select id="category"><option value="DISCUSSION">Обсуждения</option><option value="QUESTIONS">Вопросы</option><option value="IDEAS">Идеи</option><option value="BUILDS">Постройки</option><option value="COMPLAINTS">Жалобы — публичны</option></select><p class="hint">Жалобы видны всем. Не публикуйте пароли и личные данные.</p><label for="title">Заголовок</label><input id="title" maxlength="120" required><label for="body">Текст</label><textarea id="body" rows="5" maxlength="4000" required></textarea><button type="submit">Создать тему</button></fieldset></form></section>
+    </section>
+  </main><footer>ЧЕРДАК · СТЕНД РАЗРАБОТКИ · НЕ ДЛЯ ИГРОВЫХ ПАРОЛЕЙ</footer>
+</body>
+</html>

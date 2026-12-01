@@ -49,6 +49,7 @@ def main():
     parser.add_argument('--web-jar',type=Path,required=True)
     parser.add_argument('--logs',type=Path,required=True)
     parser.add_argument('--accept-eula',action='store_true')
+    parser.add_argument('--browser',action='store_true',help='also run real Chromium using the disposable fixture')
     args=parser.parse_args()
     if not args.accept_eula: parser.error('Minecraft EULA acceptance is required')
     for artifact in (args.server_jar,args.core_jar,args.web_jar):
@@ -103,10 +104,18 @@ def main():
                     if csrf: headers.append(f'X-CSRF-Token: {csrf}')
                     tls.sendall(('\r\n'.join(headers)+'\r\n\r\n').encode()+payload)
                     response=http.client.HTTPResponse(tls); response.begin(); content=response.read()
-                    return response.status,dict(response.getheaders()),json.loads(content)
+                    headers=dict(response.getheaders())
+                    result=json.loads(content) if headers.get('Content-Type','').startswith('application/json') else content.decode('utf-8')
+                    return response.status,headers,result
         def check(lines, first):
             if not any('Local Core/Web test running on loopback HTTPS' in line for line in lines):
                 raise RuntimeError('Web did not enable the Core integration')
+            status,headers,page=request('/local-test-forum')
+            if status != 200 or 'Не вводите настоящие игровые пароли' not in page or '/local-test-start.js' not in page:
+                raise RuntimeError('Local test interface missing or unsafe')
+            status,_,script=request('/local-test-forum.js')
+            if status != 200 or '/api/auth/login' not in script or '/api/feedback/actions' not in script:
+                raise RuntimeError('Local test interface is not connected to the real API')
             login={'name':'Alice','password':'synthetic-secret','totp':'','remember':False}
             if first:
                 status,headers,_=request('/api/auth/login',{**login,'password':'wrong'})
@@ -124,6 +133,9 @@ def main():
             if 'Synthetic private appeal' in json.dumps(forum): raise RuntimeError('Private appeal leaked publicly')
             status,_,tickets=request('/api/feedback/actions',{'action':'list'},cookie,csrf)
             if status != 200 or 'Synthetic private appeal' not in json.dumps(tickets): raise RuntimeError('Synthetic appeal unavailable after restart')
+            if first and args.browser:
+                browser=Path(__file__).resolve().parents[2]/'web/tests/local-browser-smoke.cjs'
+                subprocess.run(['node',str(browser),f'https://{HOST}:{port}'],check=True,timeout=90)
         for number in (2,3):
             run_once(work,java,logs/f'local-web-{number}.log',{'CHRDK_Core','CHRDK_Web'},600,lambda lines: check(lines,number==2))
             if (core/'local-web.setup-request').exists() or not (core/'local-web-state'/'local-web.ready').is_file():
