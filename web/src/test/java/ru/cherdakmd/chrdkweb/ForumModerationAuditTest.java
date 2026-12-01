@@ -105,7 +105,7 @@ class ForumModerationAuditTest {
             store.createTopic(alice,CommunityStore.Category.IDEAS,"New","Text");
         }
         var snapshot=JsonParser.parseString(Files.readString(file)).getAsJsonObject();
-        assertEquals(4,snapshot.get("schema").getAsInt());
+        assertEquals(5,snapshot.get("schema").getAsInt());
         snapshot.add("moderation",JsonParser.parseString("[{\"action\":\"DELETE_TOPIC\"}]"));
         String broken=snapshot.toString(); Files.writeString(file,broken);
         assertThrows(IOException.class,() -> new CommunityStore(directory));

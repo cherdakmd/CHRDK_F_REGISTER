@@ -72,9 +72,15 @@ class FeedbackActionApiTest {
             assertTrue(api.post(request(staff,"{\"action\":\"list\"}")).json().contains("My appeal"));
             assertEquals(200,api.post(request(staff,status)).status());
             assertEquals(200,api.post(request(staff,reply)).status());
+            assertEquals(403,api.post(request(alice,"{\"action\":\"audit\"}")).status());
+            var audit=api.post(request(staff,"{\"action\":\"audit\"}"));
+            assertEquals(200,audit.status());
+            assertEquals(2,JsonParser.parseString(audit.json()).getAsJsonObject().getAsJsonArray("events").size());
+            assertFalse(audit.json().contains("My appeal")); assertFalse(audit.json().contains("We are reviewing it"));
             String ownerView=api.post(request(alice,"{\"action\":\"list\"}")).json();
             assertTrue(ownerView.contains("We are reviewing it")); assertTrue(ownerView.contains("IN_PROGRESS"));
             staffAllowed.set(false);
+            assertEquals(403,api.post(request(staff,"{\"action\":\"audit\"}")).status());
             assertFalse(api.post(request(staff,"{\"action\":\"list\"}")).json().contains("My appeal"));
             assertEquals(403,api.post(request(staff,reply)).status());
             assertEquals(403,api.post(request(staff,status)).status());

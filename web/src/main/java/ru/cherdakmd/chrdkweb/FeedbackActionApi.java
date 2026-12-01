@@ -58,7 +58,7 @@ final class FeedbackActionApi {
     }
     private Result perform(CommunityStore.Actor actor,String action,Map<String,Object> fields) throws IOException {
         if (actor==null) throw new SecurityException("No identity");
-        if (!action.equals("list") && !limiter.allow(actor.identity().accountId(),false)) return error(429);
+        if (!action.equals("list") && !action.equals("audit") && !limiter.allow(actor.identity().accountId(),false)) return error(429);
         return switch (action) {
             case "create" -> new Result(200,JSON.toJson(Map.of("ok",true,"id",store.addFeedback(actor.identity(),(String)fields.get("body")))));
             case "reply" -> {
@@ -66,6 +66,7 @@ final class FeedbackActionApi {
                 yield new Result(200,"{\"ok\":true}");
             }
             case "list" -> new Result(200,"{\"ok\":true,\"moderator\":"+actor.moderator()+",\"tickets\":"+store.ticketsJson(actor)+"}");
+            case "audit" -> new Result(200,"{\"ok\":true,\"events\":"+store.feedbackModerationAuditJson(actor)+"}");
             case "status" -> {
                 store.setTicketStatus(actor,(String)fields.get("ticketId"),CommunityStore.TicketStatus.valueOf((String)fields.get("status")));
                 yield new Result(200,"{\"ok\":true}");
@@ -75,7 +76,7 @@ final class FeedbackActionApi {
     }
     private static boolean validFields(String action,Map<String,Object> fields) {
         Set<String> keys=switch (action) {
-            case "list" -> Set.of("action");
+            case "list", "audit" -> Set.of("action");
             case "create" -> Set.of("action","body");
             case "reply" -> Set.of("action","ticketId","body");
             case "status" -> Set.of("action","ticketId","status");

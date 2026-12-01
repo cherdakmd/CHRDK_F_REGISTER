@@ -28,7 +28,7 @@ import java.util.regex.Pattern;
  */
 final class CommunityStore implements Closeable {
     private static final Gson GSON = new Gson();
-    private static final int SCHEMA = 4, MAX_BYTES = 4_000_000, MAX_TOPICS = 2000, MAX_REPLIES = 100, MAX_FEEDBACK = 2000;
+    private static final int SCHEMA = 5, MAX_BYTES = 4_000_000, MAX_TOPICS = 2000, MAX_REPLIES = 100, MAX_FEEDBACK = 2000;
     private static final int MAX_MODERATION_EVENTS = 5_000;
     private static final int MAX_LIKES = 20_000, MAX_SUBSCRIPTIONS = 10_000, MAX_SUBSCRIBERS_PER_TOPIC = 200, MAX_NOTIFICATIONS = 5_000;
     private static final Pattern NAME = Pattern.compile("[A-Za-z0-9_]{1,16}");
@@ -61,7 +61,13 @@ final class CommunityStore implements Closeable {
     // Private metadata only; no post content or credentials. Targets may have since been deleted.
     record ModerationEvent(String id, String moderatorId, String moderator, ModerationAction action,
                            String topicId, String replyId, String createdAt, Category category, Boolean closed, Boolean pinned) { }
-    record Snapshot(int schema, List<Topic> topics, List<Feedback> feedback, Social social, List<ModerationEvent> moderation) { }
+    enum FeedbackModerationAction { REPLY, STATUS }
+    // Private metadata only: ticket content is never duplicated into the audit log.
+    record FeedbackModerationEvent(String id, String moderatorId, String moderator,
+                                   FeedbackModerationAction action, String ticketId, String messageId,
+                                   String createdAt, TicketStatus status) { }
+    record Snapshot(int schema, List<Topic> topics, List<Feedback> feedback, Social social,
+                    List<ModerationEvent> moderation, List<FeedbackModerationEvent> feedbackModeration) { }
     record PublicNotification(String id, String topicId, String replyId, String createdAt, boolean read) { }
     record PersonalTopicState(boolean liked, boolean subscribed) { }
     // Public representation is explicit: no feedback, account UUIDs or hidden fields.
@@ -154,7 +160,7 @@ final class CommunityStore implements Closeable {
         if (state.topics().size() >= MAX_TOPICS) throw new IOException("Forum capacity reached");
         var topics = new ArrayList<>(state.topics());
         Topic topic = new Topic(UUID.randomUUID().toString(), actor.accountId().toString(), actor.playerName(), title, body, Instant.now().toString(), List.of(), category, false, false);
-        topics.add(topic); save(new Snapshot(SCHEMA, List.copyOf(topics), state.feedback(), state.social(), state.moderation())); return topic.id();
+        topics.add(topic); save(new Snapshot(SCHEMA, List.copyOf(topics), state.feedback(), state.social(), state.moderation(), state.feedbackModeration())); return topic.id();
     }
     /**
      * EXPERIMENT ONLY: stage one create-topic snapshot outside any Core lock.
@@ -174,7 +180,7 @@ final class CommunityStore implements Closeable {
             var topic=new Topic(UUID.randomUUID().toString(),actor.accountId().toString(),actor.playerName(),title,body,
                     Instant.now().toString(),List.of(),category,false,false);
             topics.add(topic); id=topic.id(); expected=state;
-            next=new Snapshot(SCHEMA,List.copyOf(topics),state.feedback(),state.social(),state.moderation());
+            next=new Snapshot(SCHEMA,List.copyOf(topics),state.feedback(),state.social(),state.moderation(),state.feedbackModeration());
             experimentalDrafts++;
         }
         return stageExperimentalPublication(expected,next,id);
@@ -272,7 +278,7 @@ final class CommunityStore implements Closeable {
             }
             if (notifications.size()>MAX_NOTIFICATIONS) notifications.subList(0,notifications.size()-MAX_NOTIFICATIONS).clear();
             Social social=new Social(source.social().likes(),source.social().subscriptions(),List.copyOf(notifications));
-            return new ReplyUpdate(new Snapshot(SCHEMA,List.copyOf(topics),source.feedback(),social,source.moderation()),reply.id());
+            return new ReplyUpdate(new Snapshot(SCHEMA,List.copyOf(topics),source.feedback(),social,source.moderation(),source.feedbackModeration()),reply.id());
         }
         throw new IOException("Topic not found");
     }
@@ -281,7 +287,7 @@ final class CommunityStore implements Closeable {
         if (state.feedback().size() >= MAX_FEEDBACK) throw new IOException("Feedback capacity reached");
         var items = new ArrayList<>(state.feedback());
         Feedback item = new Feedback(UUID.randomUUID().toString(), actor.accountId().toString(), actor.playerName(), body, Instant.now().toString(), TicketStatus.NEW, List.of());
-        items.add(item); save(new Snapshot(SCHEMA, state.topics(), List.copyOf(items), state.social(), state.moderation())); return item.id();
+        items.add(item); save(new Snapshot(SCHEMA, state.topics(), List.copyOf(items), state.social(), state.moderation(), state.feedbackModeration())); return item.id();
     }
     /** These methods require an authenticated, currently authorized server-side actor.
      * They are deliberately not exposed by the read-only HTTP server. */
@@ -349,7 +355,7 @@ final class CommunityStore implements Closeable {
             audit=List.copyOf(updated);
         }
         // Content and its audit entry share one validated, atomic snapshot replacement.
-        save(new Snapshot(SCHEMA, topics, state.feedback(), social, audit));
+        save(new Snapshot(SCHEMA, topics, state.feedback(), social, audit, state.feedbackModeration()));
     }
     // Returned ticket JSON is private; caller must authenticate and prevent caching.
     synchronized String ticketsJson(Actor actor) throws IOException {
@@ -363,16 +369,33 @@ final class CommunityStore implements Closeable {
         if (f.status() == TicketStatus.CLOSED) throw new IOException("Ticket is closed");
         if (f.messages().size() >= MAX_REPLIES) throw new IOException("Ticket capacity reached");
         var messages = new ArrayList<>(f.messages());
-        messages.add(new Reply(UUID.randomUUID().toString(), actor.identity().accountId().toString(), actor.identity().playerName(), body, Instant.now().toString()));
+        Reply reply=new Reply(UUID.randomUUID().toString(), actor.identity().accountId().toString(), actor.identity().playerName(), body, Instant.now().toString());
+        messages.add(reply);
         tickets.set(i, new Feedback(f.id(), f.authorId(), f.author(), f.body(), f.createdAt(), f.status(), List.copyOf(messages)));
-        save(new Snapshot(SCHEMA, state.topics(), List.copyOf(tickets), state.social(), state.moderation()));
+        var audit=feedbackAudit(actor,FeedbackModerationAction.REPLY,ticketId,reply.id(),null);
+        save(new Snapshot(SCHEMA, state.topics(), List.copyOf(tickets), state.social(), state.moderation(), audit));
     }
     synchronized void setTicketStatus(Actor actor, String ticketId, TicketStatus status) throws IOException {
         ensureOpen(); requireModerator(actor); requireUuid(ticketId);
         if (status == null) throw new IllegalArgumentException("Status required");
         var tickets = new ArrayList<>(state.feedback()); int i = ticketIndex(tickets, ticketId); Feedback f = tickets.get(i);
         tickets.set(i, new Feedback(f.id(), f.authorId(), f.author(), f.body(), f.createdAt(), status, f.messages()));
-        save(new Snapshot(SCHEMA, state.topics(), List.copyOf(tickets), state.social(), state.moderation()));
+        var audit=feedbackAudit(actor,FeedbackModerationAction.STATUS,ticketId,null,status);
+        save(new Snapshot(SCHEMA, state.topics(), List.copyOf(tickets), state.social(), state.moderation(), audit));
+    }
+    /** Private: only server-authorized moderators can inspect these metadata. */
+    synchronized String feedbackModerationAuditJson(Actor actor) throws IOException {
+        ensureOpen(); requireModerator(actor);
+        return GSON.toJson(state.feedbackModeration());
+    }
+    private List<FeedbackModerationEvent> feedbackAudit(Actor actor,FeedbackModerationAction action,
+                                                       String ticketId,String messageId,TicketStatus status) throws IOException {
+        if (!actor.moderator()) return state.feedbackModeration();
+        if (state.feedbackModeration().size() >= MAX_MODERATION_EVENTS) throw new IOException("Feedback moderation audit capacity reached");
+        var events=new ArrayList<>(state.feedbackModeration());
+        events.add(new FeedbackModerationEvent(UUID.randomUUID().toString(),actor.identity().accountId().toString(),
+                actor.identity().playerName(),action,ticketId,messageId,Instant.now().toString(),status));
+        return List.copyOf(events);
     }
     /** Social writes require a freshly authenticated and publication-authorized Core identity. */
     synchronized void setLiked(Identity actor, String targetId, boolean liked) throws IOException {
@@ -387,7 +410,7 @@ final class CommunityStore implements Closeable {
             likes.add(like);
         } else likes.remove(like);
         Social social = new Social(List.copyOf(likes), state.social().subscriptions(), state.social().notifications());
-        save(new Snapshot(SCHEMA, state.topics(), state.feedback(), social, state.moderation()));
+        save(new Snapshot(SCHEMA, state.topics(), state.feedback(), social, state.moderation(), state.feedbackModeration()));
     }
     synchronized void setSubscribed(Identity actor, String topicId, boolean subscribed) throws IOException {
         ensureOpen(); requireIdentity(actor); requireUuid(topicId); topicIndex(state.topics(), topicId);
@@ -401,7 +424,7 @@ final class CommunityStore implements Closeable {
             subs.add(sub);
         } else subs.remove(sub);
         Social social = new Social(state.social().likes(), List.copyOf(subs), state.social().notifications());
-        save(new Snapshot(SCHEMA, state.topics(), state.feedback(), social, state.moderation()));
+        save(new Snapshot(SCHEMA, state.topics(), state.feedback(), social, state.moderation(), state.feedbackModeration()));
     }
     /** These private results are only for the verified actor, never the public forum response. */
     synchronized boolean likedBy(Identity actor, String targetId) throws IOException {
@@ -429,7 +452,7 @@ final class CommunityStore implements Closeable {
             if (n.read()) return;
             notifications.set(i, new Notification(n.id(), n.accountId(), n.topicId(), n.replyId(), n.createdAt(), true));
             Social social = new Social(state.social().likes(), state.social().subscriptions(), List.copyOf(notifications));
-            save(new Snapshot(SCHEMA, state.topics(), state.feedback(), social, state.moderation())); return;
+            save(new Snapshot(SCHEMA, state.topics(), state.feedback(), social, state.moderation(), state.feedbackModeration())); return;
         }
         throw new IOException("Notification not found");
     }
@@ -472,14 +495,18 @@ final class CommunityStore implements Closeable {
         if (hasMarker) requireMarker();
         if (!Files.exists(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
             if (hasMarker) throw new IOException("Community data missing; restore a consistent backup");
-            return new Snapshot(SCHEMA, List.of(), List.of(), emptySocial(), List.of());
+            return new Snapshot(SCHEMA, List.of(), List.of(), emptySocial(), List.of(), List.of());
         }
         if (!Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS) || Files.size(file) > MAX_BYTES) throw new IOException("Invalid community file");
         try {
             Snapshot value = GSON.fromJson(Files.readString(file, StandardCharsets.UTF_8), Snapshot.class);
+            // A current audit must never be silently discarded by changing the version number.
+            if (value != null && value.schema() >= 1 && value.schema() <= 4 && value.feedbackModeration() != null)
+                throw new IllegalArgumentException("Unexpected feedback audit in legacy schema");
             if (value != null && value.schema() == 1) value = migrateLegacy(value);
-            else if (value != null && value.schema() == 2) value = new Snapshot(SCHEMA, value.topics(), value.feedback(), emptySocial(), List.of());
-            else if (value != null && value.schema() == 3) value = new Snapshot(SCHEMA, value.topics(), value.feedback(), value.social(), List.of());
+            else if (value != null && value.schema() == 2) value = new Snapshot(SCHEMA, value.topics(), value.feedback(), emptySocial(), List.of(), List.of());
+            else if (value != null && value.schema() == 3) value = new Snapshot(SCHEMA, value.topics(), value.feedback(), value.social(), List.of(), List.of());
+            else if (value != null && value.schema() == 4) value = new Snapshot(SCHEMA, value.topics(), value.feedback(), value.social(), value.moderation(), List.of());
             validate(value);
             return value;
         } catch (JsonParseException | IllegalArgumentException | NullPointerException e) { throw new IOException("Invalid community data; refusing to start", e); }
@@ -496,10 +523,10 @@ final class CommunityStore implements Closeable {
             if (f == null) throw new IllegalArgumentException("Bad feedback");
             return new Feedback(f.id(), f.authorId(), f.author(), f.body(), f.createdAt(), TicketStatus.NEW, List.of());
         }).toList();
-        return new Snapshot(SCHEMA, topics, feedback, emptySocial(), List.of());
+        return new Snapshot(SCHEMA, topics, feedback, emptySocial(), List.of(), List.of());
     }
     private static void validate(Snapshot value) {
-        if (value == null || value.schema() != SCHEMA || value.topics() == null || value.feedback() == null || value.social() == null || value.moderation() == null || value.moderation().size() > MAX_MODERATION_EVENTS || value.topics().size() > MAX_TOPICS || value.feedback().size() > MAX_FEEDBACK) throw new IllegalArgumentException("Bad schema");
+        if (value == null || value.schema() != SCHEMA || value.topics() == null || value.feedback() == null || value.social() == null || value.moderation() == null || value.moderation().size() > MAX_MODERATION_EVENTS || value.feedbackModeration() == null || value.feedbackModeration().size() > MAX_MODERATION_EVENTS || value.topics().size() > MAX_TOPICS || value.feedback().size() > MAX_FEEDBACK) throw new IllegalArgumentException("Bad schema");
         Set<String> ids = new java.util.HashSet<>();
         Set<String> forumIds = new java.util.HashSet<>();
         java.util.Map<String, Set<String>> repliesByTopic = new java.util.HashMap<>();
@@ -533,6 +560,18 @@ final class CommunityStore implements Closeable {
             if (event.action() == ModerationAction.TOPIC_SETTINGS) {
                 if (event.category() == null || event.closed() == null || event.pinned() == null) throw new IllegalArgumentException("Bad moderation settings");
             } else if (event.category() != null || event.closed() != null || event.pinned() != null) throw new IllegalArgumentException("Unexpected moderation settings");
+        }
+        Set<String> feedbackEventIds = new java.util.HashSet<>();
+        for (FeedbackModerationEvent event : value.feedbackModeration()) {
+            if (event == null || event.action() == null) throw new IllegalArgumentException("Bad feedback moderation event");
+            requireUuid(event.id()); requireUuid(event.moderatorId()); requireUuid(event.ticketId());
+            if (!feedbackEventIds.add(event.id()) || event.moderator() == null || !NAME.matcher(event.moderator()).matches())
+                throw new IllegalArgumentException("Bad feedback moderation identity");
+            try { Instant.parse(event.createdAt()); } catch (RuntimeException e) { throw new IllegalArgumentException("Bad feedback moderation time",e); }
+            if (event.action() == FeedbackModerationAction.REPLY) {
+                requireUuid(event.messageId());
+                if (event.status() != null) throw new IllegalArgumentException("Unexpected feedback status");
+            } else if (event.messageId() != null || event.status() == null) throw new IllegalArgumentException("Bad feedback status event");
         }
         Social social = value.social();
         if (social.likes() == null || social.subscriptions() == null || social.notifications() == null
