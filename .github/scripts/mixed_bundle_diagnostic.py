@@ -20,7 +20,9 @@ from verify_release import expected_plugins
 ROOT=Path(__file__).resolve().parents[2]
 BUNDLE_SHA256='81dbe171d6c2b9a30aaa3eac78b09ea684ba04d09c65221e95cb19a85534d03d'
 WEB_SHA256='5b10f8720806077671b4317cd16a2fde9795bb210a236513186baad0a1c1a6e4'
-OLD_NAMES={'chrdk-fishing-2.0.26-rc.63.jar','chrdk-vk-2.0.26-rc.63.jar'}
+# VK is intentionally retired from the candidate; an earlier diagnostic confirmed
+# the old VK JAR cannot load against the new Core. Never ship it as compatible.
+OLD_NAMES={'chrdk-fishing-2.0.26-rc.63.jar'}
 
 
 def extract_old(bundle,plugins):
@@ -66,7 +68,7 @@ def main():
         shutil.copyfile(args.luckperms_jar,plugins/'luckperms.jar')
         (work/'eula.txt').write_text('eula=true\n')
         (work/'server.properties').write_text('server-ip=127.0.0.1\nserver-port=0\nonline-mode=true\nenable-rcon=false\nenable-query=false\nenable-status=false\nmax-players=1\nview-distance=3\nsimulation-distance=3\nlevel-name=synthetic-mixed-test\n')
-        expected=expected_plugins(ROOT)|{'CHRDK_Fishing','CHRDK_VK','CHRDK_Web'}
+        expected=expected_plugins(ROOT)|{'CHRDK_Fishing','CHRDK_Web'}
         def check(lines):
             if not any('CHRDK_Core enabled for Purpur' in line for line in lines): raise RuntimeError('Core did not complete enable')
             if not any('[LuckPerms]' in line and 'Successfully enabled' in line for line in lines): raise RuntimeError('LuckPerms did not complete enable')
