@@ -46,7 +46,7 @@ def assess(lines: list[str], expected: set[str]) -> list[str]:
     return problems
 
 
-def run_once(work: Path, java: str, log_path: Path, expected: set[str], timeout: int) -> None:
+def run_once(work: Path, java: str, log_path: Path, expected: set[str], timeout: int, on_ready=None) -> None:
     command = [java, '-Xms512M', '-Xmx2G', '-jar', 'server.jar', '--nogui']
     process = subprocess.Popen(command, cwd=work, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace',
@@ -82,6 +82,9 @@ def run_once(work: Path, java: str, log_path: Path, expected: set[str], timeout:
             if ready_at is None and time.monotonic() >= deadline: problems.append('startup timed out')
             if process.poll() is not None: problems.append(f'server exited before stop: {process.returncode}')
             if eof: problems.append('server log closed unexpectedly')
+            if not problems and on_ready is not None:
+                try: on_ready(lines)
+                except Exception as error: problems.append(f'ready check failed: {error}')
             if process.poll() is None:
                 process.stdin.write('stop\n'); process.stdin.flush()
                 try: process.wait(timeout=90)
