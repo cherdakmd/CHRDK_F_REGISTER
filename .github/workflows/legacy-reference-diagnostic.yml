@@ -61,4 +61,10 @@ jobs:
               if p.exists():
                   s=p.read_text(errors='replace')[-3000:].replace('%','%25').replace('\r','%0D').replace('\n','%0A')
                   print(f'::notice title={p.name}::{s}')
+                  if p.name.startswith('historical'):
+                      lines=p.read_text(errors='replace').splitlines()
+                      i=next((i for i,line in enumerate(lines) if 'Error occurred while enabling' in line or 'Could not load' in line),None)
+                      if i is not None:
+                          error='\n'.join(lines[max(i-3,0):i+25])[-3000:].replace('%','%25').replace('\r','%0D').replace('\n','%0A')
+                          print(f'::notice title=historical error::{error}')
           PY
