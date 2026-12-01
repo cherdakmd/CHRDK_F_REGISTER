@@ -120,6 +120,11 @@ def prepare(source, output):
         os.fsync(directory_fd)
     finally:
         os.close(directory_fd)
+    parent_fd = os.open(output.parent, os.O_RDONLY)
+    try:
+        os.fsync(parent_fd)
+    finally:
+        os.close(parent_fd)
     return count
 
 

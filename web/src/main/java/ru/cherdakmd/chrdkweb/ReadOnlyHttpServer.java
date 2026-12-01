@@ -138,7 +138,7 @@ final class ReadOnlyHttpServer implements AutoCloseable {
             Socket socket=null;
             try {
                 socket=listener.accept();
-                if (closed || !limits.allow(socket.getInetAddress().getHostAddress())) { socket.close(); continue; }
+                if (closed || !(proxyPin==null ? limits.allow(socket.getInetAddress().getHostAddress()) : limits.allowProxyConnection())) { socket.close(); continue; }
                 socket.setSoTimeout(idleTimeoutMillis);
                 sockets.add(socket);
                 if (closed) { sockets.remove(socket); closeQuietly(socket); continue; }
@@ -192,6 +192,9 @@ final class ReadOnlyHttpServer implements AutoCloseable {
             try {
                 InetAddress peer=proxyPin==null ? socket.getInetAddress() : trustedProxyPeer(socket,headers,proxyPin);
                 if (peer==null) { write(socket,error(403,"Forbidden")); return; }
+                if (proxyPin!=null && !limits.allowProxyClient(peer.getHostAddress())) {
+                    write(socket,new Response(429,"application/json; charset=utf-8","{\"ok\":false}".getBytes(StandardCharsets.UTF_8))); return;
+                }
                 if (loginPost) {
                     var result=loginApi.post(new WebLoginApi.Request(true,headerValues(headers,"origin"),headers.get("content-type"),body,peer));
                     write(socket,new Response(result.status(),"application/json; charset=utf-8",result.json().getBytes(StandardCharsets.UTF_8),result.setCookie()));
@@ -263,14 +266,30 @@ final class ReadOnlyHttpServer implements AutoCloseable {
         private record Window(long start, int count) { }
         synchronized boolean allow(String ip) {
             long now=System.nanoTime();
+            if (!globalAvailable(now)) return false;
+            if (!clientAvailable(ip,now)) return false;
+            global=new Window(global.start(),global.count()+1);
+            return true;
+        }
+        // Before TLS: a bounded aggregate budget even for unauthenticated sockets.
+        synchronized boolean allowProxyConnection() {
+            long now=System.nanoTime();
+            if (!globalAvailable(now)) return false;
+            global=new Window(global.start(),global.count()+1);
+            return true;
+        }
+        // After the exact client certificate and forwarded IP are verified.
+        synchronized boolean allowProxyClient(String ip) { return ip!=null && clientAvailable(ip,System.nanoTime()); }
+        private boolean globalAvailable(long now) {
             if (now-global.start()>WINDOW) global=new Window(now,0);
-            if(global.count()>=600) return false;
+            return global.count()<600;
+        }
+        private boolean clientAvailable(String ip,long now) {
             Window entry=ips.get(ip);
             if(entry==null || now-entry.start()>WINDOW) entry=new Window(now,0);
             if(entry.count()>=60) return false;
             ips.put(ip,new Window(entry.start(),entry.count()+1));
             if(ips.size()>4096) ips.remove(ips.keySet().iterator().next());
-            global=new Window(global.start(),global.count()+1);
             return true;
         }
     }

@@ -48,6 +48,19 @@ class ReadOnlyHttpServerTest {
         assertFalse(limiter.allow("192.0.2.1"));
         assertTrue(limiter.allow("192.0.2.2"));
     }
+    @Test void proxyBudgetsSeparateVerifiedVisitorsAndRetainAggregateConnectionLimit() {
+        var limiter=new ReadOnlyHttpServer.RateLimits();
+        for (int i=0;i<60;i++) {
+            assertTrue(limiter.allowProxyConnection());
+            assertTrue(limiter.allowProxyClient("203.0.113.1"));
+        }
+        assertTrue(limiter.allowProxyConnection());
+        assertFalse(limiter.allowProxyClient("203.0.113.1"));
+        assertTrue(limiter.allowProxyClient("203.0.113.2"));
+        assertFalse(limiter.allowProxyClient(null));
+        for (int i=61;i<600;i++) assertTrue(limiter.allowProxyConnection());
+        assertFalse(limiter.allowProxyConnection());
+    }
     @Test void deadlineClosesAClientThatKeepsSendingAnIncompleteHeader() throws Exception {
         try(var server=server(); var socket=new Socket(InetAddress.getLoopbackAddress(),server.port())) {
             socket.setSoTimeout(3500); long start=System.nanoTime();
