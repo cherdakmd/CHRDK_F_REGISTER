@@ -5,7 +5,7 @@ name: Combined release preparation (not a release)
 on:
   push:
     branches: ['arena/**']
-    paths: ['.github/workflows/combined-release-preparation.yml', '.github/scripts/purpur_smoke.py', '.github/scripts/test_purpur_smoke.py', '.github/scripts/local_core_web_smoke.py', '.github/scripts/local_proxy_web_smoke.py', '.github/scripts/guarded_server_launch_smoke.py', 'tools/web_identity/guarded_server_launch.py', 'tools/web_identity/test_guarded_server_launch.py', '.github/scripts/test_local_core_web_smoke.py', 'src/main/**', 'src/test/**', 'fishing/src/**', 'web/src/**', 'web/staging/**', 'web/tools/build_local_core_frontend.py', 'web/tests/**', 'web/package*.json']
+    paths: ['.github/workflows/combined-release-preparation.yml', '.github/scripts/purpur_smoke.py', '.github/scripts/test_purpur_smoke.py', '.github/scripts/local_core_web_smoke.py', '.github/scripts/extract_legacy_core.py', '.github/scripts/test_extract_legacy_core.py', '.github/scripts/legacy-fixtures/**', 'tools/web_identity/**', '.github/scripts/local_proxy_web_smoke.py', '.github/scripts/guarded_server_launch_smoke.py', 'tools/web_identity/guarded_server_launch.py', 'tools/web_identity/test_guarded_server_launch.py', '.github/scripts/test_local_core_web_smoke.py', 'src/main/**', 'src/test/**', 'fishing/src/**', 'web/src/**', 'web/staging/**', 'web/tools/build_local_core_frontend.py', 'web/tests/**', 'web/package*.json']
   workflow_dispatch:
 permissions:
   contents: read
@@ -43,6 +43,7 @@ jobs:
             python3 -m unittest discover -s .github/scripts -p 'test_prepare_combined_candidate.py' -v
             python3 -m unittest discover -s .github/scripts -p 'test_purpur_smoke.py' -v
             python3 -m unittest discover -s .github/scripts -p 'test_local_core_web_smoke.py' -v
+            python3 -m unittest discover -s .github/scripts -p 'test_extract_legacy_core.py' -v
             python3 -m unittest discover -s tools/web_identity -p 'test_guarded_server_launch.py' -v
             python3 -m unittest discover -s .github/scripts -p 'test_verify_fishing_bundle.py' -v
             python3 -m unittest discover -s fishing/tests -p 'test_*.py' -v
@@ -167,16 +168,33 @@ jobs:
           python3 .github/scripts/local_core_web_smoke.py \
             --server-jar build/purpur-26.3-2658.jar --core-jar "build/libs/chrdk-core-${CANDIDATE_VERSION}.jar" \
             --web-jar web/build/libs/chrdk-web-0.3.4-dev.jar --logs build/local-core-web-smoke-2658 --accept-eula --browser 2>&1 | tee build/local-core-web-smoke-2658-run.log
+      - name: Rehearse historical synthetic snapshot migration on disposable Purpur
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          gh release download fishing-horizons-2.0.26-rc.63 --repo cherdakmd/CHRDK_F_REGISTER \
+            --pattern 'chrdk-closed-server-2.0.26-rc.63.zip' --dir build
+          python3 .github/scripts/extract_legacy_core.py build/chrdk-closed-server-2.0.26-rc.63.zip build/legacy-core.jar
+          echo '5b10f8720806077671b4317cd16a2fde9795bb210a236513186baad0a1c1a6e4  deliverables/chrdk-web-0.3.3-dev.jar' | sha256sum -c -
+          GSON=$(find "$HOME/.gradle/caches/modules-2/files-2.1/com.google.code.gson/gson/2.11.0" -name 'gson-2.11.0.jar' -type f -print -quit)
+          test -n "$GSON"
+          python3 .github/scripts/local_core_web_smoke.py \
+            --server-jar build/purpur-26.3-2658.jar --core-jar "build/libs/chrdk-core-${CANDIDATE_VERSION}.jar" \
+            --web-jar web/build/libs/chrdk-web-0.3.4-dev.jar --logs build/legacy-migration-smoke --accept-eula \
+            --legacy-core-jar build/legacy-core.jar --legacy-web-jar deliverables/chrdk-web-0.3.3-dev.jar \
+            --gson-jar "$GSON" 2>&1 | tee build/legacy-migration-smoke-run.log
       - name: Surface synthetic server errors for diagnostics
         if: failure()
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          for runner in (Path('build/local-core-web-smoke-run.log'),Path('build/local-core-web-smoke-2658-run.log')):
+          for runner in (Path('build/local-core-web-smoke-run.log'),Path('build/local-core-web-smoke-2658-run.log'),Path('build/legacy-migration-smoke-run.log')):
               if runner.exists():
                   text=runner.read_text(errors='replace')[-16000:].replace('%','%25').replace('\r','%0D').replace('\n','%0A')
                   print(f'::error title={runner.name}::{text}')
-          for path in sorted(list(Path('build/purpur-smoke-logs').glob('*.log'))+list(Path('build/local-core-web-smoke').glob('*.log'))+list(Path('build/local-core-web-smoke-2658').glob('*.log'))):
+          for path in sorted(list(Path('build/purpur-smoke-logs').glob('*.log'))+list(Path('build/local-core-web-smoke').glob('*.log'))+list(Path('build/local-core-web-smoke-2658').glob('*.log'))+list(Path('build/legacy-migration-smoke').glob('*.log'))):
               lines=path.read_text(errors='replace').splitlines()
               first=next((i for i,line in enumerate(lines) if 'Error occurred while enabling CHRDK_Core' in line),
                          next((i for i,line in enumerate(lines) if 'ERROR' in line or 'Exception' in line), 0))
@@ -192,6 +210,7 @@ jobs:
             build/purpur-smoke-logs/
             build/local-core-web-smoke/
             build/local-core-web-smoke-2658/
+            build/legacy-migration-smoke/
           if-no-files-found: ignore
           retention-days: 14
       - uses: actions/upload-artifact@v4

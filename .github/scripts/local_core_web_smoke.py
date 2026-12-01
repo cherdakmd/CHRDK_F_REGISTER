@@ -3,6 +3,8 @@
 import argparse
 import base64
 import hashlib
+import hmac
+import struct
 import http.client
 import json
 import os
@@ -12,6 +14,7 @@ import signal
 import socket
 import ssl
 import subprocess
+import sys
 import tempfile
 import time
 import uuid
@@ -43,6 +46,45 @@ def seed_synthetic_account(snapshot):
     raw=json.dumps(data,ensure_ascii=False,indent=2).encode('utf-8')
     snapshot.write_bytes(raw)
     snapshot.with_name(snapshot.name+'.sha256').write_text(hashlib.sha256(raw).hexdigest(),encoding='ascii')
+
+
+def setup_legacy_snapshot(work, core, web, legacy_core_jar, legacy_web_jar, gson, java):
+    """Create synthetic files with historical JARs, then prepare an offline copy."""
+    repo=Path(__file__).resolve().parents[2]; fixtures=repo/'.github/scripts/legacy-fixtures/ru/cherdakmd'
+    reference=work/'legacy-reference'; old_core=reference/'core'; old_web=reference/'web'; refused=reference/'web-refused'
+    reference.mkdir(); old_web.mkdir(); refused.mkdir()
+    for package,jar in (('chrdkregister',legacy_core_jar),('chrdkweb',legacy_web_jar)):
+        classes=work/('classes-'+package); classes.mkdir()
+        source=fixtures/package/('LegacyCoreFixture.java' if package=='chrdkregister' else 'LegacyWebFixture.java')
+        classpath=os.pathsep.join((str(jar),str(gson)))
+        subprocess.run([str(Path(shutil.which(java)).with_name('javac')),'-encoding','UTF-8','-cp',classpath,'-d',str(classes),str(source)],check=True,timeout=90)
+        name='ru.cherdakmd.'+package+('.LegacyCoreFixture' if package=='chrdkregister' else '.LegacyWebFixture')
+        arguments=[str(old_core)] if package=='chrdkregister' else [str(old_web/'community'),str(refused/'community')]
+        subprocess.run([java,'-cp',os.pathsep.join((str(classes),classpath)),name,*arguments],check=True,timeout=90)
+    data=old_core/'data.json'; original=data.read_bytes(); checksum=data.with_name('data.json.sha256').read_bytes()
+    parsed=json.loads(original); accounts=parsed.get('accounts',{})
+    if set(accounts)!={'alice','bob'} or any('webAccountId' in item for item in accounts.values()) or not accounts['bob'].get('totpSecret'):
+        raise RuntimeError('Historical Core fixture did not create expected legacy identities')
+    old_community=(old_web/'community/community.json').read_bytes()
+    if json.loads(old_community).get('schema')!=2 or json.loads(old_community).get('topics')!=[]:
+        raise RuntimeError('Historical Web did not create an empty schema-2 fixture')
+    candidate=work/'legacy-candidate'
+    subprocess.run([sys.executable,str(repo/'tools/web_identity/prepare_appeal_ids.py'),str(data),str(candidate)],check=True,timeout=30)
+    verifier=repo/'tools/web_identity/verify_candidate.py'
+    subprocess.run([sys.executable,str(verifier),str(data),str(candidate),str(old_web)],check=True,timeout=30)
+    rejected=subprocess.run([sys.executable,str(verifier),str(data),str(candidate),str(refused)],capture_output=True,text=True,timeout=30)
+    if rejected.returncode==0 or 'verified migration' not in rejected.stderr:
+        raise RuntimeError('Unknown legacy forum/appeal owner was not rejected')
+    if data.read_bytes()!=original or data.with_name('data.json.sha256').read_bytes()!=checksum or (old_web/'community/community.json').read_bytes()!=old_community:
+        raise RuntimeError('Historical source files were modified')
+    for name in ('data.json','data.json.sha256'): shutil.copyfile(candidate/name,core/name)
+    (web/'community').mkdir(exist_ok=True); shutil.copyfile(old_web/'community/community.json',web/'community/community.json')
+
+
+def synthetic_totp():
+    key=base64.b32decode('JBSWY3DPEHPK3PXP'); step=int(time.time())//30
+    digest=hmac.new(key,struct.pack('>Q',step),hashlib.sha1).digest(); offset=digest[-1]&15
+    return str((struct.unpack('>I',digest[offset:offset+4])[0]&0x7fffffff)%1000000).zfill(6)
 
 
 def exercise_migration_guard(work, java, logs, port):
@@ -109,9 +151,14 @@ def main():
     parser.add_argument('--logs',type=Path,required=True)
     parser.add_argument('--accept-eula',action='store_true')
     parser.add_argument('--browser',action='store_true',help='also run real Chromium using the disposable fixture')
+    parser.add_argument('--legacy-core-jar',type=Path)
+    parser.add_argument('--legacy-web-jar',type=Path)
+    parser.add_argument('--gson-jar',type=Path)
     args=parser.parse_args()
     if not args.accept_eula: parser.error('Minecraft EULA acceptance is required')
-    for artifact in (args.server_jar,args.core_jar,args.web_jar):
+    legacy=all((args.legacy_core_jar,args.legacy_web_jar,args.gson_jar))
+    if any((args.legacy_core_jar,args.legacy_web_jar,args.gson_jar)) and not legacy: parser.error('all legacy fixture JARs are required together')
+    for artifact in (args.server_jar,args.core_jar,args.web_jar)+((args.legacy_core_jar,args.legacy_web_jar,args.gson_jar) if legacy else ()):
         if not artifact.is_file() or artifact.is_symlink(): parser.error('JAR must be a regular file')
     args.logs.mkdir(parents=True,exist_ok=False)
     logs=args.logs.resolve()
@@ -127,7 +174,9 @@ def main():
         core=plugins/'CHRDK_Core'; web=plugins/'CHRDK_Web'
         if not (core/'data.json').is_file() or not (core/'data.json.sha256').is_file():
             raise RuntimeError('Core did not persist its initial synthetic account snapshot')
-        seed_synthetic_account(core/'data.json')
+        if legacy:
+            setup_legacy_snapshot(work,core,web,args.legacy_core_jar.resolve(),args.legacy_web_jar.resolve(),args.gson_jar.resolve(),java)
+        else: seed_synthetic_account(core/'data.json')
         core_config=core/'config.yml'
         core_config.write_text(replace_once(core_config.read_text(),'web-local:\n  enabled: false','web-local:\n  enabled: true'))
         (core/'local-web.setup-request').write_text('CHRDK-LOCAL-WEB-SETUP-1\n',encoding='ascii')
@@ -176,6 +225,12 @@ def main():
             status,_,script=request('/local-test-forum.js')
             if status != 200 or '/api/auth/login' not in script or '/api/feedback/actions' not in script:
                 raise RuntimeError('Local test interface is not connected to the real API')
+            if legacy and first:
+                bob={'name':'Bob','password':'synthetic-bob-secret','totp':synthetic_totp(),'remember':False}
+                status,_,_=request('/api/auth/login',bob)
+                if status!=200: raise RuntimeError(f'Legacy TOTP login failed: {status}')
+                status,_,_=request('/api/auth/login',bob)
+                if status!=403: raise RuntimeError('Legacy TOTP replay was accepted')
             login={'name':'Alice','password':'synthetic-secret','totp':'','remember':False}
             if first:
                 status,headers,_=request('/api/auth/login',{**login,'password':'wrong'})
@@ -213,7 +268,7 @@ def main():
         run_once(work,java,logs/'local-web-proxy.log',{'CHRDK_Core','CHRDK_Web'},600,check_proxy)
         exercise_migration_guard(work,java,logs,port)
         exercise_guarded_launch(work,java,logs)
-    print('Disposable Core/Web plugins: synthetic HTTPS/PHP/mTLS and plugin/process migration guards passed.')
+    print('Disposable Core/Web plugins: synthetic HTTPS/PHP/mTLS and plugin/process migration guards passed.' + (' Historical Core/Web candidate migration exercised.' if legacy else ''))
 
 
 if __name__=='__main__':
