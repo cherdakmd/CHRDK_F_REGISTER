@@ -239,6 +239,52 @@ class ForumCoreIntegrationTest {
             assertEquals(403,feedback.post(request).status());
         }
     }
+    private static FeedbackActionApi appealApi(CommunityStore store,WebCoreTestBridge core,WebSessions sessions) {
+        return new FeedbackActionApi(store,new WebOriginPolicy("https://example.org"),(token,csrf,operation) ->
+            core.probeWithCoreMonitor(() -> {
+                synchronized (sessions) {
+                    var player=sessions.authenticate(token,p -> core.validAppeal(new WebCoreTestBridge.Identity(
+                            p.accountId(),p.playerName(),p.securityRevision(),p.coreEpoch())));
+                    if (player==null || !sessions.verifyCsrf(token,csrf)) return null;
+                    // Test-only monitor held during I/O; no real role, throttle or ban integration.
+                    return operation.apply(new CommunityStore.Actor(new CommunityStore.Identity(player.accountId(),player.playerName()),false));
+                }
+            }));
+    }
+    private static FeedbackActionApi.Request appealRequest(WebSessions.Issued session,String body) {
+        return new FeedbackActionApi.Request(true,List.of("https://example.org"),
+                List.of(WebSessionCookie.NAME+"="+session.sessionToken()),List.of(session.csrfToken()),
+                "application/json",body.getBytes(StandardCharsets.UTF_8));
+    }
+    @Test void accountAppealRemainsPrivateAcrossRestartWithoutAnotherGameLogin() throws Exception {
+        UUID gameId=UUID.randomUUID(); UUID accountId; WebCoreTestBridge.Identity old;
+        try (var core=new WebCoreTestBridge(root,gameId); var sessions=new WebSessions(10,2);
+             var store=new CommunityStore(root.resolve("forum")); var moderation=core.composite(root.resolve("attempts"))) {
+            // Ban is in a synthetic ledger, not a live Purpur ban.
+            moderation.banned(true);
+            core.invalidateBinding(); // User cannot perform a new game login.
+            core.enableAppealPrototype();
+            old=core.appealLogin("secret"); assertNotNull(old); accountId=old.id();
+            assertNotEquals(gameId,accountId); assertNull(core.appealLogin("wrong"));
+            var session=sessions.issue(principal(old),Duration.ofHours(1));
+            var api=appealApi(store,core,sessions);
+            assertEquals(200,api.post(appealRequest(session,"{\"action\":\"create\",\"body\":\"Private ban appeal\"}")).status());
+            assertFalse(store.publicJson().contains("Private ban appeal"));
+        }
+        try (var core=new WebCoreTestBridge(root,gameId); var sessions=new WebSessions(10,2);
+             var store=new CommunityStore(root.resolve("forum")); var moderation=core.reopenComposite(root.resolve("attempts"))) {
+            moderation.banned(true); core.invalidateBinding(); core.enableAppealPrototype();
+            assertFalse(core.validAppeal(old));
+            var again=core.appealLogin("secret"); assertNotNull(again); assertEquals(accountId,again.id());
+            var session=sessions.issue(principal(again),Duration.ofHours(1));
+            var api=appealApi(store,core,sessions);
+            var response=api.post(appealRequest(session,"{\"action\":\"list\"}"));
+            assertEquals(200,response.status()); assertTrue(response.json().contains("Private ban appeal"));
+            assertFalse(store.publicJson().contains("Private ban appeal"));
+            core.changePassword();
+            assertEquals(403,api.post(appealRequest(session,"{\"action\":\"list\"}")).status());
+        }
+    }
     @Test void separateSessionsKeepTheirOwnCompositeEvidence() throws Exception {
         UUID id=UUID.randomUUID();
         try (var core=new WebCoreTestBridge(root,id); var sessions=new WebSessions(10,3);

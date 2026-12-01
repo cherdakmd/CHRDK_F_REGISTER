@@ -136,6 +136,17 @@ public final class WebCoreTestBridge implements AutoCloseable {
         }
         @Override public void close() throws IOException { journal.close(); }
     }
+    /** Test-only appeal proof: no throttle, captcha, session fence or live moderation. */
+    public void enableAppealPrototype() throws IOException { store.enableExperimentalAppealIds(); }
+    public Identity appealLogin(String password) {
+        var proof=store.createExperimentalAppealProof("Alice",password,null,1_800_000_000_000L,0);
+        var identity=store.consumeExperimentalAppealProof(proof);
+        return identity==null ? null : new Identity(identity.accountId(),identity.playerName(),identity.securityRevision(),identity.epoch());
+    }
+    public boolean validAppeal(Identity identity) {
+        return identity!=null && store.experimentalAppealIdentityValid(new RegistrationStore.ExperimentalAppealIdentity(
+                identity.id(),identity.name(),identity.revision(),identity.epoch()));
+    }
     public void invalidateBinding() { bindings.invalidate("Alice"); }
     /** Test actual game password login on mocked Bukkit, with an in-memory observer. */
     public boolean actualGameLogin(UUID id, String password) { return actualGameLogin(id,password,null); }
