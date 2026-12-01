@@ -190,6 +190,77 @@ class ModerationStoreTest {
     }
 
     @Test
+    void interruptedLegacyMigrationPreservesExistingWarnsAndImportsOnlyMissingBans() throws Exception {
+        writeLegacy(folder.resolve("moderation.json"), """
+                {"version":1,"nextWarnId":2,
+                 "warns":[{"id":1,"target":"old","issuer":"mod","reason":"old","at":1}],
+                 "bans":[{"target":"alex","reason":"legacy","by":"owner","at":2}],
+                 "moderators":[],"journal":[]}
+                """);
+        Files.createDirectories(folder.resolve("players"));
+        String warns="schema: 1\nnext-warn-id: 9\nwarns:\n  - id: 8\n    player: steve\n    issuer: mod\n    reason: manually-edited\n    at: 3\n";
+        Path existing=folder.resolve("players/warns.yml"); Files.writeString(existing,warns);
+        ModerationStore store=new ModerationStore(folder,LOGGER);
+        ModerationLedger ledger=store.load();
+        assertFalse(store.playerLoadFailed());
+        assertEquals(warns,Files.readString(existing),"существующий YAML не переписывается миграцией");
+        assertEquals(1,ledger.activeCount("Steve"));
+        assertEquals(0,ledger.activeCount("Old"));
+        assertTrue(ledger.isBanned("Alex"));
+        assertEquals(9,ledger.issueWarn("Steve","Mod","next",4).id);
+        ModerationLedger reopened=new ModerationStore(folder,LOGGER).load();
+        assertEquals(1,reopened.activeCount("Steve")); assertTrue(reopened.isBanned("Alex"));
+    }
+
+    @Test
+    void interruptedLegacyMigrationPreservesExistingBansAndImportsOnlyMissingWarns() throws Exception {
+        writeLegacy(folder.resolve("moderation.json"), """
+                {"version":1,"nextWarnId":2,
+                 "warns":[{"id":1,"target":"steve","issuer":"mod","reason":"legacy","at":1}],
+                 "bans":[{"target":"old","reason":"old","by":"owner","at":2}],
+                 "moderators":[],"journal":[]}
+                """);
+        Files.createDirectories(folder.resolve("players"));
+        String bans="schema: 1\nbans:\n  alex:\n    reason: manual\n    by: owner\n    at: 3\n";
+        Path existing=folder.resolve("players/bans.yml"); Files.writeString(existing,bans);
+        ModerationStore store=new ModerationStore(folder,LOGGER);
+        ModerationLedger ledger=store.load();
+        assertFalse(store.playerLoadFailed()); assertEquals(bans,Files.readString(existing));
+        assertEquals(1,ledger.activeCount("Steve")); assertTrue(ledger.isBanned("Alex")); assertFalse(ledger.isBanned("Old"));
+        ModerationLedger reopened=new ModerationStore(folder,LOGGER).load();
+        assertEquals(1,reopened.activeCount("Steve")); assertTrue(reopened.isBanned("Alex"));
+    }
+
+    @Test
+    void missingModernPlayerFileIsNotSilentlyCreatedOrSaved() throws Exception {
+        ModerationStore store=new ModerationStore(folder,LOGGER);
+        ModerationLedger original=store.load(); original.ban("Alex","reason","Owner",2);
+        assertTrue(store.save(original));
+        String global=Files.readString(store.file()), warns=Files.readString(store.warnsFile());
+        Files.delete(store.bansFile());
+        ModerationStore reopened=new ModerationStore(folder,LOGGER);
+        ModerationLedger unavailable=reopened.load();
+        assertTrue(reopened.playerLoadFailed());
+        assertFalse(Files.exists(reopened.bansFile()));
+        assertFalse(reopened.save(unavailable));
+        assertFalse(Files.exists(reopened.bansFile()));
+        assertEquals(warns,Files.readString(reopened.warnsFile()));
+        assertEquals(global,Files.readString(reopened.file()),"нельзя перезаписывать и глобальное состояние");
+    }
+
+    @Test
+    void invalidYamlIsRejectedAndPreserved() throws Exception {
+        ModerationStore store=new ModerationStore(folder,LOGGER);
+        var ledger=store.load(); assertTrue(store.save(ledger));
+        String malformed="schema: 1\nbans:\n  alex: [unterminated\n";
+        Files.writeString(store.bansFile(),malformed);
+        var reloaded=new ModerationStore(folder,LOGGER); reloaded.load();
+        assertTrue(reloaded.playerLoadFailed());
+        assertEquals(malformed,Files.readString(store.bansFile()));
+        assertEquals(malformed,Files.readString(folder.resolve("players/bans.yml.broken")));
+    }
+
+    @Test
     void brokenPlayerYamlIsQuarantinedAndNotOverwritten() throws Exception {
         ModerationStore store = new ModerationStore(folder, LOGGER);
         ModerationLedger first = store.load();

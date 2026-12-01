@@ -116,16 +116,26 @@ public final class ModerationStore {
             document = players.document();
             if (needsMigration) {
                 if (players.missing()) {
-                    document = ModerationPlayerStore.fromState(state);
-                    if (!playerStore.save(document)) {
+                    // Existing YAML is authoritative. Import only the missing part from
+                    // legacy JSON; never replace an already migrated/edited file.
+                    ModerationPlayerStore.Document legacy = ModerationPlayerStore.fromState(state);
+                    if (players.missingWarns()) { document.warns = legacy.warns; document.nextWarnId = legacy.nextWarnId; }
+                    if (players.missingBans()) document.bans = legacy.bans;
+                    if (!playerStore.saveMissing(document, players.missingWarns(), players.missingBans())) {
                         playerLoadFailed = true;
-                        logger.warning(TAG + " Не удалось создать players/warns.yml и players/bans.yml. "
-                                + "Исходный moderation.json оставлен без изменений.");
+                        logger.warning(TAG + " Не удалось создать отсутствующий файл модерации. "
+                                + "Исходный moderation.json и существующие YAML оставлены без изменений.");
                     }
                 }
                 if (!playerLoadFailed) pruneLegacyGlobal(root);
             } else if (players.missing()) {
-                if (!playerStore.save(document)) {
+                // A fresh installation has no global JSON or player files. Once a
+                // split store exists, missing files are ambiguous data loss, not empty lists.
+                if (root != null || !players.missingWarns() || !players.missingBans()) {
+                    playerLoadFailed = true;
+                    logger.severe(TAG + " Отсутствует часть данных модерации; файлы не создаются заново. "
+                            + "Остановите сервер и восстановите согласованную копию.");
+                } else if (!playerStore.saveMissing(document, true, true)) {
                     playerLoadFailed = true;
                     logger.warning(TAG + " Не удалось создать пустые players/warns.yml и players/bans.yml.");
                 }
@@ -183,8 +193,9 @@ public final class ModerationStore {
         ModerationLedger.State full = ledger.snapshot();
         boolean playersOk = !playerLoadFailed;
         if (playerLoadFailed) {
-            logger.warning(TAG + " players/warns.yml или players/bans.yml повреждены: "
-                    + "сохранение YAML пропущено, исправьте файл и перезапустите сервер.");
+            logger.warning(TAG + " players/warns.yml или players/bans.yml отсутствуют либо повреждены: "
+                    + "сохранение всех данных модерации пропущено, восстановите копию и перезапустите сервер.");
+            return false;
         } else {
             playersOk = playerStore.save(ModerationPlayerStore.fromState(full));
         }

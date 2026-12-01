@@ -53,8 +53,10 @@ public final class ModerationPlayerStore {
             1. Остановите сервер, иначе следующее сохранение перезапишет YAML.
             2. Ники пишите в нижнем регистре; время и id — целые числа в мс.
             3. Снятый варн не удаляйте: укажите `removed-by` и `removed-at`.
-            4. Сохраните UTF-8 без BOM. Нечитаемый YAML уйдёт в `*.yml.broken`,
-               а панель стартует без варнов/банов до исправления файла.
+            4. Сохраните UTF-8 без BOM. При повреждении или потере одного из
+               YAML сохранение данных модерации блокируется; панель может быть
+               неполной. Остановите сервер и восстановите согласованную копию
+               обоих YAML и moderation.json, не создавайте пустой файл.
 
             Резервная копия исходного `moderation.json` создаётся автоматически
             при первом запуске этой версии:
@@ -87,7 +89,10 @@ public final class ModerationPlayerStore {
         public Map<String, Ban> bans = new LinkedHashMap<>();
     }
 
-    public record Result(Document document, boolean failed, boolean missing) { }
+    public record Result(Document document, boolean failed, boolean missingWarns, boolean missingBans) {
+        public boolean missing() { return missingWarns || missingBans; }
+    }
+    private record FileResult(Document document, boolean failed, boolean missing) { }
 
     private final Path warnsFile;
     private final Path bansFile;
@@ -178,21 +183,22 @@ public final class ModerationPlayerStore {
     }
 
     public Result load() {
-        Result warns = loadWarns();
-        Result bans = loadBans();
+        FileResult warns = loadWarns();
+        FileResult bans = loadBans();
         if (warns.failed() || bans.failed()) {
-            return new Result(new Document(), true, false);
+            return new Result(new Document(), true, warns.missing(), bans.missing());
         }
         Document document = new Document();
         document.nextWarnId = Math.max(1L, warns.document().nextWarnId);
         document.warns = warns.document().warns;
         document.bans = bans.document().bans;
-        return new Result(document, false, warns.missing() || bans.missing());
+        return new Result(document, false, warns.missing(), bans.missing());
     }
 
-    private Result loadWarns() {
+    private FileResult loadWarns() {
         Document document = new Document();
-        if (!Files.isRegularFile(warnsFile)) return new Result(document, false, true);
+        if (!Files.exists(warnsFile, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return new FileResult(document, false, true);
+        if (!Files.isRegularFile(warnsFile, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return broken(warnsFile, new IOException("Некорректный файл warns.yml"));
         try {
             YamlConfiguration yaml = readYaml(warnsFile);
             if (yaml.getInt("schema", 0) != SCHEMA || !yaml.isSet("warns")) {
@@ -213,15 +219,16 @@ public final class ModerationPlayerStore {
             long maxId = 0L;
             for (Warn warn : document.warns) maxId = Math.max(maxId, warn.id);
             document.nextWarnId = Math.max(maxId + 1L, document.nextWarnId);
-            return new Result(document, false, false);
+            return new FileResult(document, false, false);
         } catch (IOException | RuntimeException failure) {
             return broken(warnsFile, failure);
         }
     }
 
-    private Result loadBans() {
+    private FileResult loadBans() {
         Document document = new Document();
-        if (!Files.isRegularFile(bansFile)) return new Result(document, false, true);
+        if (!Files.exists(bansFile, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return new FileResult(document, false, true);
+        if (!Files.isRegularFile(bansFile, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return broken(bansFile, new IOException("Некорректный файл bans.yml"));
         try {
             YamlConfiguration yaml = readYaml(bansFile);
             if (yaml.getInt("schema", 0) != SCHEMA || !yaml.isSet("bans")) {
@@ -242,7 +249,7 @@ public final class ModerationPlayerStore {
                     document.bans.put(player, ban);
                 }
             }
-            return new Result(document, false, false);
+            return new FileResult(document, false, false);
         } catch (IOException | RuntimeException failure) {
             return broken(bansFile, failure);
         }
@@ -251,16 +258,29 @@ public final class ModerationPlayerStore {
     private static YamlConfiguration readYaml(Path file) throws IOException {
         String raw = Files.readString(file, StandardCharsets.UTF_8);
         if (raw == null || raw.isBlank()) throw new IllegalStateException("пустой YAML");
-        return YamlConfiguration.loadConfiguration(file.toFile());
+        YamlConfiguration yaml = new YamlConfiguration();
+        try { yaml.loadFromString(raw); }
+        catch (org.bukkit.configuration.InvalidConfigurationException error) { throw new IOException("Некорректный YAML", error); }
+        return yaml;
     }
 
-    private Result broken(Path file, Exception failure) {
+    private FileResult broken(Path file, Exception failure) {
         PlayerDataFiles.preserveBroken(file);
         if (logger != null) {
             logger.log(Level.WARNING, TAG + " Не удалось прочитать " + file.getFileName() + ": "
                     + failure.getMessage() + ". Копия сохранена в .broken; состояние стартует пустым.", failure);
         }
-        return new Result(new Document(), true, false);
+        return new FileResult(new Document(), true, false);
+    }
+
+    /** Create only the missing legacy-migration files; never replace the surviving YAML. */
+    boolean saveMissing(Document document, boolean warnsMissing, boolean bansMissing) {
+        if (document == null) return false;
+        if (warnsMissing && Files.exists(warnsFile, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return false;
+        if (bansMissing && Files.exists(bansFile, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return false;
+        boolean warnsOk = !warnsMissing || saveWarns(document);
+        boolean bansOk = !bansMissing || saveBans(document);
+        return warnsOk && bansOk;
     }
 
     public boolean save(Document document) {
