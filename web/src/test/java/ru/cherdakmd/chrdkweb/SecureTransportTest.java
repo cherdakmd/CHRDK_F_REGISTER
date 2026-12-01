@@ -81,6 +81,22 @@ class SecureTransportTest {
             }
         }
     }
+    @Test void posixTlsListenerRestartsAfterClientConnectionButRejectsAnotherActiveListener() throws Exception {
+        if (!java.nio.file.FileSystems.getDefault().supportedFileAttributeViews().contains("posix")) return;
+        Path key=dir.resolve("restart.p12"); var keys=makeKeys(key);
+        var trust=trust((X509Certificate)keys.getCertificate("test"));
+        var address=InetAddress.getLoopbackAddress();
+        var first=SecureTransport.bind(address,0,key,PASS,"site.example.test",trust);
+        int port=first.getLocalPort();
+        try (var server=new ReadOnlyHttpServer(first,path -> new ReadOnlyHttpServer.Response(200,"text/plain",new byte[]{'x'}),3000,2000)) {
+            server.start();
+            assertThrows(IOException.class,() -> SecureTransport.bind(address,port,key,PASS,"site.example.test",trust));
+            assertTrue(request(client(trust),port,"site.example.test","GET / HTTP/1.1\r\nHost: site.example.test\r\n\r\n").startsWith("HTTP/1.1 200"));
+        }
+        try (var restarted=SecureTransport.bind(address,port,key,PASS,"site.example.test",trust)) {
+            assertEquals(port,restarted.getLocalPort());
+        }
+    }
     @Test void refusesWorldReadablePrivateKeyFileOnPosix() throws Exception {
         Path key=dir.resolve("test.p12"); var keys=makeKeys(key);
         try { Files.setPosixFilePermissions(key,PosixFilePermissions.fromString("rw-r--r--")); }

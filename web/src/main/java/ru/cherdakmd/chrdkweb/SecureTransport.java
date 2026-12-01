@@ -41,7 +41,11 @@ final class SecureTransport {
         SSLContext context = context(store, password, hostname, trustStore);
         SSLServerSocket listener=(SSLServerSocket) context.getServerSocketFactory().createServerSocket();
         try {
-            listener.setReuseAddress(false);
+            // Unix SO_REUSEADDR permits an immediate restart after connections
+            // enter TIME_WAIT, but still rejects a second active listener.
+            // Windows has different address-sharing semantics; keep its
+            // previous exclusive default rather than enabling port hijacking.
+            listener.setReuseAddress(java.nio.file.FileSystems.getDefault().supportedFileAttributeViews().contains("posix"));
             listener.setEnabledProtocols(new String[]{"TLSv1.3", "TLSv1.2"});
             listener.setNeedClientAuth(false);
             listener.bind(new InetSocketAddress(address,port),32);
