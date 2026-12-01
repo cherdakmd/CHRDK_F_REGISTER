@@ -255,6 +255,16 @@ def main():
             run_once(work,java,logs/f'local-web-{number}.log',{'CHRDK_Core','CHRDK_Web'},600,lambda lines: check(lines,number==2))
             if (core/'local-web.setup-request').exists() or not (core/'local-web-state'/'local-web.ready').is_file():
                 raise RuntimeError('Local setup did not complete correctly')
+        if legacy:
+            expected=json.loads((work/'legacy-candidate/data.json').read_bytes())['accounts']
+            actual=json.loads((core/'data.json').read_bytes())['accounts']
+            for name in ('alice','bob'):
+                for field in ('uuid','playerName','passwordHash','totpSecret','registeredAt','webAccountId'):
+                    if expected[name].get(field)!=actual[name].get(field):
+                        raise RuntimeError(f'Historical account {name}: {field} changed after restart')
+            community=json.loads((web/'community/community.json').read_bytes())
+            if community.get('schema')!=5:
+                raise RuntimeError('Historical community did not advance to the expected schema')
         proxy_cert,proxy_key=prepare_proxy(web,work)
         text=config.read_text()
         text=replace_once(text,f"  origin: 'https://{HOST}:{port}'", "  origin: 'https://chrdk.space'")
