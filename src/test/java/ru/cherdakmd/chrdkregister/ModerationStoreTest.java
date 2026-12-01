@@ -261,6 +261,36 @@ class ModerationStoreTest {
     }
 
     @Test
+    void runtimeLossBlocksAllSavesWithoutRecreatingFiles() throws Exception {
+        var store=new ModerationStore(folder,LOGGER); var ledger=store.load();
+        ledger.ban("Alex","reason","Owner",2); assertTrue(store.save(ledger));
+        String global=Files.readString(store.file()), warns=Files.readString(store.warnsFile());
+        byte[] bans=Files.readAllBytes(store.bansFile());
+        Files.delete(store.bansFile());
+        assertFalse(store.save(ledger));
+        assertTrue(store.playerLoadFailed()); assertFalse(Files.exists(store.bansFile()));
+        assertEquals(global,Files.readString(store.file())); assertEquals(warns,Files.readString(store.warnsFile()));
+        Files.write(store.bansFile(),bans);
+        assertFalse(store.save(ledger),"после обнаружения потери требуется рестарт и проверка копии");
+        var restarted=new ModerationStore(folder,LOGGER); var restored=restarted.load();
+        assertFalse(restarted.playerLoadFailed()); assertTrue(restored.isBanned("Alex"));
+    }
+
+    @Test
+    void runtimeGlobalFileLossDoesNotRecreateOrModifyPlayerFiles() throws Exception {
+        var store=new ModerationStore(folder,LOGGER); var ledger=store.load();
+        ledger.ban("Alex","reason","Owner",2); assertTrue(store.save(ledger));
+        byte[] global=Files.readAllBytes(store.file());
+        String warns=Files.readString(store.warnsFile()), bans=Files.readString(store.bansFile());
+        Files.delete(store.file());
+        assertFalse(store.save(ledger)); assertFalse(Files.exists(store.file()));
+        assertEquals(warns,Files.readString(store.warnsFile())); assertEquals(bans,Files.readString(store.bansFile()));
+        Files.write(store.file(),global);
+        assertFalse(store.save(ledger));
+        var restarted=new ModerationStore(folder,LOGGER); assertTrue(restarted.load().isBanned("Alex"));
+    }
+
+    @Test
     void wrongYamlShapesDoNotSilentlyEraseBansOrWarns() throws Exception {
         ModerationStore store=new ModerationStore(folder,LOGGER);
         var ledger=store.load(); assertTrue(store.save(ledger));

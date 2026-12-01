@@ -42,6 +42,7 @@ public final class ModerationStore {
     private final Gson gson = new GsonBuilder().disableHtmlEscaping().create();
     private boolean playerLoadFailed;
     private boolean globalFrozen;
+    private boolean globalFileExpected;
     // Experimental web-only health evidence; not a production authorization fence.
     private ModerationLedger experimentalLoadedLedger;
     private boolean experimentalTrusted, experimentalPoisoned;
@@ -106,12 +107,17 @@ public final class ModerationStore {
         ModerationLedger ledger = new ModerationLedger();
         playerLoadFailed = false;
         globalFrozen = false;
+        globalFileExpected = Files.exists(file, java.nio.file.LinkOption.NOFOLLOW_LINKS);
         JsonObject root = null;
         ModerationLedger.State state = new ModerationLedger.State();
         state.playerDataSchema = ModerationLedger.PLAYER_DATA_SCHEMA;
         boolean globalCorrupted = false;
 
-        if (Files.isRegularFile(file)) {
+        if (globalFileExpected && !Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            globalCorrupted = true;
+            globalFrozen = true;
+            logger.severe(TAG + " moderation.json отсутствует или не является обычным файлом; сохранение глобальной части заблокировано.");
+        } else if (Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
             try {
                 String text = Files.readString(file, StandardCharsets.UTF_8);
                 root = JsonParser.parseString(text).getAsJsonObject();
@@ -233,6 +239,18 @@ public final class ModerationStore {
     private boolean saveInternal(ModerationLedger ledger) {
         if (ledger == null || ledger != experimentalLoadedLedger) experimentalPoisoned=true;
         if (ledger == null) return false;
+        // Do not silently recreate removed or replaced files during runtime.
+        if (!Files.isRegularFile(playerStore.warnsFile(), java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                || !Files.isRegularFile(playerStore.bansFile(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            playerLoadFailed=true;
+        }
+        if (globalFileExpected && !Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            globalFrozen=true;
+            experimentalPoisoned=true;
+            logger.severe(TAG + " moderation.json пропал или заменён: сохранение заблокировано; восстановите копию при остановленном сервере.");
+            return false;
+        }
+        if (globalFrozen) { experimentalPoisoned=true; return false; }
         ModerationLedger.State full = ledger.snapshot();
         boolean playersOk = !playerLoadFailed;
         if (playerLoadFailed) {
@@ -243,7 +261,6 @@ public final class ModerationStore {
         } else {
             playersOk = playerStore.save(ModerationPlayerStore.fromState(full));
         }
-        if (globalFrozen) { experimentalPoisoned=true; return false; }
         JsonObject root = gson.toJsonTree(full).getAsJsonObject();
         root.remove("checksum");
         root.remove("warns");
@@ -251,6 +268,7 @@ public final class ModerationStore {
         root.remove("nextWarnId");
         root.addProperty("checksum", checksumOf(root));
         boolean globalOk = SafeJsonWriter.write(file, gson.toJson(root), logger, TAG);
+        if (globalOk) globalFileExpected=true;
         if (!globalOk || !playersOk) experimentalPoisoned=true;
         return globalOk && playersOk;
     }
