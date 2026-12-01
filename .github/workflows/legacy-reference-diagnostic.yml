@@ -1,0 +1,37 @@
+name: Historical reference diagnostic (not a release)
+on:
+  push:
+    branches: ['arena/**']
+    paths: ['.github/workflows/legacy-reference-diagnostic.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Verify historical reference archive
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          mkdir -p build
+          {
+            set -e
+            gh release download fishing-horizons-2.0.26-rc.63 --repo cherdakmd/CHRDK_F_REGISTER --pattern 'chrdk-closed-server-2.0.26-rc.63.zip' --dir build
+            python3 .github/scripts/extract_legacy_core.py build/chrdk-closed-server-2.0.26-rc.63.zip build/legacy-core.jar
+            echo '5b10f8720806077671b4317cd16a2fde9795bb210a236513186baad0a1c1a6e4  deliverables/chrdk-web-0.3.3-dev.jar' | sha256sum -c -
+          } 2>&1 | tee build/reference.log
+      - name: Surface reference diagnostics
+        if: always()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('build/reference.log')
+          if p.exists():
+              s=p.read_text(errors='replace')[-16000:].replace('%','%25').replace('\r','%0D').replace('\n','%0A')
+              print(f'::notice title=Reference diagnostics::{s}')
+          PY
