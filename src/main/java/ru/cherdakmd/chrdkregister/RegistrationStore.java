@@ -1334,6 +1334,11 @@ public final class RegistrationStore {
         experimentalAppealEpoch=UUID.randomUUID();
         experimentalAppealIdsReady=true;
     }
+    synchronized boolean experimentalAppealRefreshNeeded(String name) {
+        if (!experimentalAppealIdsReady || name==null || !name.matches("[A-Za-z0-9_]{1,16}")) return false;
+        String key=canonicalName(name); var account=data.accounts.get(key);
+        return account!=null && account.isRegistered() && !experimentalAppealIds.containsKey(key);
+    }
     private void invalidateExperimentalAppealAccount(String name) {
         if (!experimentalAppealIdsReady) return;
         var remaining=new LinkedHashMap<>(experimentalAppealIds);

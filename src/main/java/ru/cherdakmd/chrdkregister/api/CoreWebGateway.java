@@ -1,0 +1,27 @@
+package ru.cherdakmd.chrdkregister.api;
+
+import java.net.InetAddress;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.function.Function;
+
+/**
+ * Core-owned web identity contract for the explicitly enabled loopback-only
+ * integration. No browser can create an Evidence. A game ban is not an
+ * authentication failure. No moderator/publication permission is conveyed.
+ * Not a stable addon API; do not use to expose an internet-facing login.
+ */
+public interface CoreWebGateway {
+    record Principal(UUID accountId,String playerName,long revision,UUID epoch) { }
+    interface Evidence { Principal principal(); }
+    /** Runs off the game thread; issuer must be an immediate in-memory operation. */
+    <T> T login(String name,String password,String totp,InetAddress peer,Function<Evidence,T> issuer);
+    /** Called with evidence from the server's own session, never from the client. */
+    boolean valid(Evidence evidence,Principal principal);
+    /**
+     * Loopback integration only. Serializes the callback with Core mutations.
+     * Callback can block on disk; it can stall the game. A production fence is
+     * needed before exposing this beyond an isolated test environment.
+     */
+    <T> T underCoreFence(Callable<T> operation) throws Exception;
+}

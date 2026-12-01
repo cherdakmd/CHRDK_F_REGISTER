@@ -1,0 +1,62 @@
+package ru.cherdakmd.chrdkweb;
+
+import java.net.InetAddress;
+import java.nio.file.Path;
+import java.security.KeyStore;
+import java.security.cert.X509Certificate;
+import java.util.UUID;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.TrustManagerFactory;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import ru.cherdakmd.chrdkregister.LocalCoreFixture;
+import static org.junit.jupiter.api.Assertions.*;
+import static ru.cherdakmd.chrdkweb.AppealHttpsCoreIntegrationTest.*;
+
+/** Exercises the same Core and Web adapter classes used by the loopback plugin lifecycle. */
+class LocalCoreWebRuntimeIntegrationTest {
+    @TempDir Path root;
+    private static String signIn(SSLContext client,int port,String password) throws Exception {
+        return send(client,port,raw("/api/auth/login",login(password,""),null));
+    }
+    @Test void coreGatewayAndWebRuntimeSupportRealTlsSessionsPostsAppealsAndRestart() throws Exception {
+        Path key=root.resolve("local.p12"); var keys=keys(key); var trust=KeyStore.getInstance(KeyStore.getDefaultType());
+        trust.load(null,null); trust.setCertificateEntry("test",(X509Certificate)keys.getCertificate("test"));
+        var tm=TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()); tm.init(trust);
+        var client=SSLContext.getInstance("TLS"); client.init(null,tm.getTrustManagers(),null);
+        UUID gameId=UUID.randomUUID(); Cookie old;
+        try (var core=new LocalCoreFixture(root,gameId,false);
+             var store=new CommunityStore(root.resolve("community"));
+             var runtime=new LocalWebRuntime(core.gateway(),store,ORIGIN)) {
+            var listener=SecureTransport.bind(InetAddress.getLoopbackAddress(),0,key,PASS,HOST,trust);
+            try (var server=new ReadOnlyHttpServer(listener,target -> null,runtime.forum,runtime.login,runtime.session,runtime.feedback,8000,5000)) {
+                server.start(); int port=server.port();
+                assertTrue(signIn(client,port,"wrong").startsWith("HTTP/1.1 403"));
+                String response=signIn(client,port,"secret"); assertTrue(response.startsWith("HTTP/1.1 200")); old=cookie(response);
+                String topic="{\"action\":\"create\",\"category\":\"IDEAS\",\"title\":\"Working post\",\"body\":\"Hello\"}";
+                assertTrue(send(client,port,raw("/api/forum/actions",topic,old)).startsWith("HTTP/1.1 200"));
+                assertTrue(store.publicJson().contains("Working post"));
+                String appeal="{\"action\":\"create\",\"body\":\"Private appeal\"}";
+                assertTrue(send(client,port,raw("/api/feedback/actions",appeal,old)).startsWith("HTTP/1.1 200"));
+                assertFalse(store.publicJson().contains("Private appeal"));
+                assertTrue(send(client,port,raw("/api/feedback/actions","{\"action\":\"audit\"}",old)).startsWith("HTTP/1.1 403"));
+                core.changePassword();
+                assertTrue(send(client,port,raw("/api/forum/actions",topic,old)).startsWith("HTTP/1.1 403"));
+                response=signIn(client,port,"changed"); assertTrue(response.startsWith("HTTP/1.1 200"));
+                assertTrue(send(client,port,raw("/api/feedback/actions","{\"action\":\"list\"}",cookie(response))).contains("Private appeal"));
+            }
+        }
+        try (var core=new LocalCoreFixture(root,gameId,true);
+             var store=new CommunityStore(root.resolve("community"));
+             var runtime=new LocalWebRuntime(core.gateway(),store,ORIGIN)) {
+            var listener=SecureTransport.bind(InetAddress.getLoopbackAddress(),0,key,PASS,HOST,trust);
+            try (var server=new ReadOnlyHttpServer(listener,target -> null,runtime.forum,runtime.login,runtime.session,runtime.feedback,8000,5000)) {
+                server.start(); int port=server.port();
+                assertTrue(send(client,port,raw("/api/feedback/actions","{\"action\":\"list\"}",old)).startsWith("HTTP/1.1 403"));
+                String response=signIn(client,port,"changed"); assertTrue(response.startsWith("HTTP/1.1 200"));
+                assertTrue(send(client,port,raw("/api/feedback/actions","{\"action\":\"list\"}",cookie(response))).contains("Private appeal"));
+                assertTrue(store.publicJson().contains("Working post"));
+            }
+        }
+    }
+}

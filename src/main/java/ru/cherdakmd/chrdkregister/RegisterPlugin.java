@@ -60,6 +60,7 @@ public final class RegisterPlugin extends JavaPlugin {
     private GuideBookService guideBookService;
     private StarterKitService starterKitService;
     private RegistrationStore store;
+    private LocalCoreWebGateway localWebGateway;
     private ShopService shopService;
     private ExecutionService executor;
     private RegisterCommandHandler commandHandler;
@@ -216,6 +217,30 @@ public final class RegisterPlugin extends JavaPlugin {
                 new ChrdkRegisterApiImpl(this, accessManager, externalHooks, shopService,
                         chatService.nameTags(), bankStore, profileRegistry),
                 this, ServicePriority.Normal);
+        if (getConfig().getBoolean("web-local.enabled", false)) {
+            try {
+                var directory=getDataFolder().toPath();
+                var request=directory.resolve("local-web.setup-request");
+                boolean provision=java.nio.file.Files.exists(request,java.nio.file.LinkOption.NOFOLLOW_LINKS);
+                if (provision) {
+                    if (!java.nio.file.Files.isRegularFile(request,java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                            || java.nio.file.Files.size(request)>64
+                            || !"CHRDK-LOCAL-WEB-SETUP-1\n".equals(java.nio.file.Files.readString(request,java.nio.charset.StandardCharsets.US_ASCII)))
+                        throw new java.io.IOException("Invalid local web setup request");
+                }
+                localWebGateway=LocalCoreWebGateway.open(store,directory.resolve("local-web-state"),accessManager::config,provision);
+                if (provision) {
+                    java.nio.file.Files.delete(request);
+                    try (var parent=java.nio.channels.FileChannel.open(directory,java.nio.file.StandardOpenOption.READ)) { parent.force(true); }
+                }
+                getServer().getServicesManager().register(ru.cherdakmd.chrdkregister.api.CoreWebGateway.class,
+                        localWebGateway,this,ServicePriority.Normal);
+                getLogger().warning("Local Core/Web test bridge enabled. Never expose it to the internet or use production data.");
+            } catch (java.io.IOException | RuntimeException failure) {
+                getLogger().severe("Local Core/Web bridge failed; refusing to start Core to avoid unsafe partial security state.");
+                throw new IllegalStateException("Local web security unavailable",failure);
+            }
+        }
 
         getServer().getPluginManager().registerEvents(new PlayerRestrictionListener(accessManager), this);
         serverGuard = new ServerGuard(GuardSettings.parse(getConfig()), this::messages,
@@ -420,6 +445,10 @@ public final class RegisterPlugin extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (localWebGateway != null) {
+            try { localWebGateway.close(); } catch (java.io.IOException error) { getLogger().warning("Local web security could not close cleanly."); }
+            localWebGateway=null;
+        }
         if (backupService != null) backupService.stop();
         // Нельзя оставить готовый результат с клиентским cost=39 после снятия full-price guard.
         getServer().getOnlinePlayers().forEach(player -> {

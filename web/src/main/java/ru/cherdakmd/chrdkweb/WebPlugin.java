@@ -18,6 +18,7 @@ public final class WebPlugin extends JavaPlugin {
     private final ReleaseFeed releases = new ReleaseFeed();
     private ReadOnlyHttpServer server;
     private CommunityStore community;
+    private LocalWebRuntime localRuntime;
     private ScheduledExecutorService news;
     private Map<String,ReadOnlyHttpServer.Response> assets;
 
@@ -61,6 +62,16 @@ public final class WebPlugin extends JavaPlugin {
             if (getConfig().contains("tls.enabled") && !getConfig().isBoolean("tls.enabled"))
                 throw new IllegalArgumentException("TLS enabled must be a boolean");
             boolean useTls=getConfig().getBoolean("tls.enabled", false);
+            if (getConfig().contains("local-core-test.enabled") && !getConfig().isBoolean("local-core-test.enabled"))
+                throw new IllegalArgumentException("Local Core test enabled must be a boolean");
+            boolean localTest=getConfig().getBoolean("local-core-test.enabled",false);
+            String hostname=getConfig().getString("tls.hostname", "");
+            if (localTest) {
+                String origin=getConfig().getString("local-core-test.origin", "");
+                if (!LocalWebPolicy.allows(host,useTls,hostname,port,origin))
+                    throw new IllegalArgumentException("Core test requires loopback, TLS and a matching origin");
+                localRuntime=LocalWebBootstrap.open(this,community,origin);
+            }
             if (useTls) {
                 String passwordSource=getConfig().getString("tls.password-source", "environment");
                 char[] password;
@@ -73,9 +84,10 @@ public final class WebPlugin extends JavaPlugin {
                 } else throw new IllegalArgumentException("Invalid TLS password source");
                 try {
                     var listener=SecureTransport.bind(InetAddress.getByName(host),port,
-                            getDataFolder().toPath().resolve("web-tls.p12"),password,
-                            getConfig().getString("tls.hostname", ""));
-                    server=new ReadOnlyHttpServer(listener,this::route);
+                            getDataFolder().toPath().resolve("web-tls.p12"),password,hostname);
+                    server=localRuntime==null ? new ReadOnlyHttpServer(listener,this::route)
+                            : new ReadOnlyHttpServer(listener,this::route,localRuntime.forum,localRuntime.login,
+                                    localRuntime.session,localRuntime.feedback,ReadOnlyHttpServer.LIFETIME_MILLIS,3000);
                 } finally { java.util.Arrays.fill(password, '\0'); }
             } else server=new ReadOnlyHttpServer(InetAddress.getByName(host),port,this::route);
             server.start();
@@ -84,7 +96,8 @@ public final class WebPlugin extends JavaPlugin {
                 news = Executors.newSingleThreadScheduledExecutor(r -> ReadOnlyHttpServer.daemon(r,"chrdk-web-news"));
                 news.scheduleWithFixedDelay(releases::refresh, 0, 10, TimeUnit.MINUTES);
             } else releases.disable();
-            getLogger().warning("CHRDK_Web read-only started on "+host+":"+port+" ("+(useTls?"HTTPS":"HTTP")+"). No login or posting. Monitor server resources.");
+            if (localRuntime==null) getLogger().warning("CHRDK_Web read-only started on "+host+":"+port+" ("+(useTls?"HTTPS":"HTTP")+"). No login or posting. Monitor server resources.");
+            else getLogger().warning("Local Core/Web test running on loopback HTTPS. Never expose it or use real accounts.");
         } catch (Exception error) {
             closeResources();
             getLogger().severe("CHRDK_Web did not start: " + error.getMessage());
@@ -106,6 +119,7 @@ public final class WebPlugin extends JavaPlugin {
         releases.disable();
         if (server != null) { server.close(); server = null; }
         if (news != null) { news.shutdownNow(); news = null; }
+        if (localRuntime != null) { localRuntime.close(); localRuntime = null; }
         if (community != null) { try { community.close(); } catch (IOException e) { getLogger().warning("Could not close community storage"); } community = null; }
     }
 }

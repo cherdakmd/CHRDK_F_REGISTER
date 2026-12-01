@@ -2,5 +2,6 @@ name: CHRDK_Web
 version: ${version}
 main: ru.cherdakmd.chrdkweb.WebPlugin
 api-version: '26.3'
+softdepend: [CHRDK_Core]
 author: cherdakmd
 description: "Экспериментальная ОБТ сайта CHRDK только для чтения"

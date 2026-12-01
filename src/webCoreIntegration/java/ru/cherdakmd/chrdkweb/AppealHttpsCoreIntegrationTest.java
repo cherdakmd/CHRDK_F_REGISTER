@@ -23,28 +23,28 @@ import static org.junit.jupiter.api.Assertions.*;
 /** Isolated HTTPS/Core exercise. Neither the fixture nor its blocking fence is production. */
 class AppealHttpsCoreIntegrationTest {
     @TempDir Path root;
-    private static final String HOST="site.example.test", ORIGIN="https://site.example.test", SECRET="JBSWY3DPEHPK3PXP";
-    private static final char[] PASS="unit-test-pass".toCharArray();
+    static final String HOST="site.example.test", ORIGIN="https://site.example.test", SECRET="JBSWY3DPEHPK3PXP";
+    static final char[] PASS="unit-test-pass".toCharArray();
     private static final long NOW=1_800_000_000_000L;
 
-    private record Cookie(String value,String csrf) { }
-    private static String body(String response) { return response.substring(response.indexOf("\r\n\r\n")+4); }
-    private static String raw(String path,String json,Cookie cookie) {
+    record Cookie(String value,String csrf) { }
+    static String body(String response) { return response.substring(response.indexOf("\r\n\r\n")+4); }
+    static String raw(String path,String json,Cookie cookie) {
         byte[] data=json.getBytes(StandardCharsets.UTF_8);
         return "POST "+path+" HTTP/1.1\r\nHost: "+HOST+"\r\nOrigin: "+ORIGIN+"\r\nContent-Type: application/json\r\n"+
                 (cookie==null ? "" : "Cookie: "+cookie.value()+"\r\nX-CSRF-Token: "+cookie.csrf()+"\r\n")+
                 "Content-Length: "+data.length+"\r\n\r\n"+json;
     }
-    private static Cookie cookie(String response) {
+    static Cookie cookie(String response) {
         var csrf=JsonParser.parseString(body(response)).getAsJsonObject().get("csrf").getAsString();
         for (String line:response.split("\r\n"))
             if (line.startsWith("Set-Cookie: ")) return new Cookie(line.substring("Set-Cookie: ".length()).split(";",2)[0],csrf);
         throw new AssertionError("Missing cookie");
     }
-    private static String login(String password,String code) {
+    static String login(String password,String code) {
         return "{\"name\":\"Alice\",\"password\":\""+password+"\",\"totp\":\""+code+"\",\"remember\":false}";
     }
-    private static KeyStore keys(Path file) throws Exception {
+    static KeyStore keys(Path file) throws Exception {
         String tool=Path.of(System.getProperty("java.home"),"bin","keytool").toString();
         var process=new ProcessBuilder(tool,"-genkeypair","-alias","test","-keyalg","RSA","-keysize","2048",
                 "-validity","3","-dname","CN="+HOST,"-ext","SAN=dns:"+HOST,"-storetype","PKCS12",
@@ -55,7 +55,7 @@ class AppealHttpsCoreIntegrationTest {
         try { Files.setPosixFilePermissions(file,PosixFilePermissions.fromString("rw-------")); } catch (UnsupportedOperationException ignored) { }
         var keys=KeyStore.getInstance("PKCS12"); try (var in=Files.newInputStream(file)) { keys.load(in,PASS); } return keys;
     }
-    private static String send(SSLContext context,int port,String request) throws Exception {
+    static String send(SSLContext context,int port,String request) throws Exception {
         var raw=new Socket(InetAddress.getLoopbackAddress(),port);
         try (var socket=(SSLSocket)context.getSocketFactory().createSocket(raw,HOST,port,true)) {
             socket.setSoTimeout(5000); var options=socket.getSSLParameters(); options.setEndpointIdentificationAlgorithm("HTTPS"); socket.setSSLParameters(options);
