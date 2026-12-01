@@ -1,0 +1,109 @@
+name: Complete RC64 prerelease
+# One-shot prerelease requested by the owner. No deployment or user data;
+# Fishing is extracted unchanged from the pinned historical archive.
+on:
+  push:
+    branches: ['arena/a18c6cc7-chrdk-f-register']
+    paths: ['.github/workflows/complete-prerelease-rc64.yml']
+permissions:
+  contents: write
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: 2.0.26-rc.64
+      TAG: complete-2.0.26-rc.64
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.1'
+          extensions: curl
+          coverage: none
+      - name: Build and test gameplay and Web plugins
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          {
+            python3 -m unittest discover -s .github/scripts -p 'test_prepare*prerelease.py' -v
+            python3 .github/scripts/prepare_papi.py
+            ./gradlew --no-daemon --no-configuration-cache -Pplugin_version="$VERSION" \
+              -Pchrdk.papiJar=build/dependencies/PlaceholderAPI-2.12.3.jar \
+              build fishingRecoveryTest webCoreIntegrationTest
+            ./gradlew -p web --no-daemon --no-configuration-cache clean test jar
+          } 2>&1 | tee build/release-build.log
+      - name: Rehearse unchanged historical Fishing with new gameplay and Web
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            gh release download fishing-horizons-2.0.26-rc.63 --repo cherdakmd/CHRDK_F_REGISTER \
+              --pattern 'chrdk-closed-server-2.0.26-rc.63.zip' --dir build
+            echo '5b10f8720806077671b4317cd16a2fde9795bb210a236513186baad0a1c1a6e4  deliverables/chrdk-web-0.3.3-dev.jar' | sha256sum -c -
+            curl --fail --location --retry 3 --max-time 180 https://api.purpurmc.org/v2/purpur/26.3/2658/download -o build/purpur.jar
+            echo '54eae68933789d1f984d7ba29fe4b01d  build/purpur.jar' | md5sum -c -
+            curl --fail --location --retry 3 --max-time 120 https://download.luckperms.net/1678/bukkit/loader/LuckPerms-Bukkit-5.5.91.jar -o build/LuckPerms.jar
+            echo '2a6834c51830b133ec8763703391b20240f7a3b4748746503251a45d70cf1b39  build/LuckPerms.jar' | sha256sum -c -
+            python3 .github/scripts/mixed_bundle_diagnostic.py --server-jar build/purpur.jar \
+              --old-bundle build/chrdk-closed-server-2.0.26-rc.63.zip --old-web-jar deliverables/chrdk-web-0.3.3-dev.jar \
+              --luckperms-jar build/LuckPerms.jar --candidate-web-jar web/build/libs/chrdk-web-0.3.4-dev.jar --logs build/mixed-bundle-smoke --accept-eula
+            python3 .github/scripts/extract_legacy_core.py build/chrdk-closed-server-2.0.26-rc.63.zip build/legacy-core.jar
+            GSON=$(find "$HOME/.gradle/caches/modules-2/files-2.1/com.google.code.gson/gson" -name 'gson-*.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar' -type f -print -quit)
+            test -n "$GSON"
+            python3 .github/scripts/local_core_web_smoke.py --server-jar build/purpur.jar --core-jar "build/libs/chrdk-core-${VERSION}.jar" \
+              --web-jar web/build/libs/chrdk-web-0.3.4-dev.jar --logs build/legacy-migration-smoke --accept-eula \
+              --legacy-core-jar build/legacy-core.jar --legacy-web-jar deliverables/chrdk-web-0.3.3-dev.jar \
+              --gson-jar "$GSON" --legacy-live --legacy-luckperms-jar build/LuckPerms.jar
+          } 2>&1 | tee build/release-smoke.log
+      - name: Package complete RC with unchanged Fishing and experimental Web
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/prepare_complete_prerelease.py build/complete-rc "$GITHUB_SHA" \
+            build/chrdk-closed-server-2.0.26-rc.63.zip web/build/libs/chrdk-web-0.3.4-dev.jar
+          (cd build/complete-rc && sha256sum -c SHA256SUMS.txt)
+          unzip -t "build/complete-rc/chrdk-complete-${VERSION}.zip"
+      - name: Publish clearly labelled prerelease after all checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'Release already exists; will not replace it' >&2; exit 1
+          fi
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            echo 'Tag already exists; will not replace it' >&2; exit 1
+          fi
+          cat > build/release-notes.md <<'EOF'
+          Предварительный выпуск полного комплекта CHRDK для Purpur 26.3 / Java 25, не стабильный релиз.
+
+          В архиве новые Core и игровые модули RC.64, Web 0.3.4-dev и Fishing RC.63. Fishing побайтово извлечена из опубликованного RC.63 и не пересобиралась; совпадение с конкретным файлом на сервере не проверено. VK/MAX не включены.
+
+          Новый Web остаётся экспериментальным: публичные вход, запись и мост не готовы. Стандартный режим только для чтения; локальный тестовый режим нельзя включать на рабочем сервере. Схема данных Web может оказаться несовместимой со старым JAR.
+
+          Автотесты и синтетические запуски с Fishing RC.63 и LuckPerms 5.5.91 прошли; Core предупреждает о смешанных версиях. Реальные данные, конфигурация и игровой процесс сервера не проверены. При замене плагинов необходима проверенная согласованная копия всех данных и план восстановления. VK как второй фактор больше не проверяется; аккаунты без TOTP останутся без второго фактора.
+          EOF
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease \
+            --title "CHRDK полный комплект $VERSION — предварительный выпуск" --notes-file build/release-notes.md \
+            "build/complete-rc/chrdk-complete-${VERSION}.zip" build/complete-rc/SHA256SUMS.txt build/complete-rc/manifest.json
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,assets \
+            --jq '(.isDraft and .isPrerelease and ([.assets[].name] | sort) == (["chrdk-complete-2.0.26-rc.64.zip","SHA256SUMS.txt","manifest.json"] | sort))' | grep -Fx true
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,isDraft,isPrerelease,assets --jq '{url,isDraft,isPrerelease,assets:[.assets[].name]}'
+      - name: Surface diagnostics on failure
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          for p in (Path('build/release-build.log'),Path('build/release-smoke.log')):
+              if p.exists():
+                  s=p.read_text(errors='replace')[-3000:].replace('%','%25').replace('\r','%0D').replace('\n','%0A')
+                  print(f'::error title={p.name}::{s}')
+          PY

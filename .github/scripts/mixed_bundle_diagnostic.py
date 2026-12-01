@@ -6,6 +6,9 @@ files and never accepts a server directory or accesses the owner's files.
 """
 import argparse
 import hashlib
+import http.client
+import json
+import socket
 import os
 from pathlib import Path
 import re
@@ -45,11 +48,13 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     for name in ('server-jar','old-bundle','old-web-jar','luckperms-jar','logs'):
         parser.add_argument('--'+name,type=Path,required=True)
+    parser.add_argument('--candidate-web-jar',type=Path,help='test the newly built Web instead of the historical Web')
     parser.add_argument('--accept-eula',action='store_true')
     args=parser.parse_args()
     if not args.accept_eula: parser.error('Explicit EULA acceptance required')
     for path in (args.server_jar,args.old_web_jar,args.luckperms_jar):
         if path.is_symlink() or not path.is_file(): parser.error('JAR must be a regular file')
+    if args.candidate_web_jar and (args.candidate_web_jar.is_symlink() or not args.candidate_web_jar.is_file()): parser.error('Candidate Web must be a regular JAR')
     if hashlib.sha256(args.old_web_jar.read_bytes()).hexdigest()!=WEB_SHA256:
         parser.error('Historical Web hash mismatch')
     modules=re.findall(r"^include\s+['\"]([^'\"]+)['\"]",(ROOT/'settings.gradle').read_text(),re.M)
@@ -64,7 +69,12 @@ def main():
             if jar.is_symlink() or not jar.is_file(): raise ValueError('Missing candidate JAR: '+str(jar))
             shutil.copyfile(jar,plugins/jar.name)
         extract_old(args.old_bundle,plugins)
-        shutil.copyfile(args.old_web_jar,plugins/'historical-web.jar')
+        shutil.copyfile(args.candidate_web_jar if args.candidate_web_jar else args.old_web_jar,plugins/'web.jar')
+        if args.candidate_web_jar:
+            with socket.socket() as sock:
+                sock.bind(('127.0.0.1',0)); web_port=sock.getsockname()[1]
+            folder=plugins/'CHRDK_Web'; folder.mkdir()
+            (folder/'config.yml').write_text(f"enabled: true\nhost: '127.0.0.1'\nport: {web_port}\npublic-read-only: false\ntls:\n  enabled: false\nnews:\n  github-enabled: false\n")
         shutil.copyfile(args.luckperms_jar,plugins/'luckperms.jar')
         (work/'eula.txt').write_text('eula=true\n')
         (work/'server.properties').write_text('server-ip=127.0.0.1\nserver-port=0\nonline-mode=true\nenable-rcon=false\nenable-query=false\nenable-status=false\nmax-players=1\nview-distance=3\nsimulation-distance=3\nlevel-name=synthetic-mixed-test\n')
@@ -74,6 +84,13 @@ def main():
             if not any('[LuckPerms]' in line and 'Successfully enabled' in line for line in lines): raise RuntimeError('LuckPerms did not complete enable')
             if not any('CHRDK_Fishing DEV:' in line for line in lines): raise RuntimeError('Historical Fishing did not complete enable')
             if not any('КОМПЛЕКТ CHRDK СМЕШАННЫХ ВЕРСИЙ' in line for line in lines): raise RuntimeError('Expected mixed-version warning is absent')
+            if args.candidate_web_jar:
+                if not any('CHRDK_Web read-only started on' in line for line in lines): raise RuntimeError('Candidate Web did not start read-only')
+                conn=http.client.HTTPConnection('127.0.0.1',web_port,timeout=10)
+                try:
+                    conn.request('GET','/api/forum'); response=conn.getresponse()
+                    if response.status!=200 or json.loads(response.read()).get('topics')!=[]: raise RuntimeError('Candidate Web forum unavailable')
+                finally: conn.close()
         for i in (1,2):
             run_once(work,os.environ.get('JAVA','java'),logs/f'mixed-{i}.log',expected,600,check)
     print('Synthetic mixed-version startup diagnostic passed; mixed versions remain UNSUPPORTED, no gameplay, data migration or production authorization.')
