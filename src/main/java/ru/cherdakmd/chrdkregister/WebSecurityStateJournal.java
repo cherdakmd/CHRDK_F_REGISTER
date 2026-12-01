@@ -104,7 +104,13 @@ final class WebSecurityStateJournal implements AutoCloseable {
         if (next.equals(state)) return;
         byte[] bytes=encode(next,sequence+1); Path temp=null;
         try {
-            temp=Files.createTempFile(directory,".security-state-",".tmp"); restrict(temp,false);
+            try {
+                temp=Files.createTempFile(directory,".security-state-",".tmp",
+                        PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+            } catch (UnsupportedOperationException unavailable) {
+                temp=Files.createTempFile(directory,".security-state-",".tmp");
+            }
+            restrict(temp,false);
             try (var channel=FileChannel.open(temp,StandardOpenOption.WRITE,StandardOpenOption.TRUNCATE_EXISTING,LinkOption.NOFOLLOW_LINKS)) {
                 writeFully(channel,bytes); channel.force(true);
             }
@@ -128,16 +134,23 @@ final class WebSecurityStateJournal implements AutoCloseable {
         }
     }
     private void writeInitial(byte[] bytes) throws IOException {
-        try (var channel=FileChannel.open(file,StandardOpenOption.CREATE_NEW,StandardOpenOption.WRITE,LinkOption.NOFOLLOW_LINKS)) {
-            restrict(file,false); writeFully(channel,bytes); channel.force(true);
+        createPrivate(file);
+        try (var channel=FileChannel.open(file,StandardOpenOption.WRITE,LinkOption.NOFOLLOW_LINKS)) {
+            writeFully(channel,bytes); channel.force(true);
         }
         forceDirectory();
     }
     private void writeReady() throws IOException {
-        try (var channel=FileChannel.open(marker,StandardOpenOption.CREATE_NEW,StandardOpenOption.WRITE,LinkOption.NOFOLLOW_LINKS)) {
-            restrict(marker,false); writeFully(channel,READY); channel.force(true);
+        createPrivate(marker);
+        try (var channel=FileChannel.open(marker,StandardOpenOption.WRITE,LinkOption.NOFOLLOW_LINKS)) {
+            writeFully(channel,READY); channel.force(true);
         }
         forceDirectory();
+    }
+    private static void createPrivate(Path path) throws IOException {
+        try { Files.createFile(path,PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------"))); }
+        catch (UnsupportedOperationException unavailable) { Files.createFile(path); }
+        restrict(path,false);
     }
     private static void writeFully(FileChannel channel,byte[] bytes) throws IOException {
         var buf=ByteBuffer.wrap(bytes); while (buf.hasRemaining()) if (channel.write(buf)<=0) throw new IOException("Incomplete security checkpoint");
