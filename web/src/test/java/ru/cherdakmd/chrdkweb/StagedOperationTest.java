@@ -16,9 +16,9 @@ class StagedOperationTest {
     @Test void topicAndPrivateFeedbackStayInvisibleUntilCommitAndSurviveRestart() throws Exception {
         String topic,ticket;
         try (var store=new CommunityStore(root)) {
-            try (var staged=store.stageOperation(() -> store.createTopic(alice,CommunityStore.Category.IDEAS,"Topic", "Body"))) {
-                assertFalse(store.publicJson().contains("Topic"));
-                assertFalse(staged.toString().contains("Topic"));
+            try (var staged=store.stageOperation(() -> store.createTopic(alice,CommunityStore.Category.IDEAS,"Unique staged title", "Body"))) {
+                assertFalse(store.publicJson().contains("Unique staged title"));
+                assertFalse(staged.toString().contains("Unique staged title"));
                 topic=staged.commit(); assertThrows(IOException.class,staged::commit);
             }
             try (var staged=store.stageOperation(() -> store.addFeedback(alice,"Private message"))) {
