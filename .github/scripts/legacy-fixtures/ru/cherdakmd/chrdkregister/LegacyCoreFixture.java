@@ -14,6 +14,10 @@ public final class LegacyCoreFixture {
                     || !store.verifyPassword("Bob","synthetic-bob-secret")
                     || store.verifyPassword("Alice","incorrect") || store.statsSnapshot(System.currentTimeMillis()).totpEnabled()!=1)
                 throw new IllegalStateException("Historical restored credentials not intact");
+            long now=System.currentTimeMillis();
+            String code=TotpService.generateCode("JBSWY3DPEHPK3PXP",now);
+            if (!store.verifyTotp("Bob",code,now,1) || store.verifyTotp("Bob",code,now,1))
+                throw new IllegalStateException("Historical restored TOTP verification failed");
             return;
         }
         long now=System.currentTimeMillis();

@@ -89,8 +89,12 @@ def setup_legacy_snapshot(work, core, web, legacy_core_jar, legacy_web_jar, gson
         # Back up the entire synthetic Core/Web plugin directories and historical JARs,
         # only after a graceful stop. This is not a production transaction.
         backup=work/'legacy-server-backup'; backup.mkdir()
-        shutil.copytree(core,backup/'CHRDK_Core'); shutil.copytree(web,backup/'CHRDK_Web')
-        shutil.copyfile(work/'plugins/core.jar',backup/'core.jar'); shutil.copyfile(work/'plugins/web.jar',backup/'web.jar')
+        for directory in ('CHRDK_Core','CHRDK_Web','LuckPerms'):
+            source=work/'plugins'/directory
+            if source.exists(): shutil.copytree(source,backup/directory)
+        for name in ('core.jar','web.jar','luckperms.jar'):
+            source=work/'plugins'/name
+            if source.exists(): shutil.copyfile(source,backup/name)
     data=old_core/'data.json'; original=data.read_bytes(); checksum=data.with_name('data.json.sha256').read_bytes()
     parsed=json.loads(original); accounts=parsed.get('accounts',{})
     if set(accounts)!={'alice','bob'} or any('webAccountId' in item for item in accounts.values()) or not accounts['bob'].get('totpSecret'):
@@ -323,16 +327,27 @@ def main():
         exercise_migration_guard(work,java,logs,port)
         exercise_guarded_launch(work,java,logs)
         if args.legacy_live:
-            # Restore the whole pre-upgrade synthetic set and its old JARs, not only selected JSON.
+            # Restore the saved synthetic plugin directories and JARs, not only selected JSON.
             # This deliberately discards post-upgrade synthetic writes and is NOT production recovery.
             backup=work/'legacy-server-backup'
-            shutil.rmtree(core); shutil.rmtree(web)
-            shutil.copytree(backup/'CHRDK_Core',core); shutil.copytree(backup/'CHRDK_Web',web)
-            shutil.copyfile(backup/'core.jar',plugins/'core.jar'); shutil.copyfile(backup/'web.jar',plugins/'web.jar')
-            for directory in ('CHRDK_Core','CHRDK_Web'):
-                for source in (backup/directory).rglob('*'):
-                    if source.is_file() and (plugins/directory/source.relative_to(backup/directory)).read_bytes()!=source.read_bytes():
-                        raise RuntimeError('Synthetic rollback does not match the saved plugin set')
+            for directory in ('CHRDK_Core','CHRDK_Web','LuckPerms'):
+                target=plugins/directory; saved=backup/directory
+                if target.exists(): shutil.rmtree(target)
+                if saved.exists(): shutil.copytree(saved,target)
+            for name in ('core.jar','web.jar','luckperms.jar'):
+                if (backup/name).exists(): shutil.copyfile(backup/name,plugins/name)
+            for directory in ('CHRDK_Core','CHRDK_Web','LuckPerms'):
+                saved=backup/directory; target=plugins/directory
+                if not saved.exists():
+                    if target.exists(): raise RuntimeError('Unexpected restored synthetic plugin directory')
+                    continue
+                expected={p.relative_to(saved) for p in saved.rglob('*') if p.is_file()}
+                actual={p.relative_to(target) for p in target.rglob('*') if p.is_file()}
+                if expected!=actual or any((saved/p).read_bytes()!=(target/p).read_bytes() for p in expected):
+                    raise RuntimeError('Synthetic rollback does not match the saved plugin set')
+            for name in ('core.jar','web.jar','luckperms.jar'):
+                if (backup/name).exists() and (backup/name).read_bytes()!=(plugins/name).read_bytes():
+                    raise RuntimeError('Synthetic rollback JAR mismatch')
             os.environ.pop('JAVA_TOOL_OPTIONS',None)
             restored_port=int(next(line.split(':',1)[1] for line in (web/'config.yml').read_text().splitlines() if line.startswith('port:')))
             def check_restored(lines):
