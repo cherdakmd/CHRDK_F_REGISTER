@@ -2,7 +2,7 @@ name: Historical reference diagnostic (not a release)
 on:
   push:
     branches: ['arena/**']
-    paths: ['.github/workflows/legacy-reference-diagnostic.yml', '.github/scripts/local_core_web_smoke.py', '.github/scripts/legacy-fixtures/**', '.github/scripts/extract_legacy_core.py']
+    paths: ['.github/workflows/legacy-reference-diagnostic.yml', '.github/scripts/local_core_web_smoke.py', '.github/scripts/legacy-fixtures/**', '.github/scripts/extract_legacy_core.py', '.github/scripts/mixed_bundle_diagnostic.py']
   workflow_dispatch:
 permissions:
   contents: read
@@ -54,17 +54,20 @@ jobs:
             python3 .github/scripts/local_core_web_smoke.py --server-jar build/purpur.jar --core-jar build/libs/chrdk-core-2.0.26-rc.64.jar \
               --web-jar web/build/libs/chrdk-web-0.3.4-dev.jar --logs build/legacy-migration-smoke --accept-eula \
               --legacy-core-jar build/legacy-core.jar --legacy-web-jar deliverables/chrdk-web-0.3.3-dev.jar --gson-jar "$GSON" --legacy-live --legacy-luckperms-jar build/LuckPerms.jar
+            python3 .github/scripts/mixed_bundle_diagnostic.py --server-jar build/purpur.jar \
+              --old-bundle build/chrdk-closed-server-2.0.26-rc.63.zip --old-web-jar deliverables/chrdk-web-0.3.3-dev.jar \
+              --luckperms-jar build/LuckPerms.jar --logs build/mixed-bundle-smoke --accept-eula
           } 2>&1 | tee build/legacy-run.log
       - name: Surface reference diagnostics
         if: always()
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          for p in (Path('build/reference.log'),Path('build/legacy-run.log'),*sorted(Path('build/legacy-migration-smoke').glob('historical*.log'))):
+          for p in (Path('build/reference.log'),Path('build/legacy-run.log'),*sorted(Path('build/legacy-migration-smoke').glob('historical*.log')),*sorted(Path('build/mixed-bundle-smoke').glob('mixed*.log'))):
               if p.exists():
                   s=p.read_text(errors='replace')[-3000:].replace('%','%25').replace('\r','%0D').replace('\n','%0A')
                   print(f'::notice title={p.name}::{s}')
-                  if p.name.startswith('historical'):
+                  if p.name.startswith(('historical','mixed-')):
                       lines=p.read_text(errors='replace').splitlines()
                       i=next((i for i,line in enumerate(lines) if 'Error occurred while enabling' in line or 'Could not load' in line),None)
                       if i is not None:
