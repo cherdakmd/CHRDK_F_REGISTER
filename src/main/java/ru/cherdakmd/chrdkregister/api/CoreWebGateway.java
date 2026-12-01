@@ -20,9 +20,9 @@ public interface CoreWebGateway {
     boolean valid(Evidence evidence,Principal principal);
     /** Opaque snapshot of current role and storage health, never supplied by a browser. */
     interface RoleEvidence { boolean moderator(); }
-    /** Call only inside underCoreFence after authenticating the session. Null means unavailable. */
+    /** Call only inside underRoleFence after authenticating the session. Null means unavailable. */
     RoleEvidence role(Principal principal);
-    /** Revalidate the exact snapshot inside underCoreFence immediately before commit. */
+    /** Revalidate the exact snapshot inside underRoleFence immediately before commit. */
     boolean roleValid(RoleEvidence evidence, Principal principal);
     /**
      * Loopback integration only. Serializes the callback with Core mutations.
@@ -30,4 +30,6 @@ public interface CoreWebGateway {
      * needed before exposing this beyond an isolated test environment.
      */
     <T> T underCoreFence(Callable<T> operation) throws Exception;
+    /** Like underCoreFence, also serializing with moderator role changes. */
+    <T> T underRoleFence(Callable<T> operation) throws Exception;
 }

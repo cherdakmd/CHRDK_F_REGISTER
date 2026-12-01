@@ -40,7 +40,7 @@ final class LocalWebRuntime implements AutoCloseable {
             }
         });
         feedback=new FeedbackActionApi(store,policy,(token,csrf,operation) -> {
-            var current=core.underCoreFence(() -> {
+            var current=core.underRoleFence(() -> {
                 synchronized (sessions) {
                     var principal=authorizeInsideFence(token,csrf);
                     if (principal==null) return null;
@@ -53,7 +53,7 @@ final class LocalWebRuntime implements AutoCloseable {
             var actor=new CommunityStore.Actor(new CommunityStore.Identity(principal.accountId(),principal.playerName()),current.role().moderator());
             try (var draft=store.stageOperation(() -> operation.apply(actor))) {
                 stagedHook.run();
-                return core.underCoreFence(() -> {
+                return core.underRoleFence(() -> {
                     synchronized (sessions) {
                         var latest=authorizeInsideFence(token,csrf);
                         return principal.equals(latest) && core.roleValid(current.role(),corePrincipal(latest)) ? draft.commit() : null;

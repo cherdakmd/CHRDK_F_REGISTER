@@ -134,8 +134,11 @@ final class LocalCoreWebGateway implements CoreWebGateway, AutoCloseable {
     }
     @Override public <T> T underCoreFence(Callable<T> operation) throws Exception {
         Objects.requireNonNull(operation);
-        // Same order as ModerationStore.save(): store -> moderation storage -> ledger.
-        // This serializes local test commits with role removal as well as credentials.
+        synchronized (store) { return closed ? null : operation.call(); }
+    }
+    @Override public <T> T underRoleFence(Callable<T> operation) throws Exception {
+        Objects.requireNonNull(operation);
+        // Same order as ModerationStore.save(): registration -> moderation storage -> ledger.
         synchronized (store) { synchronized (moderationStore) { synchronized (moderation) {
             return closed ? null : operation.call();
         } } }
