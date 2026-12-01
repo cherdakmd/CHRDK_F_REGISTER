@@ -35,14 +35,19 @@ jobs:
       - name: Install isolated browser test dependencies
         run: npm ci --prefix web --ignore-scripts --no-audit --no-fund
       - name: Test candidate verifier and offline Fishing checks
+        shell: bash
         run: |
-          python3 -m unittest discover -s .github/scripts -p 'test_prepare_combined_candidate.py' -v
-          python3 -m unittest discover -s .github/scripts -p 'test_purpur_smoke.py' -v
-          python3 -m unittest discover -s .github/scripts -p 'test_local_core_web_smoke.py' -v
-          python3 -m unittest discover -s .github/scripts -p 'test_verify_fishing_bundle.py' -v
-          python3 -m unittest discover -s fishing/tests -p 'test_*.py' -v
-          python3 -m unittest discover -s custom-items/tests -p 'test_*.py' -v
-          python3 .github/scripts/prepare_papi.py
+          set -o pipefail
+          mkdir -p build
+          {
+            python3 -m unittest discover -s .github/scripts -p 'test_prepare_combined_candidate.py' -v
+            python3 -m unittest discover -s .github/scripts -p 'test_purpur_smoke.py' -v
+            python3 -m unittest discover -s .github/scripts -p 'test_local_core_web_smoke.py' -v
+            python3 -m unittest discover -s .github/scripts -p 'test_verify_fishing_bundle.py' -v
+            python3 -m unittest discover -s fishing/tests -p 'test_*.py' -v
+            python3 -m unittest discover -s custom-items/tests -p 'test_*.py' -v
+            python3 .github/scripts/prepare_papi.py
+          } 2>&1 | tee build/preflight.log
       - name: Build core and test isolated web and bank recovery integrations
         shell: bash
         run: |
@@ -62,6 +67,10 @@ jobs:
                   for failure in case.findall('failure') + case.findall('error'):
                       text=(failure.text or failure.get('message','failure'))[:6000].replace('%','%25').replace('\n','%0A').replace('\r','%0D')
                       print(f'::error title={case.get("classname")}.{case.get("name")}::{text}')
+          preflight=Path('build/preflight.log')
+          if preflight.exists():
+              text=preflight.read_text(errors='replace')[-6000:].replace('%','%25').replace('\n','%0A').replace('\r','%0D')
+              print(f'::error title=Candidate preflight::{text}')
           log=Path('core-candidate.log')
           if log.exists():
               lines=log.read_text(errors='replace').splitlines()
