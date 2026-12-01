@@ -20,3 +20,5 @@ news:
 local-core-test:
   enabled: false
   origin: ''
+  # Только для изолированной проверки PHP-моста; сертификат web-proxy-client.pem.
+  proxy-enabled: false

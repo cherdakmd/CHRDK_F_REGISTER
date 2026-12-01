@@ -16,6 +16,7 @@ import time
 import uuid
 
 from purpur_smoke import run_once
+from local_proxy_web_smoke import prepare_proxy, exercise as exercise_proxy
 
 HOST='site.example.test'
 PASSWORD='synthetic-ci-only'
@@ -141,7 +142,18 @@ def main():
             run_once(work,java,logs/f'local-web-{number}.log',{'CHRDK_Core','CHRDK_Web'},600,lambda lines: check(lines,number==2))
             if (core/'local-web.setup-request').exists() or not (core/'local-web-state'/'local-web.ready').is_file():
                 raise RuntimeError('Local setup did not complete correctly')
-    print('Disposable Core/Web plugins: synthetic HTTPS login, forum, private appeal and restart passed.')
+        proxy_cert,proxy_key=prepare_proxy(web,work)
+        text=config.read_text()
+        text=replace_once(text,f"  origin: 'https://{HOST}:{port}'", "  origin: 'https://chrdk.space'")
+        text=replace_once(text,'  proxy-enabled: false','  proxy-enabled: true')
+        config.write_text(text)
+        def check_proxy(lines):
+            if not any('Local Core/Web proxy test running on loopback mTLS' in line for line in lines):
+                summary=' | '.join(line.strip() for line in lines if '[CHRDK_Web]' in line or 'Local Core/Web' in line)
+                raise RuntimeError('Web did not enable the proxy integration: '+summary[-3000:])
+            exercise_proxy(port,cert,proxy_cert,proxy_key)
+        run_once(work,java,logs/'local-web-proxy.log',{'CHRDK_Core','CHRDK_Web'},600,check_proxy)
+    print('Disposable Core/Web plugins: synthetic HTTPS and PHP/mTLS login, forum, private appeal and restart passed.')
 
 
 if __name__=='__main__':

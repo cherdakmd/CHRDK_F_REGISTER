@@ -15,4 +15,14 @@ class LocalWebPolicyTest {
         assertFalse(LocalWebPolicy.allows("127.0.0.1",true,"user@test.local",8443,"https://user@test.local:8443"));
         assertFalse(LocalWebPolicy.allows("127.0.0.1",true,"test.local",0,"https://test.local:0"));
     }
+    @Test void proxyTestStillRequiresLoopbackAndTlsButCanUseSiteOrigin() {
+        assertTrue(LocalWebPolicy.allowsProxy("127.0.0.1",true,8443,"https://site.example.test"));
+        assertTrue(LocalWebPolicy.allowsProxy("::1",true,8443,"https://site.example.test"));
+        assertFalse(LocalWebPolicy.allowsProxy("0.0.0.0",true,8443,"https://site.example.test"));
+        assertFalse(LocalWebPolicy.allowsProxy("127.0.0.1",false,8443,"https://site.example.test"));
+        assertFalse(LocalWebPolicy.allowsProxy("127.0.0.1",true,8443,"http://site.example.test"));
+        assertFalse(LocalWebPolicy.allowsProxy("127.0.0.1",true,8443,"https://site.example.test/path"));
+        assertFalse(LocalWebPolicy.allowsProxy("127.0.0.1",true,0,"https://site.example.test"));
+    }
+
 }

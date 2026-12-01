@@ -69,11 +69,16 @@ public final class WebPlugin extends JavaPlugin {
             if (getConfig().contains("local-core-test.enabled") && !getConfig().isBoolean("local-core-test.enabled"))
                 throw new IllegalArgumentException("Local Core test enabled must be a boolean");
             boolean localTest=getConfig().getBoolean("local-core-test.enabled",false);
+            if (getConfig().contains("local-core-test.proxy-enabled") && !getConfig().isBoolean("local-core-test.proxy-enabled"))
+                throw new IllegalArgumentException("Local proxy test enabled must be a boolean");
+            boolean proxyTest=getConfig().getBoolean("local-core-test.proxy-enabled",false);
+            if (proxyTest && !localTest) throw new IllegalArgumentException("Local proxy test requires local Core test");
             String hostname=getConfig().getString("tls.hostname", "");
             if (localTest) {
                 String origin=getConfig().getString("local-core-test.origin", "");
-                if (!LocalWebPolicy.allows(host,useTls,hostname,port,origin))
-                    throw new IllegalArgumentException("Core test requires loopback, TLS and a matching origin");
+                if (proxyTest ? !LocalWebPolicy.allowsProxy(host,useTls,port,origin)
+                              : !LocalWebPolicy.allows(host,useTls,hostname,port,origin))
+                    throw new IllegalArgumentException("Core test requires loopback, TLS and a valid origin");
                 Map<String,ReadOnlyHttpServer.Response> local=new HashMap<>();
                 for (var entry:LOCAL_FILES.entrySet()) {
                     String file=entry.getValue();
@@ -87,7 +92,8 @@ public final class WebPlugin extends JavaPlugin {
                     if (bytes.length>1_000_000) throw new IOException("Local test website asset too large");
                     local.put(entry.getKey(),new ReadOnlyHttpServer.Response(200,mime,bytes));
                 }
-                localAssets=Map.copyOf(local);
+                // The direct test page is intentionally not exposed over the proxy route.
+                if (!proxyTest) localAssets=Map.copyOf(local);
                 localRuntime=LocalWebBootstrap.open(this,community,origin);
             }
             if (useTls) {
@@ -101,11 +107,24 @@ public final class WebPlugin extends JavaPlugin {
                     password=TlsPasswordFile.read(getDataFolder().toPath());
                 } else throw new IllegalArgumentException("Invalid TLS password source");
                 try {
-                    var listener=SecureTransport.bind(InetAddress.getByName(host),port,
-                            getDataFolder().toPath().resolve("web-tls.p12"),password,hostname);
-                    server=localRuntime==null ? new ReadOnlyHttpServer(listener,this::route)
-                            : new ReadOnlyHttpServer(listener,this::route,localRuntime.forum,localRuntime.login,
-                                    localRuntime.session,localRuntime.feedback,ReadOnlyHttpServer.LIFETIME_MILLIS,3000);
+                    if (proxyTest) {
+                        var proxyCertificate=ProxyCertificateFile.read(directory);
+                        var listener=SecureTransport.bindProxyTest(InetAddress.getByName(host),port,
+                                directory.resolve("web-tls.p12"),password,hostname,null,proxyCertificate);
+                        try {
+                            server=new ReadOnlyHttpServer(listener,this::route,localRuntime.forum,localRuntime.login,
+                                    localRuntime.session,localRuntime.feedback,proxyCertificate,ReadOnlyHttpServer.LIFETIME_MILLIS,3000);
+                        } catch (Exception | Error error) {
+                            try { listener.close(); } catch (IOException suppressed) { error.addSuppressed(suppressed); }
+                            throw error;
+                        }
+                    } else {
+                        var listener=SecureTransport.bind(InetAddress.getByName(host),port,
+                                directory.resolve("web-tls.p12"),password,hostname);
+                        server=localRuntime==null ? new ReadOnlyHttpServer(listener,this::route)
+                                : new ReadOnlyHttpServer(listener,this::route,localRuntime.forum,localRuntime.login,
+                                        localRuntime.session,localRuntime.feedback,ReadOnlyHttpServer.LIFETIME_MILLIS,3000);
+                    }
                 } finally { java.util.Arrays.fill(password, '\0'); }
             } else server=new ReadOnlyHttpServer(InetAddress.getByName(host),port,this::route);
             server.start();
@@ -115,6 +134,7 @@ public final class WebPlugin extends JavaPlugin {
                 news.scheduleWithFixedDelay(releases::refresh, 0, 10, TimeUnit.MINUTES);
             } else releases.disable();
             if (localRuntime==null) getLogger().warning("CHRDK_Web read-only started on "+host+":"+port+" ("+(useTls?"HTTPS":"HTTP")+"). No login or posting. Monitor server resources.");
+            else if (proxyTest) getLogger().warning("Local Core/Web proxy test running on loopback mTLS. Never expose it or use real accounts.");
             else getLogger().warning("Local Core/Web test running on loopback HTTPS. Never expose it or use real accounts.");
         } catch (Exception error) {
             closeResources();
