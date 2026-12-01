@@ -101,8 +101,27 @@ class OfflineCommunityIdentityIntegrationTest {
         String result=run(0,"python3","tools/web_identity/prepare_ticket_reassignment.py",source.toString(),candidate.toString(),web.toString(),reviewFile.toString(),output.toString());
         assertTrue(result.contains("NOT INSTALLED")); assertFalse(result.contains("Synthetic confidential"));
         assertArrayEquals(raw,Files.readAllBytes(source)); assertArrayEquals(before,Files.readAllBytes(community));
+        // The transaction helper is called only from this synthetic test. Its gate
+        // is a model, not connected to real plugin startup or production recovery.
+        Path rehearsal=root.resolve("synthetic-transaction"); Files.createDirectory(rehearsal);
+        String transaction="""
+                import sys
+                from pathlib import Path
+                sys.path.insert(0,'tools/web_identity')
+                from rehearse_install_recovery import make_fixture, prepare_and_install
+                root, source, core, community, web = map(Path,sys.argv[1:])
+                make_fixture(root)
+                (root/'core/data.json').write_bytes(source.read_bytes())
+                (root/'core/data.json.sha256').write_bytes(source.with_name('data.json.sha256').read_bytes())
+                (root/'web/community.json').write_bytes(community.read_bytes())
+                prepare_and_install(root,updates=(core.joinpath('data.json').read_bytes(),
+                    core.joinpath('data.json.sha256').read_bytes(),web.joinpath('community.json').read_bytes()))
+                """;
+        run(0,"python3","-c",transaction,rehearsal.toString(),source.toString(),candidate.toString(),community.toString(),output.toString());
+        assertArrayEquals(Files.readAllBytes(candidate.resolve("data.json")),Files.readAllBytes(rehearsal.resolve("core/data.json")));
+        assertFalse(Files.exists(rehearsal.resolve("migration.blocked")));
         Path isolated=root.resolve("isolated-community"); Files.createDirectory(isolated);
-        Files.copy(output.resolve("community.json"),isolated.resolve("community.json"));
+        Files.copy(rehearsal.resolve("web/community.json"),isolated.resolve("community.json"));
         for (int attempt=0;attempt<2;attempt++) try (var store=new CommunityStore(isolated)) {
             var alice=new CommunityStore.Actor(new CommunityStore.Identity(newId,"Alice"),false);
             var bob=new CommunityStore.Actor(new CommunityStore.Identity(bobId,"Bob"),false);
