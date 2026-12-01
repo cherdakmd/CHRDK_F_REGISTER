@@ -41,6 +41,7 @@ final class ReadOnlyHttpServer implements AutoCloseable {
     private final WebLoginApi loginApi;
     private final WebSessionApi sessionApi;
     private final FeedbackActionApi feedbackApi;
+    private final byte[] proxyPin;
     private final long lifetimeMillis;
     private final int idleTimeoutMillis;
     private final ThreadPoolExecutor workers;
@@ -87,7 +88,22 @@ final class ReadOnlyHttpServer implements AutoCloseable {
                 java.util.Objects.requireNonNull(loginApi), java.util.Objects.requireNonNull(sessionApi),
                 java.util.Objects.requireNonNull(feedbackApi), lifetimeMillis, idleTimeoutMillis);
     }
+    /** Isolated mTLS proxy experiment. The socket must require a pinned client certificate. */
+    ReadOnlyHttpServer(javax.net.ssl.SSLServerSocket listener, Function<String, Response> router,
+                       ForumActionApi forumActions,WebLoginApi loginApi,WebSessionApi sessionApi,FeedbackActionApi feedbackApi,
+                       java.security.cert.X509Certificate proxyCertificate,long lifetimeMillis,int idleTimeoutMillis)
+            throws java.security.cert.CertificateEncodingException {
+        this(listener,router,forumActions,loginApi,sessionApi,feedbackApi,lifetimeMillis,idleTimeoutMillis,
+                java.util.Objects.requireNonNull(proxyCertificate).getEncoded());
+    }
     private ReadOnlyHttpServer(ServerSocket boundListener, Function<String, Response> router, ForumActionApi forumActions, WebLoginApi loginApi, WebSessionApi sessionApi, FeedbackActionApi feedbackApi, long lifetimeMillis, int idleTimeoutMillis) {
+        this(boundListener,router,forumActions,loginApi,sessionApi,feedbackApi,lifetimeMillis,idleTimeoutMillis,null);
+    }
+    private ReadOnlyHttpServer(ServerSocket boundListener, Function<String, Response> router, ForumActionApi forumActions, WebLoginApi loginApi, WebSessionApi sessionApi, FeedbackActionApi feedbackApi, long lifetimeMillis, int idleTimeoutMillis,byte[] proxyPin) {
+        if (proxyPin!=null && (!(boundListener instanceof javax.net.ssl.SSLServerSocket tls) || !tls.getNeedClientAuth())) {
+            if (boundListener!=null) try { boundListener.close(); } catch (IOException ignored) { }
+            throw new IllegalArgumentException("Proxy requires mutual TLS");
+        }
         if ((forumActions != null || loginApi != null || sessionApi != null || feedbackApi != null) && !(boundListener instanceof javax.net.ssl.SSLServerSocket)) {
             if (boundListener != null) try { boundListener.close(); } catch (IOException ignored) { }
             throw new IllegalArgumentException("Forum actions require direct TLS");
@@ -103,6 +119,7 @@ final class ReadOnlyHttpServer implements AutoCloseable {
         this.loginApi=loginApi;
         this.sessionApi=sessionApi;
         this.feedbackApi=feedbackApi;
+        this.proxyPin=proxyPin==null ? null : proxyPin.clone();
         this.listener=boundListener;
         workers = new ThreadPoolExecutor(4,4,0,TimeUnit.SECONDS,new ArrayBlockingQueue<>(16),r -> daemon(r,"chrdk-web-client"));
         deadlines = Executors.newSingleThreadScheduledExecutor(r -> daemon(r,"chrdk-web-deadline"));
@@ -173,8 +190,10 @@ final class ReadOnlyHttpServer implements AutoCloseable {
             byte[] body=socket.getInputStream().readNBytes(size);
             if (body.length!=size) { write(socket,error(400,"Bad request")); return; }
             try {
+                InetAddress peer=proxyPin==null ? socket.getInetAddress() : trustedProxyPeer(socket,headers,proxyPin);
+                if (peer==null) { write(socket,error(403,"Forbidden")); return; }
                 if (loginPost) {
-                    var result=loginApi.post(new WebLoginApi.Request(true,headerValues(headers,"origin"),headers.get("content-type"),body,socket.getInetAddress()));
+                    var result=loginApi.post(new WebLoginApi.Request(true,headerValues(headers,"origin"),headers.get("content-type"),body,peer));
                     write(socket,new Response(result.status(),"application/json; charset=utf-8",result.json().getBytes(StandardCharsets.UTF_8),result.setCookie()));
                 } else if (sessionPost) {
                     var result=sessionApi.post(request[1].equals("/api/auth/logout"),new WebSessionApi.Request(true,
@@ -191,6 +210,23 @@ final class ReadOnlyHttpServer implements AutoCloseable {
                 }
             } finally { java.util.Arrays.fill(body,(byte)0); }
         } catch (IOException | RuntimeException ignored) { /* client failure; no sensitive request logging */ }
+    }
+    // Trust a numeric address only after the client proves possession of the pinned mTLS key.
+    // Never use X-Forwarded-For or any other client-supplied forwarding header.
+    private static InetAddress trustedProxyPeer(Socket socket,Map<String,String> headers,byte[] pin) {
+        try {
+            if (!(socket instanceof javax.net.ssl.SSLSocket tls)) return null;
+            var certificates=tls.getSession().getPeerCertificates();
+            if (certificates.length!=1 || !java.security.MessageDigest.isEqual(pin,certificates[0].getEncoded())) return null;
+            String ip=headers.get("x-chrdk-client-ip");
+            if (ip==null || ip.length()>45 || !ip.matches("[0-9A-Fa-f:.]+")) return null;
+            if (!ip.contains(":")) {
+                String[] parts=ip.split("\\.",-1);
+                if (parts.length!=4) return null;
+                for (String part:parts) if (!part.matches("0|[1-9][0-9]{0,2}") || Integer.parseInt(part)>255) return null;
+            }
+            return InetAddress.getByName(ip);
+        } catch (IOException | java.security.GeneralSecurityException | RuntimeException invalid) { return null; }
     }
     private static java.util.List<String> headerValues(Map<String,String> headers, String name) {
         return headers.containsKey(name) ? java.util.List.of(headers.get(name)) : java.util.List.of();

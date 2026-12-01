@@ -38,7 +38,34 @@ final class SecureTransport {
     // The non-default trust store overload is exclusively for isolated tests.
     static SSLServerSocket bind(InetAddress address, int port, Path store, char[] password, String hostname, KeyStore trustStore)
             throws IOException, GeneralSecurityException {
-        SSLContext context = context(store, password, hostname, trustStore);
+        SSLContext context = context(store, password, hostname, trustStore, null);
+        return bindListener(address,port,context,false);
+    }
+    // Isolated integration test only. The configured leaf cert is an exact pin,
+    // not a CA authorizing an arbitrary certificate. No public mode enables this yet.
+    static SSLServerSocket bindProxyTest(InetAddress address,int port,Path store,char[] password,String hostname,
+                                         KeyStore trustStore,X509Certificate proxyCertificate)
+            throws IOException,GeneralSecurityException {
+        if (address==null || !address.isLoopbackAddress() || proxyCertificate==null)
+            throw new GeneralSecurityException("Proxy test requires loopback and a client certificate");
+        proxyCertificate.checkValidity();
+        var pin=proxyCertificate.getEncoded();
+        X509TrustManager proxyTrust=new X509TrustManager() {
+            @Override public void checkClientTrusted(X509Certificate[] chain,String authType) throws java.security.cert.CertificateException {
+                if (chain==null || chain.length!=1 || authType==null || authType.isBlank()
+                        || !java.security.MessageDigest.isEqual(pin,chain[0].getEncoded()))
+                    throw new java.security.cert.CertificateException("Untrusted proxy");
+                chain[0].checkValidity();
+            }
+            @Override public void checkServerTrusted(X509Certificate[] chain,String authType) throws java.security.cert.CertificateException {
+                throw new java.security.cert.CertificateException("Not a server trust manager");
+            }
+            @Override public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[]{proxyCertificate}; }
+        };
+        return bindListener(address,port,context(store,password,hostname,trustStore,proxyTrust),true);
+    }
+    private static SSLServerSocket bindListener(InetAddress address,int port,SSLContext context,boolean requireClient)
+            throws IOException {
         SSLServerSocket listener=(SSLServerSocket) context.getServerSocketFactory().createServerSocket();
         try {
             // Unix SO_REUSEADDR permits an immediate restart after connections
@@ -47,12 +74,12 @@ final class SecureTransport {
             // previous exclusive default rather than enabling port hijacking.
             listener.setReuseAddress(java.nio.file.FileSystems.getDefault().supportedFileAttributeViews().contains("posix"));
             listener.setEnabledProtocols(new String[]{"TLSv1.3", "TLSv1.2"});
-            listener.setNeedClientAuth(false);
+            listener.setNeedClientAuth(requireClient);
             listener.bind(new InetSocketAddress(address,port),32);
             return listener;
         } catch (IOException | RuntimeException e) { listener.close(); throw e; }
     }
-    private static SSLContext context(Path path, char[] password, String hostname, KeyStore trustStore)
+    private static SSLContext context(Path path, char[] password, String hostname, KeyStore trustStore, X509TrustManager proxyTrust)
             throws IOException, GeneralSecurityException {
         if (password == null || password.length == 0 || password.length > 1024 || !validHostname(hostname))
             throw new GeneralSecurityException("Invalid TLS configuration");
@@ -101,7 +128,7 @@ final class SecureTransport {
         if (!trusted) throw new GeneralSecurityException("TLS certificate is not trusted");
         KeyManagerFactory kmf=KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
         kmf.init(keys,password);
-        SSLContext context=SSLContext.getInstance("TLS"); context.init(kmf.getKeyManagers(), null, null); return context;
+        SSLContext context=SSLContext.getInstance("TLS"); context.init(kmf.getKeyManagers(), proxyTrust==null ? null : new javax.net.ssl.TrustManager[]{proxyTrust}, null); return context;
     }
     private static boolean validHostname(String name) {
         if (name == null || name.isEmpty() || name.length()>253 || name.endsWith(".")) return false;
