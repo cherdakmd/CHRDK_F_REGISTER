@@ -278,12 +278,18 @@ public final class ModerationService {
             plugin.messages().send(actor, "admin.target-not-found", "player", target);
             return false;
         }
-        if (!ledger.addModerator(target, actor.getName(), System.currentTimeMillis())) {
+        boolean added;
+        // Store -> ledger matches the web role fence and prevents access to a
+        // newly granted role before its storage outcome is known.
+        synchronized (store) {
+            added = ledger.addModerator(target, actor.getName(), System.currentTimeMillis());
+            if (added) save();
+        }
+        if (!added) {
             plugin.messages().send(actor, "admin.role-already", "player", target);
             syncModeratorGroup(actor, target, true); // исправить старую роль без LP-группы
             return false;
         }
-        save();
         audit(AuditLog.MODERATION_ROLE_ADD, actor, target, Map.of());
         plugin.messages().send(actor, "admin.role-added", "player", target, "actor", actor.getName());
         syncModeratorGroup(actor, target, true);
@@ -300,12 +306,16 @@ public final class ModerationService {
             return false;
         }
         String target = ModerationLedger.display(name);
-        if (!ledger.removeModerator(target, actor.getName(), System.currentTimeMillis())) {
+        boolean removed;
+        synchronized (store) {
+            removed = ledger.removeModerator(target, actor.getName(), System.currentTimeMillis());
+            if (removed) save();
+        }
+        if (!removed) {
             plugin.messages().send(actor, "admin.role-missing", "player", target);
             syncModeratorGroup(actor, target, false); // удалить возможную потерянную LP-группу
             return false;
         }
-        save();
         audit(AuditLog.MODERATION_ROLE_REMOVE, actor, target, Map.of());
         plugin.messages().send(actor, "admin.role-removed", "player", target, "actor", actor.getName());
         syncModeratorGroup(actor, target, false);

@@ -43,24 +43,26 @@ final class LocalWebRuntime implements AutoCloseable {
             var current=core.underCoreFence(() -> {
                 synchronized (sessions) {
                     var principal=authorizeInsideFence(token,csrf);
-                    return principal==null ? null : new ModerationPrincipal(principal,core.moderator(corePrincipal(principal)));
+                    if (principal==null) return null;
+                    var role=core.role(corePrincipal(principal));
+                    return role==null ? null : new ModerationPrincipal(principal,role);
                 }
             });
             if (current==null) return null;
             var principal=current.principal();
-            var actor=new CommunityStore.Actor(new CommunityStore.Identity(principal.accountId(),principal.playerName()),current.moderator());
+            var actor=new CommunityStore.Actor(new CommunityStore.Identity(principal.accountId(),principal.playerName()),current.role().moderator());
             try (var draft=store.stageOperation(() -> operation.apply(actor))) {
                 stagedHook.run();
                 return core.underCoreFence(() -> {
                     synchronized (sessions) {
                         var latest=authorizeInsideFence(token,csrf);
-                        return principal.equals(latest) && current.moderator()==core.moderator(corePrincipal(latest)) ? draft.commit() : null;
+                        return principal.equals(latest) && core.roleValid(current.role(),corePrincipal(latest)) ? draft.commit() : null;
                     }
                 });
             }
         });
     }
-    private record ModerationPrincipal(WebSessions.Principal principal,boolean moderator) { }
+    private record ModerationPrincipal(WebSessions.Principal principal,CoreWebGateway.RoleEvidence role) { }
     private static CoreWebGateway.Principal corePrincipal(WebSessions.Principal p) {
         return new CoreWebGateway.Principal(p.accountId(),p.playerName(),p.securityRevision(),p.coreEpoch());
     }

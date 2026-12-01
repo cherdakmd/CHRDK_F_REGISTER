@@ -8,7 +8,7 @@ import java.util.function.Function;
 /**
  * Core-owned web identity contract for the explicitly enabled loopback-only
  * integration. No browser can create an Evidence. A game ban is not an
- * authentication failure. No moderator/publication permission is conveyed.
+ * authentication failure. Moderator evidence is server-side and revocable.
  * Not a stable addon API; do not use to expose an internet-facing login.
  */
 public interface CoreWebGateway {
@@ -18,8 +18,12 @@ public interface CoreWebGateway {
     <T> T login(String name,String password,String totp,InetAddress peer,Function<Evidence,T> issuer);
     /** Called with evidence from the server's own session, never from the client. */
     boolean valid(Evidence evidence,Principal principal);
-    /** Current Core moderator role; call only inside underCoreFence after authenticating the session. */
-    boolean moderator(Principal principal);
+    /** Opaque snapshot of current role and storage health, never supplied by a browser. */
+    interface RoleEvidence { boolean moderator(); }
+    /** Call only inside underCoreFence after authenticating the session. Null means unavailable. */
+    RoleEvidence role(Principal principal);
+    /** Revalidate the exact snapshot inside underCoreFence immediately before commit. */
+    boolean roleValid(RoleEvidence evidence, Principal principal);
     /**
      * Loopback integration only. Serializes the callback with Core mutations.
      * Callback can block on disk; it can stall the game. A production fence is

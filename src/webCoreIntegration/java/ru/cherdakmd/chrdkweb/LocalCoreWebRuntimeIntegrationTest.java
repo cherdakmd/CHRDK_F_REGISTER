@@ -175,10 +175,11 @@ class LocalCoreWebRuntimeIntegrationTest {
                         "{\"action\":\"reply\",\"ticketId\":\""+ticket+"\",\"body\":\"Revoked moderator reply\"}",cookie)));
                 try {
                     assertTrue(entered.await(5,java.util.concurrent.TimeUnit.SECONDS));
-                    pool.submit(() -> core.moderator(false)).get(5,java.util.concurrent.TimeUnit.SECONDS);
+                    pool.submit(() -> { core.moderator(false); core.moderator(true); }).get(5,java.util.concurrent.TimeUnit.SECONDS);
                 } finally { arm.set(false); resume.countDown(); }
                 assertTrue(request.get(5,java.util.concurrent.TimeUnit.SECONDS).startsWith("HTTP/1.1 403"));
                 assertFalse(java.nio.file.Files.readString(root.resolve("community/community.json")).contains("Revoked moderator reply"));
+                core.moderator(false);
                 response=send(client,port,raw("/api/feedback/actions","{\"action\":\"list\"}",cookie));
                 assertTrue(response.contains("\"moderator\":false")); assertFalse(response.contains("Bob private ticket"));
                 assertTrue(send(client,port,raw("/api/feedback/actions","{\"action\":\"audit\"}",cookie)).startsWith("HTTP/1.1 403"));

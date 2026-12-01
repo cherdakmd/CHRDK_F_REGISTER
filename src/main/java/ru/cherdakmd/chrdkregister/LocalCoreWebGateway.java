@@ -108,10 +108,29 @@ final class LocalCoreWebGateway implements CoreWebGateway, AutoCloseable {
         if (closed || !(evidence instanceof LocalCoreWebGateway.CoreEvidence actual) || actual.getOwner()!=this) return false;
         return actual.principal().equals(principal) && security.valid(actual.verified);
     }
-    @Override public boolean moderator(Principal principal) {
-        if (closed || principal==null || !Thread.holdsLock(store) || !Thread.holdsLock(moderationStore)
-                || !Thread.holdsLock(moderation)) return false;
-        return moderationStore.experimentalHealth(moderation)!=null && moderation.isModerator(principal.playerName());
+    private final class CoreRole implements RoleEvidence {
+        private final Principal principal;
+        private final ModerationStore.ExperimentalHealth health;
+        private final boolean moderator;
+        private CoreRole(Principal principal,ModerationStore.ExperimentalHealth health,boolean moderator) {
+            this.principal=principal; this.health=health; this.moderator=moderator;
+        }
+        @Override public boolean moderator() { return moderator; }
+        @Override public String toString() { return "CoreRole[redacted]"; }
+    }
+    private boolean roleFenceHeld() {
+        return !closed && Thread.holdsLock(store) && Thread.holdsLock(moderationStore) && Thread.holdsLock(moderation);
+    }
+    @Override public RoleEvidence role(Principal principal) {
+        if (!roleFenceHeld() || principal==null) return null;
+        var health=moderationStore.experimentalHealth(moderation);
+        return health==null ? null : new CoreRole(principal,health,moderation.isModerator(principal.playerName()));
+    }
+    @Override public boolean roleValid(RoleEvidence evidence,Principal principal) {
+        if (!roleFenceHeld() || !(evidence instanceof LocalCoreWebGateway.CoreRole role)
+                || !role.principal.equals(principal)) return false;
+        return moderationStore.experimentalHealthValid(role.health,moderation)
+                && role.moderator==moderation.isModerator(principal.playerName());
     }
     @Override public <T> T underCoreFence(Callable<T> operation) throws Exception {
         Objects.requireNonNull(operation);

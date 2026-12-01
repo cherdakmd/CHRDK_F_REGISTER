@@ -36,9 +36,11 @@ public final class LocalCoreFixture implements AutoCloseable {
     public CoreWebGateway gateway() { return gateway; }
     public boolean banned() { return bans.isBanned("Alice"); }
     public void moderator(boolean enabled) {
-        if (enabled) bans.addModerator("Alice","Admin",System.currentTimeMillis());
-        else bans.removeModerator("Alice","Admin",System.currentTimeMillis());
-        if (!moderation.save(bans)) throw new AssertionError("Could not save moderation fixture");
+        synchronized (moderation) {
+            if (enabled) bans.addModerator("Alice","Admin",System.currentTimeMillis());
+            else bans.removeModerator("Alice","Admin",System.currentTimeMillis());
+            if (!moderation.save(bans)) throw new AssertionError("Could not save moderation fixture");
+        }
     }
     public static String code(long now) { return TotpService.generateCode("JBSWY3DPEHPK3PXP",now); }
     public void changePassword() { if (!store.changePassword("Alice","secret","changed")) throw new AssertionError(); }
