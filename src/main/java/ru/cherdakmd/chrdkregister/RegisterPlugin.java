@@ -84,6 +84,14 @@ public final class RegisterPlugin extends JavaPlugin {
 
     @Override
     public void onEnable() {
+        // This fence is checked before legacy-folder migration, config or data loading.
+        // Stopping the server is best-effort; a service-level launch guard is still required.
+        try { MigrationStartGuard.requireClear(getDataFolder().toPath()); }
+        catch (java.io.IOException | SecurityException failure) {
+            getLogger().severe("Core/Web migration guard blocked Core startup; server shutdown requested. Do not remove the marker without verified recovery.");
+            getServer().shutdown();
+            throw new IllegalStateException("Unresolved Core/Web migration", failure);
+        }
         migrateLegacyDataFolder();
         saveDefaultConfig();
         ru.cherdakmd.chrdkregister.api.VisualConfigMigration.apply(this);

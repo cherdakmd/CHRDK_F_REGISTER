@@ -31,6 +31,12 @@ public final class WebPlugin extends JavaPlugin {
         return publicOptIn && ("0.0.0.0".equals(host) || "::".equals(host));
     }
     @Override public void onEnable() {
+        // Web must remain closed even when Core is absent or has failed to load.
+        try { MigrationStartGuard.requireClear(getDataFolder().toPath()); }
+        catch (IOException | SecurityException failure) {
+            getLogger().severe("Core/Web migration guard blocked Web startup; verified recovery required.");
+            return;
+        }
         saveDefaultConfig();
         var directory=getDataFolder().toPath();
         // A separate marker explicitly requests local permission repair and password creation.

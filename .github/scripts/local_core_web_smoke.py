@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import socket
 import ssl
 import subprocess
@@ -41,6 +42,55 @@ def seed_synthetic_account(snapshot):
     raw=json.dumps(data,ensure_ascii=False,indent=2).encode('utf-8')
     snapshot.write_bytes(raw)
     snapshot.with_name(snapshot.name+'.sha256').write_text(hashlib.sha256(raw).hexdigest(),encoding='ascii')
+
+
+def exercise_migration_guard(work, java, logs, port):
+    """Check real plugin startup fencing in this throwaway server only."""
+    plugins=work/'plugins'; core=plugins/'CHRDK_Core'; web=plugins/'CHRDK_Web'
+    marker=plugins/'CHRDK-Core-Web-migration.blocked'
+    original_config=(web/'config.yml').read_bytes()
+    watched=(core/'data.json',core/'data.json.sha256',web/'community/community.json')
+    original=[path.read_bytes() for path in watched]
+    core_jar=plugins/'core.jar'; hidden=work/'disabled-core.jar'
+    marker.write_text('synthetic incomplete migration\n',encoding='ascii')
+    try:
+        # A Core-side failure requests shutdown before it loads registration data.
+        with (logs/'migration-core-blocked.log').open('w',encoding='utf-8') as log:
+            process=subprocess.Popen([java,'-Xms512M','-Xmx2G','-jar','server.jar','--nogui'],
+                                     cwd=work,stdin=subprocess.PIPE,stdout=log,stderr=subprocess.STDOUT,
+                                     start_new_session=True)
+            try:
+                try: process.wait(timeout=180)
+                except subprocess.TimeoutExpired:
+                    raise RuntimeError('Server did not stop after Core migration block')
+            finally:
+                if process.poll() is None:
+                    os.killpg(process.pid,signal.SIGKILL); process.wait(timeout=10)
+                if process.stdin: process.stdin.close()
+        text=(logs/'migration-core-blocked.log').read_text(errors='replace')
+        if 'Core/Web migration guard blocked Core startup' not in text or 'Stopping server' not in text:
+            raise RuntimeError('Core did not block and request server shutdown')
+        if 'Local Core/Web proxy test running' in text or 'CHRDK_Web read-only started' in text:
+            raise RuntimeError('Web listener started while migration was blocked')
+        if [path.read_bytes() for path in watched]!=original or not marker.exists():
+            raise RuntimeError('Blocked Core startup modified synthetic data or marker')
+        # Web also refuses to touch its storage or listen when Core is not installed.
+        core_jar.rename(hidden)
+        (web/'config.yml').write_text(f"enabled: true\nhost: '127.0.0.1'\nport: {port}\npublic-read-only: false\ntls:\n  enabled: false\nnews:\n  github-enabled: false\n")
+        def check_web(lines):
+            if not any('Core/Web migration guard blocked Web startup' in line for line in lines):
+                raise RuntimeError('Standalone Web did not observe migration block')
+            try:
+                with socket.create_connection(('127.0.0.1',port),timeout=1):
+                    raise RuntimeError('Standalone Web opened listener during migration block')
+            except (ConnectionRefusedError,TimeoutError): pass
+        run_once(work,java,logs/'migration-web-only-blocked.log',{'CHRDK_Web'},600,check_web)
+        if [path.read_bytes() for path in watched]!=original or not marker.exists():
+            raise RuntimeError('Blocked Web startup modified synthetic data or marker')
+    finally:
+        if hidden.exists(): hidden.rename(core_jar)
+        (web/'config.yml').write_bytes(original_config)
+        if marker.exists(): marker.unlink()  # disposable fixture only
 
 
 def main():
@@ -153,7 +203,8 @@ def main():
                 raise RuntimeError('Web did not enable the proxy integration: '+summary[-3000:])
             exercise_proxy(port,cert,proxy_cert,proxy_key)
         run_once(work,java,logs/'local-web-proxy.log',{'CHRDK_Core','CHRDK_Web'},600,check_proxy)
-    print('Disposable Core/Web plugins: synthetic HTTPS and PHP/mTLS login, forum, private appeal and restart passed.')
+        exercise_migration_guard(work,java,logs,port)
+    print('Disposable Core/Web plugins: synthetic HTTPS/PHP/mTLS and blocked-migration startup checks passed.')
 
 
 if __name__=='__main__':
