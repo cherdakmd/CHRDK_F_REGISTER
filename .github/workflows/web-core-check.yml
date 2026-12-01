@@ -72,7 +72,7 @@ jobs:
           if int(migrated.get('tests','0')) < 1 or any(int(migrated.get(k,'0')) for k in ('failures','errors','skipped')):
               raise SystemExit('Invalid offline identity migration integration report')
           community=ET.parse(Path('build/test-results/webCoreIntegrationTest/TEST-ru.cherdakmd.chrdkweb.OfflineCommunityIdentityIntegrationTest.xml')).getroot()
-          if int(community.get('tests','0')) < 1 or any(int(community.get(k,'0')) for k in ('failures','errors','skipped')):
+          if int(community.get('tests','0')) < 2 or any(int(community.get(k,'0')) for k in ('failures','errors','skipped')):
               raise SystemExit('Invalid offline community identity integration report')
           chat=ET.parse(Path('build/test-results/webCoreIntegrationTest/TEST-ru.cherdakmd.chrdkweb.GlobalChatIntegrationTest.xml')).getroot()
           if int(chat.get('tests','0')) < 4 or any(int(chat.get(k,'0')) for k in ('failures','errors','skipped')):

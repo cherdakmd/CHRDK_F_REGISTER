@@ -1,10 +1,14 @@
 package ru.cherdakmd.chrdkweb;
 
 import com.google.gson.JsonParser;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonArray;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.UUID;
+import java.util.HexFormat;
+import java.security.MessageDigest;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -62,4 +66,52 @@ class OfflineCommunityIdentityIntegrationTest {
         assertTrue(refused.contains("verified migration")); assertFalse(refused.contains("PRIVATE"));
         assertArrayEquals(oldCore,Files.readAllBytes(source)); assertArrayEquals(altered,Files.readAllBytes(community));
     }
+    private static String hash(byte[] bytes) throws Exception {
+        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+    }
+
+    @Test void reviewedSyntheticLegacyTicketCopyOpensWithOnlyNewOwnerAccess() throws Exception {
+        UUID legacy=UUID.randomUUID();
+        try (var core=new LocalCoreFixture(root,legacy,false)) { core.addSyntheticBob(UUID.randomUUID()); }
+        Path source=root.resolve("core/data.json"), candidate=root.resolve("candidate"), web=root.resolve("web");
+        Files.createDirectories(web);
+        var coreSnapshot=JsonParser.parseString(Files.readString(source)).getAsJsonObject();
+        var accounts=coreSnapshot.getAsJsonObject("accounts");
+        UUID bobId=UUID.fromString(accounts.getAsJsonObject("bob").get("webAccountId").getAsString());
+        accounts.getAsJsonObject("alice").remove("webAccountId");
+        byte[] raw=coreSnapshot.toString().getBytes(StandardCharsets.UTF_8);
+        Files.write(source,raw); Files.writeString(source.resolveSibling("data.json.sha256"),hash(raw));
+        UUID ticket;
+        try (var store=new CommunityStore(web.resolve("community"))) {
+            var alice=new CommunityStore.Identity(legacy,"Alice");
+            ticket=UUID.fromString(store.addFeedback(alice,"Synthetic confidential ticket"));
+            store.replyToTicket(new CommunityStore.Actor(new CommunityStore.Identity(bobId,"Bob"),true),ticket.toString(),"Synthetic moderator reply");
+        }
+        Path community=web.resolve("community/community.json"); byte[] before=Files.readAllBytes(community);
+        run(0,"python3","tools/web_identity/prepare_appeal_ids.py",source.toString(),candidate.toString());
+        UUID newId=UUID.fromString(JsonParser.parseString(Files.readString(candidate.resolve("data.json")))
+                .getAsJsonObject().getAsJsonObject("accounts").getAsJsonObject("alice").get("webAccountId").getAsString());
+        var review=new JsonObject(); review.addProperty("format","chrdk-ticket-reassignment-test-1");
+        review.addProperty("review","REVIEWED-TEST-ONLY-NOT-INSTALLABLE");
+        review.addProperty("source_core_sha256",hash(raw)); review.addProperty("source_community_sha256",hash(before));
+        review.addProperty("candidate_core_sha256",hash(Files.readAllBytes(candidate.resolve("data.json"))));
+        var item=new JsonObject(); item.addProperty("ticket_id",ticket.toString()); item.addProperty("previous_author_id",legacy.toString());
+        item.addProperty("new_account_id",newId.toString()); var tickets=new JsonArray(); tickets.add(item); review.add("tickets",tickets);
+        Path reviewFile=root.resolve("review.json"), output=root.resolve("ticket-candidate"); Files.writeString(reviewFile,review.toString());
+        String result=run(0,"python3","tools/web_identity/prepare_ticket_reassignment.py",source.toString(),candidate.toString(),web.toString(),reviewFile.toString(),output.toString());
+        assertTrue(result.contains("NOT INSTALLED")); assertFalse(result.contains("Synthetic confidential"));
+        assertArrayEquals(raw,Files.readAllBytes(source)); assertArrayEquals(before,Files.readAllBytes(community));
+        Path isolated=root.resolve("isolated-community"); Files.createDirectory(isolated);
+        Files.copy(output.resolve("community.json"),isolated.resolve("community.json"));
+        for (int attempt=0;attempt<2;attempt++) try (var store=new CommunityStore(isolated)) {
+            var alice=new CommunityStore.Actor(new CommunityStore.Identity(newId,"Alice"),false);
+            var bob=new CommunityStore.Actor(new CommunityStore.Identity(bobId,"Bob"),false);
+            var old=new CommunityStore.Actor(new CommunityStore.Identity(legacy,"Alice"),false);
+            assertTrue(store.ticketsJson(alice).contains("Synthetic confidential ticket"));
+            assertTrue(store.ticketsJson(alice).contains("Synthetic moderator reply"));
+            assertFalse(store.ticketsJson(bob).contains("Synthetic confidential ticket"));
+            assertFalse(store.ticketsJson(old).contains("Synthetic confidential ticket"));
+        }
+    }
+
 }

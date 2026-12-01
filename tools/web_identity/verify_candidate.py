@@ -37,7 +37,7 @@ def checked_snapshot(path):
     return raw,obj
 
 
-def assess_community(obj, known, names):
+def assess_community(obj, known, names, ticket_owner_check=None):
     """Check every identity-bearing field understood by CommunityStore schemas 1-5.
 
     This is deliberately conservative, not a substitute for the Java store's
@@ -91,7 +91,9 @@ def assess_community(obj, known, names):
         for reply in entries(topic.get('replies'),100):
             author(reply,{'id','authorId','author','body','createdAt'}); counts['replies']+=1
     for ticket in feedback:
-        author(ticket,{'id','authorId','author','body','createdAt','status','messages'})
+        record(ticket,{'id','authorId','author','body','createdAt','status','messages'})
+        if ticket_owner_check is None: identity(ticket,'authorId','author')
+        else: ticket_owner_check(ticket, identity)
         if schema == 1:
             if ticket.get('status') is not None: raise ValueError('Unexpected ticket status in legacy community schema')
             absent_or_empty(ticket,'messages')
@@ -114,10 +116,10 @@ def assess_community(obj, known, names):
     return counts
 
 
-def verify(source, candidate, web_dir):
-    source=Path(source); candidate=Path(candidate); web_dir=Path(web_dir)
-    if candidate.is_symlink() or not candidate.is_dir() or web_dir.is_symlink() or not web_dir.is_dir():
-        raise ValueError('Expected existing, separate offline candidate and Web directories')
+def assess_core(source, candidate):
+    source=Path(source); candidate=Path(candidate)
+    if candidate.is_symlink() or not candidate.is_dir():
+        raise ValueError('Expected existing offline candidate directory')
     if (source.parent/'local-web-state').exists() or (source.parent/'local-web-state').is_symlink():
         raise ValueError('Existing or interrupted Core web security state needs manual recovery')
     original,old=checked_snapshot(source)
@@ -161,6 +163,14 @@ def verify(source, candidate, web_dir):
             added+=1
     if type(manifest['new_ids']) is not int or type(manifest['registered_accounts']) is not int or manifest['new_ids']!=added or manifest['registered_accounts']!=len(used):
         raise ValueError('Candidate manifest counts mismatch')
+    return {'registered_accounts':len(used),'new_ids':added}, known, used, names
+
+
+def verify(source, candidate, web_dir):
+    web_dir=Path(web_dir)
+    if web_dir.is_symlink() or not web_dir.is_dir():
+        raise ValueError('Expected offline Web directory')
+    core,known,used,names=assess_core(source,candidate)
     community=web_dir/'community'
     if community.is_symlink(): raise ValueError('Unsafe community directory')
     counts={'topics':0,'replies':0,'existing_private_tickets':0,'ticket_messages':0,
@@ -176,7 +186,7 @@ def verify(source, candidate, web_dir):
             obj=load_json(read_regular(file,4_000_000))
             counts=assess_community(obj,known,names)
             community_present=True
-    return {'registered_accounts':len(used),'new_ids':added,'community_present':community_present,**counts}
+    return {**core,'community_present':community_present,**counts}
 
 
 
