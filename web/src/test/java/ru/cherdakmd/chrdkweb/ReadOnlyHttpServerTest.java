@@ -31,6 +31,19 @@ class ReadOnlyHttpServerTest {
             assertTrue(request(server.port(),"GET / HTTP/1.1\r\nHost: localhost\r\nLong: "+"a".repeat(9000)+"\r\n\r\n").startsWith("HTTP/1.1 400"));
         }
     }
+    @Test void posixHttpListenerRestartsAfterClientButRejectsAnotherActiveListener() throws Exception {
+        if (!java.nio.file.FileSystems.getDefault().supportedFileAttributeViews().contains("posix")) return;
+        var address=InetAddress.getLoopbackAddress();
+        int port;
+        try (var first=server()) {
+            port=first.port();
+            assertThrows(IOException.class,() -> new ReadOnlyHttpServer(address,port,path -> null));
+            assertTrue(request(port,"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n").startsWith("HTTP/1.1 200"));
+        }
+        try (var restarted=new ReadOnlyHttpServer(address,port,path -> null)) {
+            assertEquals(port,restarted.port());
+        }
+    }
     @Test void closeStopsListenerAndClosesIdleConnections() throws Exception {
         var server=server();
         int port=server.port();

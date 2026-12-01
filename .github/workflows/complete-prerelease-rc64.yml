@@ -1,4 +1,4 @@
-name: Complete RC64 prerelease
+name: Complete RC64 prerelease (HTTP restart verified)
 # One-shot prerelease requested by the owner. No deployment or user data;
 # Fishing is extracted unchanged from the pinned historical archive.
 on:

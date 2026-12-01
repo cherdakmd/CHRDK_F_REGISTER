@@ -127,7 +127,14 @@ final class ReadOnlyHttpServer implements AutoCloseable {
     }
     private static ServerSocket bind(InetAddress address, int port) throws IOException {
         ServerSocket socket = new ServerSocket();
-        try { socket.setReuseAddress(false); socket.bind(new InetSocketAddress(address, port), 32); return socket; }
+        try {
+            // On POSIX, allow a clean restart while old accepted connections are in
+            // TIME_WAIT, without allowing a second live listener on the same address.
+            // Windows has different SO_REUSEADDR semantics, so keep it disabled there.
+            socket.setReuseAddress(java.nio.file.FileSystems.getDefault().supportedFileAttributeViews().contains("posix"));
+            socket.bind(new InetSocketAddress(address, port), 32);
+            return socket;
+        }
         catch (IOException | RuntimeException e) { socket.close(); throw e; }
     }
     static Thread daemon(Runnable runnable, String name) { Thread t=new Thread(runnable,name); t.setDaemon(true); return t; }
