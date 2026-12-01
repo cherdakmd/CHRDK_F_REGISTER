@@ -34,11 +34,32 @@ jobs:
           python3 -m unittest discover -s custom-items/tests -p 'test_*.py' -v
           python3 .github/scripts/prepare_papi.py
       - name: Build core and test isolated web and bank recovery integrations
+        shell: bash
         run: |
+          set -o pipefail
           ./gradlew --no-daemon --no-configuration-cache \
             -Pplugin_version="$CANDIDATE_VERSION" \
             -Pchrdk.papiJar=build/dependencies/PlaceholderAPI-2.12.3.jar \
-            build fishingRecoveryTest webCoreIntegrationTest
+            build fishingRecoveryTest webCoreIntegrationTest 2>&1 | tee core-candidate.log
+      - name: Surface candidate test failures
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          for p in Path('build/test-results').glob('*/TEST-*.xml'):
+              for case in ET.parse(p).getroot().findall('testcase'):
+                  for failure in case.findall('failure') + case.findall('error'):
+                      text=(failure.text or failure.get('message','failure'))[:6000].replace('%','%25').replace('\n','%0A').replace('\r','%0D')
+                      print(f'::error title={case.get("classname")}.{case.get("name")}::{text}')
+          log=Path('core-candidate.log')
+          if log.exists():
+              lines=log.read_text(errors='replace').splitlines()
+              for i,line in enumerate(lines):
+                  if 'error:' in line or ' FAILED' in line or 'Could not' in line or 'What went wrong:' in line:
+                      text=' | '.join(lines[i:i+8])[:6000].replace('%','%25').replace('\r','%0D')
+                      print(f'::error title=Candidate Gradle::{text}')
+          PY
       - name: Test Fishing and prevent accidental stable builds
         run: |
           if ./gradlew -p fishing --no-daemon -PfishingVersion=2.0.26 help > /dev/null 2>&1; then
@@ -52,7 +73,7 @@ jobs:
           from pathlib import Path
           from xml.etree import ElementTree as ET
           for folder, required in {
-              'build/test-results/fishingRecoveryTest': {'FishingBankRecoveryIntegrationTest'},
+              'build/test-results/fishingRecoveryTest': {'FishingBankRecoveryIntegrationTest', 'FishingRodBankRecoveryIntegrationTest'},
               'build/test-results/webCoreIntegrationTest': {'WebCoreIntegrationTest', 'ForumCoreIntegrationTest', 'GlobalChatIntegrationTest'},
               'fishing/build/test-results/test': {'FishSaleJournalTest', 'RodUpgradeGuiTest'},
           }.items():
@@ -76,6 +97,12 @@ jobs:
           }
           actual = {case.get('name', '').removesuffix('()') for case in recovery.findall('testcase')}
           if required_cases - actual: raise SystemExit(f'Missing recovery scenarios: {sorted(required_cases - actual)}')
+          rod = ET.parse('build/test-results/fishingRecoveryTest/TEST-ru.cherdakmd.chrdkfishing.bukkit.FishingRodBankRecoveryIntegrationTest.xml').getroot()
+          rod_cases = {'committedDebitAndPlayerTransferAreNotRepeatedAcrossRestarts',
+                       'restoredOlderRodJournalCannotOperateAgainstNewerCoreBank',
+                       'unpaidPendingIntentIsNotChargedAutomaticallyAfterRestart'}
+          actual_rod = {case.get('name', '').removesuffix('()') for case in rod.findall('testcase')}
+          if rod_cases - actual_rod: raise SystemExit(f'Missing rod recovery scenarios: {sorted(rod_cases - actual_rod)}')
           PY
       - name: Verify and package non-release rehearsal
         run: |
