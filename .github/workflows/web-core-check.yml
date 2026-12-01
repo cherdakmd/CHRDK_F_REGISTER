@@ -15,6 +15,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.1'
+          extensions: curl
+          coverage: none
       - uses: gradle/actions/setup-gradle@v4
       - run: python3 .github/scripts/prepare_papi.py
       - name: Test offline appeal identity migration
@@ -60,6 +65,9 @@ jobs:
           appeal=ET.parse(Path('build/test-results/webCoreIntegrationTest/TEST-ru.cherdakmd.chrdkweb.AppealHttpsCoreIntegrationTest.xml')).getroot()
           if int(appeal.get('tests','0')) < 1 or any(int(appeal.get(k,'0')) for k in ('failures','errors','skipped')):
               raise SystemExit('Invalid HTTPS Core appeal integration report')
+          proxy=ET.parse(Path('build/test-results/webCoreIntegrationTest/TEST-ru.cherdakmd.chrdkweb.ProxyCoreHttpsIntegrationTest.xml')).getroot()
+          if int(proxy.get('tests','0')) < 1 or any(int(proxy.get(k,'0')) for k in ('failures','errors','skipped')):
+              raise SystemExit('Invalid PHP/mTLS/Core integration report')
           migrated=ET.parse(Path('build/test-results/webCoreIntegrationTest/TEST-ru.cherdakmd.chrdkregister.OfflineWebIdentityMigrationIntegrationTest.xml')).getroot()
           if int(migrated.get('tests','0')) < 1 or any(int(migrated.get(k,'0')) for k in ('failures','errors','skipped')):
               raise SystemExit('Invalid offline identity migration integration report')
