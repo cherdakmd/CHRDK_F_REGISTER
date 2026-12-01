@@ -37,6 +37,78 @@ def checked_snapshot(path):
     return raw,obj
 
 
+def assess_community(obj, known, names):
+    """Check every identity-bearing field understood by CommunityStore schemas 1-5.
+
+    This is deliberately conservative, not a substitute for the Java store's
+    complete validation or evidence of snapshot provenance.
+    """
+    def record(value, allowed):
+        if not isinstance(value, dict) or not set(value).issubset(allowed):
+            raise ValueError('Unsupported community record')
+        return value
+
+    def entries(value, limit):
+        if not isinstance(value, list) or len(value) > limit:
+            raise ValueError('Invalid community collection')
+        return value
+
+    def identity(value, id_field, name_field=None):
+        ident=value.get(id_field)
+        if not isinstance(ident,str) or ident not in known:
+            raise ValueError('Community identity requires verified migration; automatic mapping refused')
+        if name_field is not None:
+            name=value.get(name_field)
+            if not isinstance(name,str) or not NAME.fullmatch(name) or name.lower()!=names[ident]:
+                raise ValueError('Community identity name requires verified migration')
+
+    def author(value, allowed):
+        record(value,allowed)
+        identity(value,'authorId','author')
+
+    def absent_or_empty(value, key):
+        if key in value and value[key] is not None and value[key] != []:
+            raise ValueError('Unexpected data in legacy community schema')
+
+    record(obj,{'schema','topics','feedback','social','moderation','feedbackModeration'})
+    schema=obj.get('schema')
+    if type(schema) is not int or schema not in (1,2,3,4,5):
+        raise ValueError('Unsupported community schema')
+    if schema < 5: absent_or_empty(obj,'feedbackModeration')
+    if schema < 4: absent_or_empty(obj,'moderation')
+    if schema < 3 and obj.get('social') is not None:
+        raise ValueError('Unexpected social data in legacy community schema')
+    topics=entries(obj.get('topics'),2000); feedback=entries(obj.get('feedback'),2000)
+    counts={'topics':len(topics),'replies':0,'existing_private_tickets':len(feedback),
+            'ticket_messages':0,'likes':0,'subscriptions':0,'notifications':0,
+            'moderation_events':0,'feedback_moderation_events':0}
+    for topic in topics:
+        author(topic,{'id','authorId','author','title','body','createdAt','replies','category','closed','pinned'})
+        for reply in entries(topic.get('replies'),100):
+            author(reply,{'id','authorId','author','body','createdAt'}); counts['replies']+=1
+    for ticket in feedback:
+        author(ticket,{'id','authorId','author','body','createdAt','status','messages'})
+        if schema == 1:
+            absent_or_empty(ticket,'messages')
+        else:
+            for message in entries(ticket.get('messages'),100):
+                author(message,{'id','authorId','author','body','createdAt'}); counts['ticket_messages']+=1
+    if schema >= 3:
+        social=record(obj.get('social'),{'likes','subscriptions','notifications'})
+        for field,limit,target in (('likes',20000,'targetId'),('subscriptions',10000,'topicId'),('notifications',5000,'topicId')):
+            for item in entries(social.get(field),limit):
+                allowed={'accountId',target}
+                if field=='notifications': allowed |= {'id','replyId','createdAt','read'}
+                record(item,allowed); identity(item,'accountId'); counts[field]+=1
+    for key,field in (('moderation','moderation_events'),('feedbackModeration','feedback_moderation_events')):
+        if schema < (4 if key=='moderation' else 5): continue
+        for event in entries(obj.get(key),5000):
+            allowed=({'id','moderatorId','moderator','action','topicId','replyId','createdAt','category','closed','pinned'}
+                     if key=='moderation' else {'id','moderatorId','moderator','action','ticketId','messageId','createdAt','status'})
+            record(event,allowed); identity(event,'moderatorId','moderator'); counts[field]+=1
+    return counts
+
+
 def verify(source, candidate, web_dir):
     source=Path(source); candidate=Path(candidate); web_dir=Path(web_dir)
     if candidate.is_symlink() or not candidate.is_dir() or web_dir.is_symlink() or not web_dir.is_dir():
@@ -85,7 +157,9 @@ def verify(source, candidate, web_dir):
         raise ValueError('Candidate manifest counts mismatch')
     community=web_dir/'community'
     if community.is_symlink(): raise ValueError('Unsafe community directory')
-    feedback=0
+    counts={'topics':0,'replies':0,'existing_private_tickets':0,'ticket_messages':0,
+            'likes':0,'subscriptions':0,'notifications':0,'moderation_events':0,'feedback_moderation_events':0}
+    community_present=False
     if community.exists():
         if not community.is_dir(): raise ValueError('Invalid community directory')
         marker=community/'community.initialized'; file=community/'community.json'
@@ -94,13 +168,10 @@ def verify(source, candidate, web_dir):
             if not file.exists(): raise ValueError('Community data missing')
         if file.exists() or file.is_symlink():
             obj=load_json(read_regular(file,4_000_000))
-            if not isinstance(obj,dict) or type(obj.get('schema')) is not int or obj['schema'] not in (1,2,3,4,5) or not isinstance(obj.get('feedback'),list) or len(obj['feedback'])>2000:
-                raise ValueError('Invalid community data')
-            feedback=len(obj['feedback'])
-            for ticket in obj['feedback']:
-                if not isinstance(ticket,dict) or not isinstance(ticket.get('authorId'),str) or ticket['authorId'] not in known or not isinstance(ticket.get('author'),str) or ticket['author'].lower()!=names[ticket['authorId']]:
-                    raise ValueError('Private ticket owner requires verified migration; automatic mapping refused')
-    return {'registered_accounts':len(used),'new_ids':added,'existing_private_tickets':feedback}
+            counts=assess_community(obj,known,names)
+            community_present=True
+    return {'registered_accounts':len(used),'new_ids':added,'community_present':community_present,**counts}
+
 
 
 def main():
@@ -111,8 +182,10 @@ def main():
     args=parser.parse_args()
     try: result=verify(args.source,args.candidate,args.web_dir)
     except (OSError,ValueError,UnicodeError,json.JSONDecodeError) as error: parser.exit(1,f'Assessment refused: {error}\n')
-    print('Offline candidate matches Core and known private-ticket owners; no files installed. '
-          f"Accounts: {result['registered_accounts']}, new IDs: {result['new_ids']}, private tickets: {result['existing_private_tickets']}.")
-    print('This does not validate all Web storage, prove server shutdown, or authorize deployment.')
+    print('Offline candidate and known community identity references assessed; no files installed.')
+    print('Counts: '+', '.join(f'{key}={value}' for key,value in result.items()))
+    if not result['community_present']:
+        print('No community snapshot found; absence does not prove it never existed.')
+    print('This does not validate all Web storage, prove snapshot provenance or shutdown, or authorize deployment.')
 
 if __name__=='__main__': main()

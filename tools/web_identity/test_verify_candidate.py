@@ -19,15 +19,15 @@ class VerifyCandidateTest(unittest.TestCase):
     def community(self,feedback):
         path=self.web/'community'; path.mkdir(exist_ok=True)
         (path/'community.initialized').write_text('CHRDK community storage 1\n')
-        (path/'community.json').write_text(json.dumps({'schema':5,'feedback':feedback}))
+        (path/'community.json').write_text(json.dumps({'schema':5,'topics':[], 'feedback':feedback,'social':{'likes':[],'subscriptions':[],'notifications':[]},'moderation':[],'feedbackModeration':[]}))
     def test_empty_web_and_known_ticket_pass_without_writes(self):
         original=self.source.read_bytes(); candidate=(self.candidate/'data.json').read_bytes()
         self.assertEqual(1,verify(self.source,self.candidate,self.web)['new_ids'])
-        self.community([{'authorId':self.old_id,'author':'Bob'}])
+        self.community([{'authorId':self.old_id,'author':'Bob','messages':[]}])
         self.assertEqual(1,verify(self.source,self.candidate,self.web)['existing_private_tickets'])
         self.assertEqual(original,self.source.read_bytes()); self.assertEqual(candidate,(self.candidate/'data.json').read_bytes())
     def test_rejects_legacy_ticket_uuid_even_if_name_matches(self):
-        self.community([{'authorId':str(uuid.uuid4()),'author':'Alice'}])
+        self.community([{'authorId':str(uuid.uuid4()),'author':'Alice','messages':[]}])
         with self.assertRaisesRegex(ValueError,'verified migration'): verify(self.source,self.candidate,self.web)
     def test_refuses_changed_source_or_candidate(self):
         self.data['other']['value']=4; self.write_core(self.data)
@@ -51,11 +51,56 @@ class VerifyCandidateTest(unittest.TestCase):
         (self.core/'local-web-state').rmdir(); (self.web/'community').mkdir(); (self.web/'community'/'community.initialized').write_text('CHRDK community storage 1\n')
         with self.assertRaises(ValueError): verify(self.source,self.candidate,self.web)
     def test_refuses_malformed_ticket_identity(self):
-        self.community([{'authorId':[],'author':'Bob'}])
+        self.community([{'authorId':[],'author':'Bob','messages':[]}])
         with self.assertRaises(ValueError): verify(self.source,self.candidate,self.web)
+    def test_every_community_identity_reference_is_checked(self):
+        self.community([]); path=self.web/'community'/'community.json'
+        author={'authorId':self.old_id,'author':'Bob'}
+        snapshot={'schema':5,'topics':[{**author,'replies':[dict(author)]}],
+                  'feedback':[{**author,'messages':[dict(author)]}],
+                  'social':{'likes':[{'targetId':'x','accountId':self.old_id}],
+                            'subscriptions':[{'topicId':'x','accountId':self.old_id}],
+                            'notifications':[{'topicId':'x','accountId':self.old_id}]},
+                  'moderation':[{'moderatorId':self.old_id,'moderator':'Bob'}],
+                  'feedbackModeration':[{'moderatorId':self.old_id,'moderator':'Bob'}]}
+        def write(obj): path.write_text(json.dumps(obj))
+        write(snapshot); result=verify(self.source,self.candidate,self.web)
+        for key in ('topics','replies','existing_private_tickets','ticket_messages','likes','subscriptions','notifications','moderation_events','feedback_moderation_events'):
+            self.assertEqual(1,result[key],key)
+        mutations=[('topics',0,'authorId'),('topics',0,'replies',0,'authorId'),('feedback',0,'authorId'),
+                   ('feedback',0,'messages',0,'authorId'),('social','likes',0,'accountId'),
+                   ('social','subscriptions',0,'accountId'),('social','notifications',0,'accountId'),
+                   ('moderation',0,'moderatorId'),('feedbackModeration',0,'moderatorId')]
+        for position in mutations:
+            copy=json.loads(json.dumps(snapshot)); value=copy
+            for key in position[:-1]: value=value[key]
+            value[position[-1]]=str(uuid.uuid4()); write(copy)
+            with self.subTest(position=position), self.assertRaisesRegex(ValueError,'verified migration'):
+                verify(self.source,self.candidate,self.web)
+    def test_schema_handling_refuses_hidden_or_unknown_fields(self):
+        self.community([]); path=self.web/'community'/'community.json'
+        for schema in (1,2,3,4,5):
+            obj={'schema':schema,'topics':[],'feedback':[]}
+            if schema>=3: obj['social']={'likes':[],'subscriptions':[],'notifications':[]}
+            if schema>=4: obj['moderation']=[]
+            if schema>=5: obj['feedbackModeration']=[]
+            path.write_text(json.dumps(obj)); self.assertTrue(verify(self.source,self.candidate,self.web)['community_present'])
+            obj['unknownIdentityBucket']=[{'accountId':str(uuid.uuid4())}]
+            path.write_text(json.dumps(obj))
+            with self.assertRaises(ValueError): verify(self.source,self.candidate,self.web)
+        obj={'schema':2,'topics':[],'feedback':[],'social':{'likes':[{'accountId':str(uuid.uuid4())}]}}
+        path.write_text(json.dumps(obj))
+        with self.assertRaises(ValueError): verify(self.source,self.candidate,self.web)
+        obj={'schema':1,'topics':[],'feedback':[{'authorId':self.old_id,'author':'Bob','messages':[{'authorId':str(uuid.uuid4())}]}]}
+        path.write_text(json.dumps(obj))
+        with self.assertRaises(ValueError): verify(self.source,self.candidate,self.web)
+    def test_missing_community_reported_distinctly(self):
+        self.assertFalse(verify(self.source,self.candidate,self.web)['community_present'])
+        self.community([])
+        self.assertTrue(verify(self.source,self.candidate,self.web)['community_present'])
     def test_refuses_ticket_for_new_identity_even_if_name_matches(self):
         candidate=json.loads((self.candidate/'data.json').read_text()); ident=candidate['accounts']['alice']['webAccountId']
-        self.community([{'authorId':ident,'author':'Alice'}])
+        self.community([{'authorId':ident,'author':'Alice','messages':[]}])
         with self.assertRaises(ValueError): verify(self.source,self.candidate,self.web)
 
 if __name__=='__main__': unittest.main()
