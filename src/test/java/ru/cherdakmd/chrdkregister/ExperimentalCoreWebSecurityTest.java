@@ -122,52 +122,61 @@ class ExperimentalCoreWebSecurityTest {
             confirm(); assertNotNull(security.consume(proof("new",null)));
         }
     }
-    @Test void ledgerBanAndUnbanBetweenChecksNeverRevivesEvidence() throws Exception {
+    @Test void banDoesNotBlockLoginButInvalidatesPublicForumPermission() throws Exception {
         setup();
         try (var guard=TotpReplayBootstrap.provision(store,root.resolve("journal"))) {
-            var first=security.consume(proof("secret",null));
-            var pending=proof("secret",null);
-            assertNotNull(first); assertNotNull(pending);
+            var first=security.consume(proof("secret",null)); assertNotNull(first);
+            var permit=security.forumPermit(first); assertNotNull(permit);
+            var pending=proof("secret",null); assertNotNull(pending);
             moderation.ban("alice","test","Admin",NOW);
-            assertNull(proof("secret",null));
+            assertTrue(security.valid(first));
+            assertNull(security.forumPermit(first));
+            assertFalse(security.forumPermitValid(permit));
+            var bannedLogin=security.consume(proof("secret",null));
+            assertNotNull(bannedLogin); assertNull(security.forumPermit(bannedLogin));
+            assertNotNull(security.consume(pending));
             moderation.unban("ALICE","Admin",NOW+1);
-            // No request occurred during the ban, but both pieces of evidence are stale.
-            assertFalse(security.valid(first)); assertNull(security.consume(pending));
-            var fresh=security.consume(proof("secret",null)); assertNotNull(fresh);
+            assertTrue(security.valid(first));
+            assertFalse(security.forumPermitValid(permit));
+            var fresh=security.forumPermit(first); assertNotNull(fresh);
             moderation.restore(moderation.snapshot());
-            assertFalse(security.valid(fresh));
+            assertFalse(security.forumPermitValid(fresh));
+            assertTrue(security.valid(first));
         }
     }
-    @Test void moderationFailureAndMissingDataRevokeEvidenceWithoutResurrectingIt() throws Exception {
+    @Test void missingModerationDataDeniesPostingButNotLoginOrAppeals() throws Exception {
         setup();
         try (var guard=TotpReplayBootstrap.provision(store,root.resolve("journal"))) {
-            var verified=security.consume(proof("secret",null));
-            var pending=proof("secret",null);
-            assertNotNull(verified); assertNotNull(pending);
+            var verified=security.consume(proof("secret",null)); assertNotNull(verified);
+            var permit=security.forumPermit(verified); assertNotNull(permit);
             var bans=moderationStore.bansFile(); byte[] saved=java.nio.file.Files.readAllBytes(bans);
             java.nio.file.Files.delete(bans);
-            assertFalse(security.valid(verified)); assertNull(security.consume(pending));
+            assertTrue(security.valid(verified));
+            assertFalse(security.forumPermitValid(permit));
+            assertNull(security.forumPermit(verified));
+            assertNotNull(security.consume(proof("secret",null)));
             java.nio.file.Files.write(bans,saved);
-            assertFalse(security.valid(verified)); assertNull(proof("secret",null),"обнаруженную потерю нельзя скрыть возвратом файла");
+            assertNull(security.forumPermit(verified),"обнаруженная потеря требует восстановления");
         }
     }
-    @Test void moderationSaveInvalidatesOldEvidenceAndAcceptsFreshEvidence() throws Exception {
+    @Test void moderationSaveInvalidatesForumPermitButNotLogin() throws Exception {
         setup();
         try (var guard=TotpReplayBootstrap.provision(store,root.resolve("journal"))) {
-            var verified=security.consume(proof("secret",null)); var pending=proof("secret",null);
-            assertNotNull(verified); assertNotNull(pending);
+            var verified=security.consume(proof("secret",null)); assertNotNull(verified);
+            var permit=security.forumPermit(verified); assertNotNull(permit);
             assertTrue(moderationStore.save(moderation));
-            assertFalse(security.valid(verified)); assertNull(security.consume(pending));
-            assertNotNull(security.consume(proof("secret",null)));
+            assertTrue(security.valid(verified)); assertFalse(security.forumPermitValid(permit));
+            assertNotNull(security.forumPermit(verified));
         }
     }
-    @Test void corruptedModerationNeverYieldsWebEvidence() throws Exception {
+    @Test void corruptedModerationDoesNotBlockAuthentication() throws Exception {
         setup();
         java.nio.file.Files.writeString(moderationStore.bansFile(),"schema: 1\nbans: [broken\n");
         moderation=moderationStore.load(); assertTrue(moderationStore.playerLoadFailed());
         security=new ExperimentalCoreWebSecurity(store,throttle,attempts,moderation,moderationStore,policy::get,i -> true,time::get);
         try (var guard=TotpReplayBootstrap.provision(store,root.resolve("journal"))) {
-            assertNull(proof("secret",null));
+            var verified=security.consume(proof("secret",null));
+            assertNotNull(verified); assertNull(security.forumPermit(verified));
         }
     }
     @Test void proofIsSingleUseAndBoundToInstanceAndPolicy() throws Exception {
@@ -181,7 +190,7 @@ class ExperimentalCoreWebSecurityTest {
             int winners=0; ExperimentalCoreWebSecurity.Verified winner=null;
             for(var f:futures) { var v=f.get(); if(v!=null) { winners++; winner=v; } }
             assertEquals(1,winners); assertFalse(other.valid(winner));
-            allowed.set(false); assertFalse(security.valid(winner)); allowed.set(true);
+            allowed.set(false); assertTrue(security.valid(winner)); assertNull(security.forumPermit(winner)); allowed.set(true);
             policy.set(config(false,3)); assertFalse(security.valid(winner));
         }
     }

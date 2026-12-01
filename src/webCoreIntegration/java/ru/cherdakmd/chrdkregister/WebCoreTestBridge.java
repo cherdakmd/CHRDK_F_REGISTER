@@ -121,6 +121,12 @@ public final class WebCoreTestBridge implements AutoCloseable {
         public boolean valid(Evidence evidence,Identity identity) {
             return evidence!=null && evidence.identity().equals(identity) && security.valid(evidence.value);
         }
+        /** TEST ONLY: a point-in-time posting check, not a publication fence. */
+        public boolean publicForumAllowed(Evidence evidence) {
+            if (evidence == null) return false;
+            var permit=security.forumPermit(evidence.value);
+            return permit!=null && security.forumPermitValid(permit);
+        }
         public void simulateGameThrottleSuccess(java.net.InetAddress peer) { throttle.registerSuccess("Alice",peer.getHostAddress()); }
         public void testClock(long millis) { clock.set(millis); }
         public String testCode(String secret,long millis) { return TotpService.generateCode(secret,millis); }

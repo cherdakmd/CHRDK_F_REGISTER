@@ -11,8 +11,8 @@ import java.util.function.Supplier;
 
 /**
  * Isolated Core integration under development. NOT a Bukkit service or production login.
- * Bans, the shared game throttle, session issuance and publication are not atomically
- * serialized with this class. Never expose it to real web traffic.
+ * A game ban must not block authentication or appeals. Public forum write permission
+ * is separate from identity and is not an atomic authorization fence.
  */
 final class ExperimentalCoreWebSecurity {
     private final RegistrationStore store;
@@ -30,26 +30,33 @@ final class ExperimentalCoreWebSecurity {
         private final ExperimentalCoreWebSecurity owner;
         private final RegistrationStore.WebCredentialProof core;
         private boolean consumed;
-        private final ModerationLedger.ExperimentalWebBanClear ban;
-        private final ModerationStore.ExperimentalHealth health;
         private final String name, peer;
         private final PluginConfig config;
-        private Proof(ExperimentalCoreWebSecurity owner,RegistrationStore.WebCredentialProof core,ModerationLedger.ExperimentalWebBanClear ban,ModerationStore.ExperimentalHealth health,String name,String peer,PluginConfig config) {
-            this.owner=owner; this.core=core; this.ban=ban; this.health=health; this.name=name; this.peer=peer; this.config=config;
+        private Proof(ExperimentalCoreWebSecurity owner,RegistrationStore.WebCredentialProof core,String name,String peer,PluginConfig config) {
+            this.owner=owner; this.core=core; this.name=name; this.peer=peer; this.config=config;
         }
         @Override public String toString() { return "CoreWebProof[redacted]"; }
     }
     static final class Verified {
         private final ExperimentalCoreWebSecurity owner;
         private final RegistrationStore.WebVerifiedIdentity identity;
-        private final ModerationLedger.ExperimentalWebBanClear ban;
-        private final ModerationStore.ExperimentalHealth health;
         private final PluginConfig config;
-        private Verified(ExperimentalCoreWebSecurity owner,RegistrationStore.WebVerifiedIdentity identity,ModerationLedger.ExperimentalWebBanClear ban,ModerationStore.ExperimentalHealth health,PluginConfig config) {
-            this.owner=owner; this.identity=identity; this.ban=ban; this.health=health; this.config=config;
+        private Verified(ExperimentalCoreWebSecurity owner,RegistrationStore.WebVerifiedIdentity identity,PluginConfig config) {
+            this.owner=owner; this.identity=identity; this.config=config;
         }
         RegistrationStore.WebVerifiedIdentity identity() { return identity; }
         @Override public String toString() { return "CoreWebVerified[redacted]"; }
+    }
+    /** Short-lived evidence for public posting only; never used to grant appeal access. */
+    static final class ForumPermit {
+        private final ExperimentalCoreWebSecurity owner;
+        private final Verified verified;
+        private final ModerationLedger.ExperimentalWebBanClear ban;
+        private final ModerationStore.ExperimentalHealth health;
+        private ForumPermit(ExperimentalCoreWebSecurity owner,Verified verified,ModerationLedger.ExperimentalWebBanClear ban,ModerationStore.ExperimentalHealth health) {
+            this.owner=owner; this.verified=verified; this.ban=ban; this.health=health;
+        }
+        @Override public String toString() { return "ExperimentalForumPermit[redacted]"; }
     }
     ExperimentalCoreWebSecurity(RegistrationStore store, AuthThrottle throttle, ExperimentalWebAttemptJournal attempts, ModerationLedger moderation,
                                 ModerationStore moderationStore, Supplier<PluginConfig> config,
@@ -71,17 +78,12 @@ final class ExperimentalCoreWebSecurity {
         try {
             PluginConfig policy=config.get(); long now=clock.getAsLong();
             if (policy==null || now<0 || !attempts.reserve(name,peer,now) || !preflight(name,address,policy,now)) return null;
-            var health=moderationStore.experimentalHealth(moderation);
-            var banClear=moderation.experimentalWebBanClear(name);
-            if (health==null || banClear==null) return null;
-            // Actual password and, when configured, replay-protected TOTP in Core.
             var core=store.createExperimentalWebProof(name,password,totp,now,policy.totpWindowSteps());
             if (core==null) {
-                // Conservative: never clear game/IP failure counters on this web stage.
                 throttle.registerFailure(name,address,clock.getAsLong());
                 return null;
             }
-            return new Proof(this,core,banClear,health,name,address,policy);
+            return new Proof(this,core,name,address,policy);
         } catch (java.io.IOException | RuntimeException unavailable) { return null; }
         finally { synchronized (active) { active.remove(key); } }
     }
@@ -95,27 +97,44 @@ final class ExperimentalCoreWebSecurity {
         try {
             attempts.ensureUsable();
             long now=clock.getAsLong();
-            if (now<0 || config.get()!=proof.config || !preflight(proof.name,proof.peer,proof.config,now)
-                    || !moderationStore.experimentalHealthValid(proof.health,moderation)
-                    || !moderation.experimentalWebBanClearValid(proof.ban,proof.name)) return null;
+            if (now<0 || config.get()!=proof.config || !preflight(proof.name,proof.peer,proof.config,now)) return null;
             var identity=store.consumeExperimentalWebProof(proof.core);
-            if (identity==null || !externalAllowed.test(identity)) return null;
-            var verified=new Verified(this,identity,proof.ban,proof.health,proof.config);
+            if (identity==null) return null;
+            var verified=new Verified(this,identity,proof.config);
             return valid(verified) ? verified : null;
         } catch (java.io.IOException | RuntimeException unavailable) { return null; }
     }
+    /** Authentication validity is independent of game bans and moderation storage. */
     boolean valid(Verified verified) {
         if (verified==null || verified.owner!=this) return false;
         try {
             attempts.ensureUsable();
-            var identity=verified.identity; String name=identity.playerName();
-            return config.get()==verified.config && moderationStore.experimentalHealthValid(verified.health,moderation)
-                    && moderation.experimentalWebBanClearValid(verified.ban,name) && externalAllowed.test(identity)
-                    && store.experimentalWebIdentityValid(identity.accountId(),name,identity.securityRevision(),identity.coreEpoch());
+            var identity=verified.identity;
+            return config.get()==verified.config
+                    && store.experimentalWebIdentityValid(identity.accountId(),identity.playerName(),identity.securityRevision(),identity.coreEpoch());
         } catch (java.io.IOException | RuntimeException unavailable) { return false; }
     }
+    /** A separate, point-in-time check for public forum writes, never for login or appeals. */
+    ForumPermit forumPermit(Verified verified) {
+        if (!valid(verified)) return null;
+        try {
+            var health=moderationStore.experimentalHealth(moderation);
+            var ban=moderation.experimentalWebBanClear(verified.identity.playerName());
+            if (health==null || ban==null || !externalAllowed.test(verified.identity)) return null;
+            var permit=new ForumPermit(this,verified,ban,health);
+            return forumPermitValid(permit) ? permit : null;
+        } catch (RuntimeException unavailable) { return null; }
+    }
+    boolean forumPermitValid(ForumPermit permit) {
+        if (permit==null || permit.owner!=this || !valid(permit.verified)) return false;
+        try {
+            var identity=permit.verified.identity;
+            return moderationStore.experimentalHealthValid(permit.health,moderation)
+                    && moderation.experimentalWebBanClearValid(permit.ban,identity.playerName())
+                    && externalAllowed.test(identity);
+        } catch (RuntimeException unavailable) { return false; }
+    }
     private boolean preflight(String name,String peer,PluginConfig policy,long now) {
-        // Shared game throttle/CAPTCHA checks are read twice, before and after hashing.
         if (throttle.check(name,peer,now).decision()!=AuthThrottle.Decision.ALLOW) return false;
         if (CaptchaChallenge.required(throttle.totalFailures(name),-1,policy.captchaAfterAttempts())) return false;
         return !TotpAccessPolicy.enrollment(policy.totpEnabled(),policy.totpRequired(),store.isTotpEnabled(name));

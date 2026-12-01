@@ -1,0 +1,69 @@
+package ru.cherdakmd.chrdkweb;
+
+import com.google.gson.JsonParser;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import static org.junit.jupiter.api.Assertions.*;
+
+class FeedbackActionApiTest {
+    @TempDir Path folder;
+    private static FeedbackActionApi.Request request(WebSessions.Issued session,String body) {
+        return new FeedbackActionApi.Request(true,List.of("https://example.org"),
+                List.of(WebSessionCookie.NAME+"="+session.sessionToken()),List.of(session.csrfToken()),
+                "application/json",body.getBytes(StandardCharsets.UTF_8));
+    }
+    @Test void ticketsArePrivateAndOwnerCanReplyAcrossRestart() throws Exception {
+        UUID aliceId=UUID.randomUUID(), bobId=UUID.randomUUID(), epoch=UUID.randomUUID();
+        String ticket;
+        try (var store=new CommunityStore(folder); var sessions=new WebSessions(10,2)) {
+            var alice=sessions.issue(new WebSessions.Principal(aliceId,"Alice",0,epoch),Duration.ofHours(1));
+            var bob=sessions.issue(new WebSessions.Principal(bobId,"Bob",0,epoch),Duration.ofHours(1));
+            var api=new FeedbackActionApi(store,new WebOriginPolicy("https://example.org"),(token,csrf,operation) -> {
+                synchronized (sessions) {
+                    var player=sessions.authenticate(token,p -> true);
+                    if (player==null || !sessions.verifyCsrf(token,csrf)) return null;
+                    return operation.apply(new CommunityStore.Identity(player.accountId(),player.playerName()));
+                }
+            });
+            var result=api.post(request(alice,"{\"action\":\"create\",\"body\":\"Please review my ban\"}"));
+            assertEquals(200,result.status());
+            ticket=JsonParser.parseString(result.json()).getAsJsonObject().get("id").getAsString();
+            assertTrue(api.post(request(alice,"{\"action\":\"list\"}")).json().contains("Please review my ban"));
+            assertFalse(api.post(request(bob,"{\"action\":\"list\"}")).json().contains("Please review my ban"));
+            assertEquals(403,api.post(request(bob,"{\"action\":\"reply\",\"ticketId\":\""+ticket+"\",\"body\":\"Intrusion\"}")).status());
+            assertEquals(200,api.post(request(alice,"{\"action\":\"reply\",\"ticketId\":\""+ticket+"\",\"body\":\"More details\"}")).status());
+            assertFalse(store.publicJson().contains("Please review my ban"));
+            assertFalse(store.publicJson().contains("More details"));
+            assertEquals(400,api.post(request(alice,"{\"action\":\"list\",\"moderator\":true}")).status());
+            sessions.revoke(alice.sessionToken());
+            assertEquals(403,api.post(request(alice,"{\"action\":\"list\"}")).status());
+        }
+        try (var store=new CommunityStore(folder)) {
+            String own=store.ticketsJson(new CommunityStore.Actor(new CommunityStore.Identity(aliceId,"Alice"),false));
+            assertTrue(own.contains(ticket)); assertTrue(own.contains("More details"));
+            assertFalse(store.ticketsJson(new CommunityStore.Actor(new CommunityStore.Identity(bobId,"Bob"),false)).contains(ticket));
+        }
+    }
+    @Test void originCsrfAndInputAreRequired() throws Exception {
+        try (var store=new CommunityStore(folder); var sessions=new WebSessions(10,2)) {
+            var alice=sessions.issue(new WebSessions.Principal(UUID.randomUUID(),"Alice",0,UUID.randomUUID()),Duration.ofHours(1));
+            var api=new FeedbackActionApi(store,new WebOriginPolicy("https://example.org"),(token,csrf,operation) -> {
+                var player=sessions.authenticate(token,p -> true);
+                if (player==null || !sessions.verifyCsrf(token,csrf)) return null;
+                return operation.apply(new CommunityStore.Identity(player.accountId(),player.playerName()));
+            });
+            byte[] body="{\"action\":\"create\",\"body\":\"Help\"}".getBytes(StandardCharsets.UTF_8);
+            String cookie=WebSessionCookie.NAME+"="+alice.sessionToken();
+            assertEquals(403,api.post(new FeedbackActionApi.Request(false,List.of("https://example.org"),List.of(cookie),List.of(alice.csrfToken()),"application/json",body)).status());
+            assertEquals(403,api.post(new FeedbackActionApi.Request(true,List.of("https://evil.example"),List.of(cookie),List.of(alice.csrfToken()),"application/json",body)).status());
+            assertEquals(403,api.post(new FeedbackActionApi.Request(true,List.of("https://example.org"),List.of(cookie),List.of("x".repeat(43)),"application/json",body)).status());
+            assertEquals(400,api.post(request(alice,"{\"action\":\"create\",\"body\":\"Help\",\"author\":\"Bob\"}")).status());
+            assertEquals(400,api.post(request(alice,"{\"action\":\"list\",\"action\":\"create\"}")).status());
+        }
+    }
+}

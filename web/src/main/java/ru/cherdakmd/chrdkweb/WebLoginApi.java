@@ -22,8 +22,8 @@ final class WebLoginApi {
     private final Duration ordinaryTtl, rememberedTtl;
 
     /**
-     * Must perform game credential verification, applicable TOTP/VK/CAPTCHA,
-     * account and source throttle, binding, bans and restrictions. It must serialize
+     * Must perform game credential verification, applicable TOTP/CAPTCHA,
+     * account and source throttle, and binding. A game ban must not prevent login or appeals. It must serialize
      * security changes against creation of the session, and return null on any denial.
      * Never log/store secrets. Implementations must not trust client-provided identity.
      * There is currently no production implementation of this contract.

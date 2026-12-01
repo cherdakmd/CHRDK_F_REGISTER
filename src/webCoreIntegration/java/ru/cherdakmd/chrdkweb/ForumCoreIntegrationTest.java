@@ -19,8 +19,8 @@ import static org.junit.jupiter.api.Assertions.*;
  * Test-only composition of real game handlers, Core proof, web session and disk forum.
  * The fence below intentionally holds the Core and session monitors over disk I/O.
  * That is a blocking test probe, NOT a production adapter or a safe server design.
- * The composite fixture has an independent test VK instance, simulated VK pending,
- * and an isolated moderation ledger; it is not wired to live server bans. Session
+ * The composite fixture has an isolated moderation ledger; it is not wired to live
+ * server bans. Session
  * issuance and publication remain unfenced and unsafe for a real gateway.
  */
 class ForumCoreIntegrationTest {
@@ -44,11 +44,15 @@ class ForumCoreIntegrationTest {
         return api(store,core,sessions,probe,p -> valid(core,p));
     }
     private static ForumActionApi api(CommunityStore store,WebCoreTestBridge core,WebSessions sessions,Runnable probe,WebSessions.AccountVerifier verifier) {
+        return api(store,core,sessions,probe,verifier,p -> true);
+    }
+    private static ForumActionApi api(CommunityStore store,WebCoreTestBridge core,WebSessions sessions,Runnable probe,WebSessions.AccountVerifier verifier,
+                                      java.util.function.Predicate<WebSessions.Principal> forumAllowed) {
         return new ForumActionApi(store,new WebOriginPolicy("https://example.org"),(token,csrf,operation) ->
             core.probeWithCoreMonitor(() -> {
                 synchronized (sessions) {
                     var player=sessions.authenticate(token,verifier);
-                    if (player==null || !sessions.verifyCsrf(token,csrf)) return null;
+                    if (player==null || !sessions.verifyCsrf(token,csrf) || !forumAllowed.test(player)) return null;
                     if (probe!=null) probe.run();
                     // Deliberately performs disk I/O under Core monitor in a TEST ONLY harness.
                     return operation.apply(new CommunityStore.Identity(player.accountId(),player.playerName()));
@@ -200,6 +204,41 @@ class ForumCoreIntegrationTest {
             assertTrue(store.publicJson().contains("TOTP composite"));
         }
     }
+    @Test void bannedPlayerCanLogInAndAppealWhilePublicPostingIsRestricted() throws Exception {
+        UUID id=UUID.randomUUID();
+        try (var core=new WebCoreTestBridge(root,id); var sessions=new WebSessions(10,2);
+             var store=new CommunityStore(root.resolve("forum"));
+             var composite=core.composite(root.resolve("web-attempts"))) {
+            assertTrue(core.actualGameLogin(id,"secret"));
+            composite.banned(true);
+            var evidence=composite.login("Alice","secret",null,java.net.InetAddress.getLoopbackAddress());
+            assertNotNull(evidence,"игровой бан не запрещает вход на сайт");
+            var session=bound(sessions,composite,evidence,Duration.ofHours(1));
+            var feedback=new FeedbackActionApi(store,new WebOriginPolicy("https://example.org"),(token,csrf,operation) ->
+                core.probeWithCoreMonitor(() -> {
+                    synchronized (sessions) {
+                        var player=sessions.authenticate(token,p -> true);
+                        if (player==null || !sessions.verifyCsrf(token,csrf)) return null;
+                        // Test-only: this fixture holds monitors over disk I/O.
+                        return operation.apply(new CommunityStore.Identity(player.accountId(),player.playerName()));
+                    }
+                }));
+            String body="{\"action\":\"create\",\"body\":\"Please review my ban\"}";
+            var request=new FeedbackActionApi.Request(true,List.of("https://example.org"),
+                    List.of(WebSessionCookie.NAME+"="+session.sessionToken()),List.of(session.csrfToken()),
+                    "application/json",body.getBytes(StandardCharsets.UTF_8));
+            assertEquals(200,feedback.post(request).status());
+            assertFalse(store.publicJson().contains("Please review my ban"));
+            var forum=api(store,core,sessions,null,p -> true,p -> composite.publicForumAllowed(evidence));
+            String create="{\"action\":\"create\",\"category\":\"IDEAS\",\"title\":\"Idea\",\"body\":\"Text\"}";
+            assertEquals(403,forum.post(request(session,session.csrfToken(),create)).status());
+            assertNotNull(sessions.refreshCsrf(session.sessionToken(),p -> true));
+            composite.banned(false);
+            assertEquals(200,forum.post(request(session,session.csrfToken(),create)).status());
+            core.changePassword();
+            assertEquals(403,feedback.post(request).status());
+        }
+    }
     @Test void separateSessionsKeepTheirOwnCompositeEvidence() throws Exception {
         UUID id=UUID.randomUUID();
         try (var core=new WebCoreTestBridge(root,id); var sessions=new WebSessions(10,3);
@@ -214,12 +253,12 @@ class ForumCoreIntegrationTest {
             var second=bound(sessions,composite,evidence2,Duration.ofHours(1));
             var api=api(store,core,sessions,null,p -> true);
             String body="{\"action\":\"create\",\"category\":\"IDEAS\",\"title\":\"Second session\",\"body\":\"Saved\"}";
-            // A newer login for the same principal must never make old evidence valid again.
-            assertEquals(403,api.post(request(first,first.csrfToken(),body)).status());
+            // Ban changes do not revoke either login; posting restrictions need a separate fence.
+            assertEquals(200,api.post(request(first,first.csrfToken(),body)).status());
             assertEquals(200,api.post(request(second,second.csrfToken(),body)).status());
-            assertNull(sessions.refreshCsrf(first.sessionToken(),p -> true));
+            assertNotNull(sessions.refreshCsrf(first.sessionToken(),p -> true));
             assertNotNull(sessions.refreshCsrf(second.sessionToken(),p -> true));
-            assertEquals(1,JsonParser.parseString(store.publicJson()).getAsJsonObject().get("totalTopics").getAsInt());
+            assertEquals(2,JsonParser.parseString(store.publicJson()).getAsJsonObject().get("totalTopics").getAsInt());
         }
     }
     @Test void compositeAdapterKeepsAttemptBudgetAcrossJournalReopen() throws Exception {
@@ -364,16 +403,18 @@ class ForumCoreIntegrationTest {
                 assertTrue(loggedOut.startsWith("HTTP/1.1 200"));
                 assertTrue(loggedOut.contains("Set-Cookie: "+WebSessionCookie.clear()));
                 assertTrue(httpsRequest(client,server.port(),raw).startsWith("HTTP/1.1 403"));
-                // A real ban invalidates the next session.
+                // A game ban does not revoke the site session; public posting is a separate policy.
                 String third=httpsRequest(client,server.port(),loginRaw);
                 assertTrue(third.startsWith("HTTP/1.1 200"));
                 String cookie3=cookieFrom(third), csrf3=csrfFrom(third);
-                String thirdRaw=raw.replace(cookie.split(";",2)[0],cookie3).replace(csrf,csrf3);
                 String thirdSession=sessionRaw.replace(cookie.split(";",2)[0],cookie3);
                 composite.banned(true);
-                assertTrue(httpsRequest(client,server.port(),thirdRaw).startsWith("HTTP/1.1 403"));
+                assertTrue(httpsRequest(client,server.port(),thirdSession).startsWith("HTTP/1.1 200"));
                 composite.banned(false);
-                assertTrue(httpsRequest(client,server.port(),thirdSession).startsWith("HTTP/1.1 403"));
+                assertTrue(httpsRequest(client,server.port(),thirdSession).startsWith("HTTP/1.1 200"));
+                String thirdLogout=thirdSession.replace("/api/auth/session", "/api/auth/logout")
+                        .replace("Content-Type:", "X-CSRF-Token: "+csrf3+"\r\nContent-Type:");
+                assertTrue(httpsRequest(client,server.port(),thirdLogout).startsWith("HTTP/1.1 200"));
                 // Advance the fixture clock to a new rate window, not a production policy.
                 composite.testClock(System.currentTimeMillis()+600_000L);
                 String fourth=httpsRequest(client,server.port(),loginRaw);
