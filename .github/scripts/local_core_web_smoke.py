@@ -18,6 +18,7 @@ import uuid
 
 from purpur_smoke import run_once
 from local_proxy_web_smoke import prepare_proxy, exercise as exercise_proxy
+from guarded_server_launch_smoke import exercise as exercise_guarded_launch
 
 HOST='site.example.test'
 PASSWORD='synthetic-ci-only'
@@ -211,7 +212,8 @@ def main():
             exercise_proxy(port,cert,proxy_cert,proxy_key)
         run_once(work,java,logs/'local-web-proxy.log',{'CHRDK_Core','CHRDK_Web'},600,check_proxy)
         exercise_migration_guard(work,java,logs,port)
-    print('Disposable Core/Web plugins: synthetic HTTPS/PHP/mTLS and blocked-migration startup checks passed.')
+        exercise_guarded_launch(work,java,logs)
+    print('Disposable Core/Web plugins: synthetic HTTPS/PHP/mTLS and plugin/process migration guards passed.')
 
 
 if __name__=='__main__':

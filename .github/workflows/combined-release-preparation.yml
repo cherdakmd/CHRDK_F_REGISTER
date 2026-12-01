@@ -5,7 +5,7 @@ name: Combined release preparation (not a release)
 on:
   push:
     branches: ['arena/**']
-    paths: ['.github/workflows/combined-release-preparation.yml', '.github/scripts/purpur_smoke.py', '.github/scripts/test_purpur_smoke.py', '.github/scripts/local_core_web_smoke.py', '.github/scripts/local_proxy_web_smoke.py', '.github/scripts/test_local_core_web_smoke.py', 'src/main/**', 'src/test/**', 'fishing/src/**', 'web/src/**', 'web/staging/**', 'web/tools/build_local_core_frontend.py', 'web/tests/**', 'web/package*.json']
+    paths: ['.github/workflows/combined-release-preparation.yml', '.github/scripts/purpur_smoke.py', '.github/scripts/test_purpur_smoke.py', '.github/scripts/local_core_web_smoke.py', '.github/scripts/local_proxy_web_smoke.py', '.github/scripts/guarded_server_launch_smoke.py', 'tools/web_identity/guarded_server_launch.py', 'tools/web_identity/test_guarded_server_launch.py', '.github/scripts/test_local_core_web_smoke.py', 'src/main/**', 'src/test/**', 'fishing/src/**', 'web/src/**', 'web/staging/**', 'web/tools/build_local_core_frontend.py', 'web/tests/**', 'web/package*.json']
   workflow_dispatch:
 permissions:
   contents: read
@@ -43,6 +43,7 @@ jobs:
             python3 -m unittest discover -s .github/scripts -p 'test_prepare_combined_candidate.py' -v
             python3 -m unittest discover -s .github/scripts -p 'test_purpur_smoke.py' -v
             python3 -m unittest discover -s .github/scripts -p 'test_local_core_web_smoke.py' -v
+            python3 -m unittest discover -s tools/web_identity -p 'test_guarded_server_launch.py' -v
             python3 -m unittest discover -s .github/scripts -p 'test_verify_fishing_bundle.py' -v
             python3 -m unittest discover -s fishing/tests -p 'test_*.py' -v
             python3 -m unittest discover -s custom-items/tests -p 'test_*.py' -v
