@@ -11,6 +11,7 @@ public final class LocalCoreFixture implements AutoCloseable {
     private final RegistrationStore store;
     private final LocalCoreWebGateway gateway;
     private final ModerationLedger bans;
+    private final ModerationStore moderation;
     public LocalCoreFixture(Path root,UUID gameId,boolean reopen) throws Exception { this(root,gameId,reopen,false); }
     public LocalCoreFixture(Path root,UUID gameId,boolean reopen,boolean totp) throws Exception {
         store=new RegistrationStore(root.resolve("core"),Logger.getAnonymousLogger());
@@ -22,7 +23,7 @@ public final class LocalCoreFixture implements AutoCloseable {
             }
             store.flushBlocking();
         }
-        var moderation=new ModerationStore(root.resolve("moderation"),Logger.getAnonymousLogger());
+        moderation=new ModerationStore(root.resolve("moderation"),Logger.getAnonymousLogger());
         bans=moderation.load();
         if (!reopen) { bans.ban("Alice","synthetic game ban","Admin",System.currentTimeMillis()); if (!moderation.save(bans)) throw new AssertionError(); }
         if (!bans.isBanned("Alice")) throw new AssertionError("Synthetic ban fixture missing");
@@ -30,10 +31,15 @@ public final class LocalCoreFixture implements AutoCloseable {
         yaml.set("auth.brute-force.backoff-seconds",java.util.List.of(0));
         yaml.set("auth.captcha-after-attempts",0);
         var config=PluginConfig.fromBukkitConfig(yaml);
-        gateway=LocalCoreWebGateway.open(store,root.resolve("local-web-state"),() -> config,!reopen);
+        gateway=LocalCoreWebGateway.open(store,moderation,bans,root.resolve("local-web-state"),() -> config,!reopen);
     }
     public CoreWebGateway gateway() { return gateway; }
     public boolean banned() { return bans.isBanned("Alice"); }
+    public void moderator(boolean enabled) {
+        if (enabled) bans.addModerator("Alice","Admin",System.currentTimeMillis());
+        else bans.removeModerator("Alice","Admin",System.currentTimeMillis());
+        if (!moderation.save(bans)) throw new AssertionError("Could not save moderation fixture");
+    }
     public static String code(long now) { return TotpService.generateCode("JBSWY3DPEHPK3PXP",now); }
     public void changePassword() { if (!store.changePassword("Alice","secret","changed")) throw new AssertionError(); }
     @Override public void close() throws Exception { store.flushBlocking(); gateway.close(); }

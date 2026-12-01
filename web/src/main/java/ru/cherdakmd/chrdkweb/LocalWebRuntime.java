@@ -40,19 +40,29 @@ final class LocalWebRuntime implements AutoCloseable {
             }
         });
         feedback=new FeedbackActionApi(store,policy,(token,csrf,operation) -> {
-            var principal=authorize(core,token,csrf);
-            if (principal==null) return null;
-            // No moderator authority is provided by this local-only adapter.
-            var actor=new CommunityStore.Actor(new CommunityStore.Identity(principal.accountId(),principal.playerName()),false);
+            var current=core.underCoreFence(() -> {
+                synchronized (sessions) {
+                    var principal=authorizeInsideFence(token,csrf);
+                    return principal==null ? null : new ModerationPrincipal(principal,core.moderator(corePrincipal(principal)));
+                }
+            });
+            if (current==null) return null;
+            var principal=current.principal();
+            var actor=new CommunityStore.Actor(new CommunityStore.Identity(principal.accountId(),principal.playerName()),current.moderator());
             try (var draft=store.stageOperation(() -> operation.apply(actor))) {
                 stagedHook.run();
                 return core.underCoreFence(() -> {
                     synchronized (sessions) {
-                        return principal.equals(authorizeInsideFence(token,csrf)) ? draft.commit() : null;
+                        var latest=authorizeInsideFence(token,csrf);
+                        return principal.equals(latest) && current.moderator()==core.moderator(corePrincipal(latest)) ? draft.commit() : null;
                     }
                 });
             }
         });
+    }
+    private record ModerationPrincipal(WebSessions.Principal principal,boolean moderator) { }
+    private static CoreWebGateway.Principal corePrincipal(WebSessions.Principal p) {
+        return new CoreWebGateway.Principal(p.accountId(),p.playerName(),p.securityRevision(),p.coreEpoch());
     }
     private WebSessions.Principal authorize(CoreWebGateway core,String token,String csrf) throws Exception {
         return core.underCoreFence(() -> {

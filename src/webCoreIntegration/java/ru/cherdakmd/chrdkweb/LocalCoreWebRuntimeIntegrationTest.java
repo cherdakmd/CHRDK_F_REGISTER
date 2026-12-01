@@ -146,4 +146,44 @@ class LocalCoreWebRuntimeIntegrationTest {
         assertFalse(java.nio.file.Files.readString(root.resolve("community/community.json")).contains("Revoked private ticket"));
     }
 
+    @Test void coreModeratorCanHandleAppealAndRevocationDuringStagingTakesEffect() throws Exception {
+        Path key=root.resolve("moderator-race.p12"); var keys=keys(key); var trust=KeyStore.getInstance(KeyStore.getDefaultType());
+        trust.load(null,null); trust.setCertificateEntry("test",(X509Certificate)keys.getCertificate("test"));
+        var tm=TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()); tm.init(trust);
+        var client=SSLContext.getInstance("TLS"); client.init(null,tm.getTrustManagers(),null);
+        var entered=new java.util.concurrent.CountDownLatch(1); var resume=new java.util.concurrent.CountDownLatch(1);
+        var arm=new java.util.concurrent.atomic.AtomicBoolean();
+        try (var core=new LocalCoreFixture(root,UUID.randomUUID(),false);
+             var store=new CommunityStore(root.resolve("community"));
+             var runtime=new LocalWebRuntime(core.gateway(),store,ORIGIN,() -> {
+                 if (!arm.get()) return;
+                 entered.countDown();
+                 try { if (!resume.await(10,java.util.concurrent.TimeUnit.SECONDS)) throw new IllegalStateException("Test timed out"); }
+                 catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new IllegalStateException(e); }
+             });
+             var pool=java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            String ticket=store.addFeedback(new CommunityStore.Identity(UUID.randomUUID(),"Bob"),"Bob private ticket");
+            core.moderator(true);
+            var listener=SecureTransport.bind(InetAddress.getLoopbackAddress(),0,key,PASS,HOST,trust);
+            try (var server=new ReadOnlyHttpServer(listener,target -> null,runtime.forum,runtime.login,runtime.session,runtime.feedback,8000,5000)) {
+                server.start(); int port=server.port();
+                String response=signIn(client,port,"secret"); assertTrue(response.startsWith("HTTP/1.1 200")); Cookie cookie=cookie(response);
+                response=send(client,port,raw("/api/feedback/actions","{\"action\":\"list\"}",cookie));
+                assertTrue(response.contains("Bob private ticket")); assertTrue(response.contains("\"moderator\":true"));
+                arm.set(true);
+                var request=pool.submit(() -> send(client,port,raw("/api/feedback/actions",
+                        "{\"action\":\"reply\",\"ticketId\":\""+ticket+"\",\"body\":\"Revoked moderator reply\"}",cookie)));
+                try {
+                    assertTrue(entered.await(5,java.util.concurrent.TimeUnit.SECONDS));
+                    pool.submit(() -> core.moderator(false)).get(5,java.util.concurrent.TimeUnit.SECONDS);
+                } finally { arm.set(false); resume.countDown(); }
+                assertTrue(request.get(5,java.util.concurrent.TimeUnit.SECONDS).startsWith("HTTP/1.1 403"));
+                assertFalse(java.nio.file.Files.readString(root.resolve("community/community.json")).contains("Revoked moderator reply"));
+                response=send(client,port,raw("/api/feedback/actions","{\"action\":\"list\"}",cookie));
+                assertTrue(response.contains("\"moderator\":false")); assertFalse(response.contains("Bob private ticket"));
+                assertTrue(send(client,port,raw("/api/feedback/actions","{\"action\":\"audit\"}",cookie)).startsWith("HTTP/1.1 403"));
+            } finally { resume.countDown(); }
+        }
+    }
+
 }

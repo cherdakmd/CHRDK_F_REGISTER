@@ -18,6 +18,8 @@ public interface CoreWebGateway {
     <T> T login(String name,String password,String totp,InetAddress peer,Function<Evidence,T> issuer);
     /** Called with evidence from the server's own session, never from the client. */
     boolean valid(Evidence evidence,Principal principal);
+    /** Current Core moderator role; call only inside underCoreFence after authenticating the session. */
+    boolean moderator(Principal principal);
     /**
      * Loopback integration only. Serializes the callback with Core mutations.
      * Callback can block on disk; it can stall the game. A production fence is

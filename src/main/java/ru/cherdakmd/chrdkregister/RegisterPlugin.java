@@ -228,7 +228,7 @@ public final class RegisterPlugin extends JavaPlugin {
                             || !"CHRDK-LOCAL-WEB-SETUP-1\n".equals(java.nio.file.Files.readString(request,java.nio.charset.StandardCharsets.US_ASCII)))
                         throw new java.io.IOException("Invalid local web setup request");
                 }
-                localWebGateway=LocalCoreWebGateway.open(store,directory.resolve("local-web-state"),accessManager::config,provision);
+                localWebGateway=LocalCoreWebGateway.open(store,moderationStore,moderationLedger,directory.resolve("local-web-state"),accessManager::config,provision);
                 if (provision) {
                     java.nio.file.Files.delete(request);
                     try (var parent=java.nio.channels.FileChannel.open(directory,java.nio.file.StandardOpenOption.READ)) { parent.force(true); }

@@ -20,6 +20,8 @@ import ru.cherdakmd.chrdkregister.api.CoreWebGateway;
 final class LocalCoreWebGateway implements CoreWebGateway, AutoCloseable {
     private static final byte[] READY="CHRDK-LOCAL-WEB-READY-1\n".getBytes(StandardCharsets.US_ASCII);
     private final RegistrationStore store;
+    private final ModerationStore moderationStore;
+    private final ModerationLedger moderation;
     private final WebSecurityStateJournal checkpoint;
     private final TotpReplayBootstrap replay;
     private final ExperimentalWebAttemptJournal attempts;
@@ -34,9 +36,11 @@ final class LocalCoreWebGateway implements CoreWebGateway, AutoCloseable {
         }
         @Override public String toString() { return "CoreWebEvidence[redacted]"; }
     }
-    private LocalCoreWebGateway(RegistrationStore store,WebSecurityStateJournal checkpoint,TotpReplayBootstrap replay,
+    private LocalCoreWebGateway(RegistrationStore store,ModerationStore moderationStore,ModerationLedger moderation,
+                                WebSecurityStateJournal checkpoint,TotpReplayBootstrap replay,
                                 ExperimentalWebAttemptJournal attempts,Supplier<PluginConfig> config) {
-        this.store=store; this.checkpoint=checkpoint; this.replay=replay; this.attempts=attempts;
+        this.store=store; this.moderationStore=moderationStore; this.moderation=moderation;
+        this.checkpoint=checkpoint; this.replay=replay; this.attempts=attempts;
         security=new ExperimentalAppealWebSecurity(store,new AuthThrottle(store,config),attempts,config,System::currentTimeMillis);
     }
     /**
@@ -44,8 +48,10 @@ final class LocalCoreWebGateway implements CoreWebGateway, AutoCloseable {
      * migrated test copy. Open never creates missing state. Partial setup stays
      * on disk and requires manual review; it is never silently overwritten.
      */
-    static LocalCoreWebGateway open(RegistrationStore store,Path dir,Supplier<PluginConfig> config,boolean provision) throws IOException {
-        Objects.requireNonNull(store); Objects.requireNonNull(dir); Objects.requireNonNull(config);
+    static LocalCoreWebGateway open(RegistrationStore store,ModerationStore moderationStore,ModerationLedger moderation,
+                                    Path dir,Supplier<PluginConfig> config,boolean provision) throws IOException {
+        Objects.requireNonNull(store); Objects.requireNonNull(moderationStore); Objects.requireNonNull(moderation);
+        Objects.requireNonNull(dir); Objects.requireNonNull(config);
         Path root=dir.toAbsolutePath().normalize(), marker=root.resolve("local-web.ready");
         if (provision) {
             if (Files.exists(root,LinkOption.NOFOLLOW_LINKS)) throw new IOException("Local web state already exists or setup was interrupted");
@@ -64,7 +70,7 @@ final class LocalCoreWebGateway implements CoreWebGateway, AutoCloseable {
             replay=provision ? TotpReplayBootstrap.provision(store,root.resolve("totp")) : TotpReplayBootstrap.openRequired(store,root.resolve("totp"));
             attempts=provision ? ExperimentalWebAttemptJournal.createNew(root.resolve("attempts")) : ExperimentalWebAttemptJournal.openExisting(root.resolve("attempts"));
             if (provision) writeMarker(root,marker);
-            return new LocalCoreWebGateway(store,checkpoint,replay,attempts,config);
+            return new LocalCoreWebGateway(store,moderationStore,moderation,checkpoint,replay,attempts,config);
         } catch (IOException | RuntimeException error) {
             if (attempts!=null) try { attempts.close(); } catch (IOException suppressed) { error.addSuppressed(suppressed); }
             if (replay!=null) try { replay.close(); } catch (IOException suppressed) { error.addSuppressed(suppressed); }
@@ -102,9 +108,18 @@ final class LocalCoreWebGateway implements CoreWebGateway, AutoCloseable {
         if (closed || !(evidence instanceof LocalCoreWebGateway.CoreEvidence actual) || actual.getOwner()!=this) return false;
         return actual.principal().equals(principal) && security.valid(actual.verified);
     }
+    @Override public boolean moderator(Principal principal) {
+        if (closed || principal==null || !Thread.holdsLock(store) || !Thread.holdsLock(moderationStore)
+                || !Thread.holdsLock(moderation)) return false;
+        return moderationStore.experimentalHealth(moderation)!=null && moderation.isModerator(principal.playerName());
+    }
     @Override public <T> T underCoreFence(Callable<T> operation) throws Exception {
         Objects.requireNonNull(operation);
-        synchronized (store) { return closed ? null : operation.call(); }
+        // Same order as ModerationStore.save(): store -> moderation storage -> ledger.
+        // This serializes local test commits with role removal as well as credentials.
+        synchronized (store) { synchronized (moderationStore) { synchronized (moderation) {
+            return closed ? null : operation.call();
+        } } }
     }
     @Override public void close() throws IOException {
         synchronized (store) {
