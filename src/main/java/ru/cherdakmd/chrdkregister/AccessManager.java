@@ -1418,7 +1418,10 @@ public final class AccessManager {
             return true;
         }
 
-        store.disableTotp(player.getName());
+        if (!store.disableTotp(player.getName())) {
+            messages.send(player, "two-factor.disable.failed");
+            return true;
+        }
         pendingTotpSecrets.remove(player.getUniqueId());
         messages.send(player, "two-factor.disable.success");
         logger.info("Player " + player.getName() + " disabled TOTP 2FA.");

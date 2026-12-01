@@ -100,6 +100,9 @@ public final class RegistrationStore {
     private boolean experimentalAppealIdsReady;
     private boolean experimentalAppealRecoveryObserved;
     private UUID experimentalAppealEpoch;
+    // Optional durable checkpoint; not installed by the plugin lifecycle yet.
+    private WebSecurityStateJournal webSecurityStateJournal;
+    private boolean webSecurityStateRequired, webSecurityStateAttaching;
     // Test-only; production never installs a profile binding source.
     private ExperimentalProfileBindings experimentalProfileBindings;
     // Tracks membership changes only for UUIDs ever used by experimental evidence.
@@ -247,6 +250,7 @@ public final class RegistrationStore {
                     logger.severe("Backup " + backup + " is empty or unreadable.");
                     return false;
                 }
+                if (webSecurityStateJournal != null) webSecurityStateJournal.poison();
                 experimentalAppealIdsReady = false;
                 experimentalAppealIds = Map.of();
                 experimentalAppealEpoch = null;
@@ -1131,6 +1135,9 @@ public final class RegistrationStore {
         if (account.isRegistered()) {
             return false;
         }
+        String newHash=PasswordHasher.hash(rawPassword);
+        String newWebId=UUID.randomUUID().toString();
+        if (!writeWebSecurityState(playerName,newWebId,newHash,account.totpSecret,account.loginFrozen)) return false;
         account.canonicalName = key;
         account.playerName = playerName;
         if (uuid != null) {
@@ -1138,9 +1145,9 @@ public final class RegistrationStore {
             account.uuid = uuid.toString();
         }
         invalidateExperimentalAppealAccount(playerName);
-        account.passwordHash = PasswordHasher.hash(rawPassword);
+        account.passwordHash = newHash;
         // A fresh registration never inherits the private web identity of a reset account.
-        account.webAccountId = UUID.randomUUID().toString();
+        account.webAccountId = newWebId;
         bumpWebRevision(account);
         bumpExperimentalUuidGeneration(account.uuid);
         account.registeredAt = nowMillis;
@@ -1202,6 +1209,73 @@ public final class RegistrationStore {
         return checkWebFactors(playerName, rawPassword, code, nowMillis, windowSteps, true, false, verify) != null;
     }
 
+    /** Provision only after a verified, stopped-server migration; never silently recreate missing data. */
+    synchronized WebSecurityStateJournal provisionWebSecurityState(Path directory) throws java.io.IOException {
+        if (webSecurityStateRequired) throw new java.io.IOException("Security checkpoint already required");
+        webSecurityStateRequired=true; webSecurityStateAttaching=true;
+        try {
+            enableExperimentalAppealIds(); // Requires a matching Core snapshot and checksum.
+            var journal=WebSecurityStateJournal.provision(directory,webSecurityStates());
+            webSecurityStateJournal=journal; return journal;
+        } catch (java.io.IOException | RuntimeException e) {
+            experimentalAppealIdsReady=false; throw e;
+        } finally { webSecurityStateAttaching=false; }
+    }
+    synchronized WebSecurityStateJournal openWebSecurityState(Path directory) throws java.io.IOException {
+        if (webSecurityStateRequired) throw new java.io.IOException("Security checkpoint already required");
+        webSecurityStateRequired=true; webSecurityStateAttaching=true;
+        WebSecurityStateJournal journal=null;
+        try {
+            enableExperimentalAppealIds();
+            journal=WebSecurityStateJournal.openRequired(directory);
+            if (!journal.matches(webSecurityStates())) throw new java.io.IOException("Core security state differs from durable checkpoint");
+            webSecurityStateJournal=journal; return journal;
+        } catch (java.io.IOException | RuntimeException e) {
+            if (journal!=null) try { journal.close(); } catch (java.io.IOException suppressed) { e.addSuppressed(suppressed); }
+            experimentalAppealIdsReady=false; throw e;
+        } finally { webSecurityStateAttaching=false; }
+    }
+    private Map<String,String> webSecurityStates() throws java.io.IOException {
+        var states=new LinkedHashMap<String,String>();
+        try {
+            for (var entry:data.accounts.entrySet()) {
+                var account=entry.getValue();
+                if (account==null) throw new IllegalArgumentException("Missing account");
+                if (!account.isRegistered()) continue;
+                String key=WebSecurityStateJournal.accountKey(entry.getKey());
+                String fingerprint=WebSecurityStateJournal.fingerprint(account.webAccountId,account.passwordHash,
+                        account.totpSecret==null ? "" : account.totpSecret,account.loginFrozen);
+                if (states.put(key,fingerprint)!=null) throw new IllegalArgumentException("Duplicate account");
+            }
+            return Map.copyOf(states);
+        } catch (RuntimeException invalid) { throw new java.io.IOException("Invalid account security state",invalid); }
+    }
+    // Called before changing any durable account credential/security flag. On failure,
+    // deny the change: an uncertain checkpoint is never treated as an ACK.
+    private boolean writeWebSecurityState(String playerName,String id,String password,String totp,boolean frozen) {
+        if (webSecurityStateJournal==null) return !webSecurityStateRequired;
+        try {
+            String key=WebSecurityStateJournal.accountKey(canonicalName(playerName));
+            String fingerprint=password==null || password.isBlank() ? null : WebSecurityStateJournal.fingerprint(id,password,totp==null ? "" : totp,frozen);
+            webSecurityStateJournal.record(key,fingerprint);
+            return true;
+        } catch (java.io.IOException | RuntimeException unavailable) {
+            webSecurityStateJournal.poison(); experimentalAppealIdsReady=false;
+            logger.severe("Web security checkpoint unavailable; account security change refused.");
+            return false;
+        }
+    }
+    private boolean webSecurityStateCurrent(String key,PlayerAccount account) {
+        if (webSecurityStateJournal==null) return !webSecurityStateRequired;
+        try {
+            return webSecurityStateJournal.matchesAccount(WebSecurityStateJournal.accountKey(key),
+                    WebSecurityStateJournal.fingerprint(account.webAccountId,account.passwordHash,
+                            account.totpSecret==null ? "" : account.totpSecret,account.loginFrozen));
+        } catch (java.io.IOException | RuntimeException unavailable) {
+            webSecurityStateJournal.poison(); experimentalAppealIdsReady=false; return false;
+        }
+    }
+
     /**
      * Explicit test-only activation of account-scoped appeal IDs. It reads the
      * already persisted Core snapshot and its required checksum; it never invents
@@ -1210,6 +1284,8 @@ public final class RegistrationStore {
      */
     synchronized void enableExperimentalAppealIds() throws java.io.IOException {
         experimentalAppealIdsReady=false; experimentalAppealIds=Map.of(); experimentalAppealEpoch=null;
+        if (webSecurityStateRequired && webSecurityStateJournal==null && !webSecurityStateAttaching)
+            throw new java.io.IOException("Required security checkpoint unavailable");
         if (experimentalAppealRecoveryObserved) throw new java.io.IOException("Recovered Core snapshot requires operator review");
         Path sidecar=file.resolveSibling(file.getFileName()+".sha256");
         if (!Files.isRegularFile(file,java.nio.file.LinkOption.NOFOLLOW_LINKS)
@@ -1252,6 +1328,8 @@ public final class RegistrationStore {
             if (!unique.add(id)) throw new java.io.IOException("Duplicate account identity");
             ids.put(item.getKey(),id);
         }
+        if (webSecurityStateJournal!=null && !webSecurityStateJournal.matches(webSecurityStates()))
+            throw new java.io.IOException("Core security state differs from durable checkpoint");
         experimentalAppealIds=Map.copyOf(ids);
         experimentalAppealEpoch=UUID.randomUUID();
         experimentalAppealIdsReady=true;
@@ -1334,7 +1412,7 @@ public final class RegistrationStore {
         int matches=0;
         for (PlayerAccount item:data.accounts.values())
             if (item!=null && item.isRegistered() && id.toString().equals(item.webAccountId) && ++matches>1) return false;
-        return matches==1;
+        return matches==1 && webSecurityStateCurrent(key,account);
     }
 
     /**
@@ -1522,8 +1600,10 @@ public final class RegistrationStore {
         }
         PlayerAccount account = data.accounts.get(canonicalName(playerName));
         if (account == null) return false;
+        String newHash=PasswordHasher.hash(newPassword);
+        if (!writeWebSecurityState(playerName,account.webAccountId,newHash,account.totpSecret,account.loginFrozen)) return false;
         invalidateExperimentalAppealAccount(playerName);
-        account.passwordHash = PasswordHasher.hash(newPassword);
+        account.passwordHash = newHash;
         bumpWebRevision(account);
         markDirtyNow();
         return true;
@@ -1533,6 +1613,7 @@ public final class RegistrationStore {
         if (playerName == null || playerName.isBlank()) return false;
         PlayerAccount account = data.accounts.get(canonicalName(playerName));
         if (account == null || !account.isRegistered()) return false;
+        if (!writeWebSecurityState(playerName,null,null,null,account.loginFrozen)) return false;
         account.trialConsumed = true;
         if (account.uuid != null && !account.uuid.isBlank()) data.trialUsedUuids.add(account.uuid);
         bumpExperimentalUuidGeneration(account.uuid);
@@ -1630,6 +1711,7 @@ public final class RegistrationStore {
                 experimentalReplayIdentities.put(canonicalName(playerName), identity);
             } catch (java.io.IOException error) { replayGuardFailure(); return false; }
         }
+        if (!writeWebSecurityState(playerName,account.webAccountId,account.passwordHash,base32Secret.trim(),account.loginFrozen)) return false;
         invalidateExperimentalAppealAccount(playerName);
         account.totpSecret = base32Secret.trim();
         bumpWebRevision(account);
@@ -1646,6 +1728,7 @@ public final class RegistrationStore {
         if (playerName == null || playerName.isBlank()) return false;
         PlayerAccount account = data.accounts.get(canonicalName(playerName));
         if (account == null || !account.isTotpEnabled()) return false;
+        if (!writeWebSecurityState(playerName,account.webAccountId,account.passwordHash,"",account.loginFrozen)) return false;
         invalidateExperimentalAppealAccount(playerName);
         account.totpSecret = "";
         bumpWebRevision(account);
@@ -1823,6 +1906,7 @@ public final class RegistrationStore {
         if (playerName == null || playerName.isBlank()) return false;
         PlayerAccount account = data.accounts.get(canonicalName(playerName));
         if (account == null || !account.isRegistered()) return false;
+        if (!writeWebSecurityState(playerName,account.webAccountId,account.passwordHash,account.totpSecret,frozen)) return false;
         invalidateExperimentalAppealAccount(playerName);
         bumpWebRevision(account);
         account.loginFrozen = frozen;
