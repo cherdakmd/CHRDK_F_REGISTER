@@ -155,16 +155,28 @@ jobs:
           python3 .github/scripts/local_core_web_smoke.py \
             --server-jar build/purpur-26.3-2647.jar --core-jar "build/libs/chrdk-core-${CANDIDATE_VERSION}.jar" \
             --web-jar web/build/libs/chrdk-web-0.3.4-dev.jar --logs build/local-core-web-smoke --accept-eula --browser 2>&1 | tee build/local-core-web-smoke-run.log
+      - name: Exercise Core and Web on the owner's Purpur build using synthetic data
+        shell: bash
+        run: |
+          set -o pipefail
+          # Same Purpur build reported by the owner, not their server or data.
+          curl --fail --location --retry 3 --max-time 180 \
+            https://api.purpurmc.org/v2/purpur/26.3/2658/download -o build/purpur-26.3-2658.jar
+          echo '54eae68933789d1f984d7ba29fe4b01d  build/purpur-26.3-2658.jar' | md5sum -c -
+          sha256sum build/purpur-26.3-2658.jar
+          python3 .github/scripts/local_core_web_smoke.py \
+            --server-jar build/purpur-26.3-2658.jar --core-jar "build/libs/chrdk-core-${CANDIDATE_VERSION}.jar" \
+            --web-jar web/build/libs/chrdk-web-0.3.4-dev.jar --logs build/local-core-web-smoke-2658 --accept-eula --browser 2>&1 | tee build/local-core-web-smoke-2658-run.log
       - name: Surface synthetic server errors for diagnostics
         if: failure()
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          runner=Path('build/local-core-web-smoke-run.log')
-          if runner.exists():
-              text=runner.read_text(errors='replace')[-16000:].replace('%','%25').replace('\r','%0D').replace('\n','%0A')
-              print(f'::error title=Browser smoke::{text}')
-          for path in sorted(list(Path('build/purpur-smoke-logs').glob('*.log'))+list(Path('build/local-core-web-smoke').glob('*.log'))):
+          for runner in (Path('build/local-core-web-smoke-run.log'),Path('build/local-core-web-smoke-2658-run.log')):
+              if runner.exists():
+                  text=runner.read_text(errors='replace')[-16000:].replace('%','%25').replace('\r','%0D').replace('\n','%0A')
+                  print(f'::error title={runner.name}::{text}')
+          for path in sorted(list(Path('build/purpur-smoke-logs').glob('*.log'))+list(Path('build/local-core-web-smoke').glob('*.log'))+list(Path('build/local-core-web-smoke-2658').glob('*.log'))):
               lines=path.read_text(errors='replace').splitlines()
               first=next((i for i,line in enumerate(lines) if 'Error occurred while enabling CHRDK_Core' in line),
                          next((i for i,line in enumerate(lines) if 'ERROR' in line or 'Exception' in line), 0))
@@ -179,6 +191,7 @@ jobs:
           path: |
             build/purpur-smoke-logs/
             build/local-core-web-smoke/
+            build/local-core-web-smoke-2658/
           if-no-files-found: ignore
           retention-days: 14
       - uses: actions/upload-artifact@v4
