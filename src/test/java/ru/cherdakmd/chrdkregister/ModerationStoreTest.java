@@ -261,6 +261,29 @@ class ModerationStoreTest {
     }
 
     @Test
+    void wrongYamlShapesDoNotSilentlyEraseBansOrWarns() throws Exception {
+        ModerationStore store=new ModerationStore(folder,LOGGER);
+        var ledger=store.load(); assertTrue(store.save(ledger));
+        String originalWarns=Files.readString(store.warnsFile()), originalBans=Files.readString(store.bansFile());
+        for (String malformed : new String[]{"schema: 1\nbans: [alex]\n", "schema: 1\nbans:\n  alex: broken\n"}) {
+            Files.writeString(store.bansFile(),malformed);
+            var reopened=new ModerationStore(folder,LOGGER); reopened.load();
+            assertTrue(reopened.playerLoadFailed());
+            assertEquals(malformed,Files.readString(reopened.bansFile()));
+        }
+        Files.writeString(store.bansFile(),originalBans);
+        for (String malformed : new String[]{"schema: 1\nwarns: invalid\n", "schema: 1\nwarns: [invalid]\n"}) {
+            Files.writeString(store.warnsFile(),malformed);
+            var reopened=new ModerationStore(folder,LOGGER); reopened.load();
+            assertTrue(reopened.playerLoadFailed());
+            assertEquals(malformed,Files.readString(reopened.warnsFile()));
+        }
+        Files.writeString(store.warnsFile(),originalWarns);
+        var reopened=new ModerationStore(folder,LOGGER); reopened.load();
+        assertFalse(reopened.playerLoadFailed(),"пустые штатные списки допустимы");
+    }
+
+    @Test
     void brokenPlayerYamlIsQuarantinedAndNotOverwritten() throws Exception {
         ModerationStore store = new ModerationStore(folder, LOGGER);
         ModerationLedger first = store.load();

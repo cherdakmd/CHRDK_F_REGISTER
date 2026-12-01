@@ -201,8 +201,9 @@ public final class ModerationPlayerStore {
         if (!Files.isRegularFile(warnsFile, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return broken(warnsFile, new IOException("Некорректный файл warns.yml"));
         try {
             YamlConfiguration yaml = readYaml(warnsFile);
-            if (yaml.getInt("schema", 0) != SCHEMA || !yaml.isSet("warns")) {
-                throw new IllegalStateException("нет схемы или секции warns");
+            if (yaml.getInt("schema", 0) != SCHEMA || !yaml.isList("warns")
+                    || yaml.getList("warns").stream().anyMatch(row -> !(row instanceof Map<?, ?>))) {
+                throw new IllegalStateException("нет схемы или корректного списка warns");
             }
             document.nextWarnId = Math.max(1L, yaml.getLong("next-warn-id", 1L));
             for (Map<?, ?> row : yaml.getMapList("warns")) {
@@ -235,12 +236,16 @@ public final class ModerationPlayerStore {
                 throw new IllegalStateException("нет схемы или секции bans");
             }
             ConfigurationSection section = yaml.getConfigurationSection("bans");
+            // An empty mapping may be represented as an empty Map by Bukkit.
+            // Lists/scalars must not silently turn a damaged ban list into no bans.
+            if (section == null && (!(yaml.get("bans") instanceof Map<?, ?> map) || !map.isEmpty()))
+                throw new IllegalStateException("секция bans должна быть картой");
             if (section != null) {
                 for (String rawKey : section.getKeys(false)) {
                     String player = canonical(rawKey);
                     if (player.isEmpty()) continue;
                     ConfigurationSection row = section.getConfigurationSection(rawKey);
-                    if (row == null) continue;
+                    if (row == null) throw new IllegalStateException("Некорректная запись бана");
                     Ban ban = new Ban();
                     ban.player = player;
                     ban.reason = row.getString("reason", "");
