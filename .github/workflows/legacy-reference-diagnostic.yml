@@ -2,7 +2,7 @@ name: Historical reference diagnostic (not a release)
 on:
   push:
     branches: ['arena/**']
-    paths: ['.github/workflows/legacy-reference-diagnostic.yml']
+    paths: ['.github/workflows/legacy-reference-diagnostic.yml', '.github/scripts/local_core_web_smoke.py', '.github/scripts/legacy-fixtures/**', '.github/scripts/extract_legacy_core.py']
   workflow_dispatch:
 permissions:
   contents: read
@@ -59,6 +59,6 @@ jobs:
           from pathlib import Path
           for p in (Path('build/reference.log'),Path('build/legacy-run.log')):
               if p.exists():
-                  s=p.read_text(errors='replace')[-16000:].replace('%','%25').replace('\r','%0D').replace('\n','%0A')
+                  s=p.read_text(errors='replace')[-3000:].replace('%','%25').replace('\r','%0D').replace('\n','%0A')
                   print(f'::notice title={p.name}::{s}')
           PY
