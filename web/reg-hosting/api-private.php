@@ -57,6 +57,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') reject(405);
 $route = $_SERVER['QUERY_STRING'] ?? '';
 if ($route === 'route=login') { $path = '/api/auth/login'; $maxBody = 4096; }
 elseif ($route === 'route=forum') { $path = '/api/forum/actions'; $maxBody = 24000; }
+elseif ($route === 'route=feedback') { $path = '/api/feedback/actions'; $maxBody = 24000; }
 elseif ($route === 'route=session') { $path = '/api/auth/session'; $maxBody = 256; }
 elseif ($route === 'route=logout') { $path = '/api/auth/logout'; $maxBody = 256; }
 else reject(400);

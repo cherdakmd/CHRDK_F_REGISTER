@@ -220,7 +220,7 @@ class ForumCoreIntegrationTest {
                         var player=sessions.authenticate(token,p -> true);
                         if (player==null || !sessions.verifyCsrf(token,csrf)) return null;
                         // Test-only: this fixture holds monitors over disk I/O.
-                        return operation.apply(new CommunityStore.Identity(player.accountId(),player.playerName()));
+                        return operation.apply(new CommunityStore.Actor(new CommunityStore.Identity(player.accountId(),player.playerName()),false));
                     }
                 }));
             String body="{\"action\":\"create\",\"body\":\"Please review my ban\"}";

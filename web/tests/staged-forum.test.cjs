@@ -154,3 +154,46 @@ test('unconfirmed cancellation is not reported as successful logout',async()=>{
  await waitFor(()=>d.querySelector('#account-status').textContent.includes('Не удалось проверить или отменить'));
  assert.equal(d.querySelector('#composer').hidden,true); dom.window.close();
 });
+test('private appeal interface renders text, sends fixed actions and clears on logout',async()=>{
+ const dom=create(), d=dom.window.document, calls=[]; let authenticated=false, moderator=false;
+ const tickets=[{id:ID,author:'Alice',body:'<img src=x onerror=alert(1)>',status:'NEW',messages:[{author:'Mod',body:'<script>bad</script>'}]}];
+ const send=async (url,options)=>{
+  calls.push({url,options});
+  if(url.startsWith('/api-https.php?')) return response({topics:[],page:1,pages:1});
+  const payload=JSON.parse(options.body);
+  if(url.endsWith('route=login')) { authenticated=true; return response({ok:true,csrf:CSRF}); }
+  if(url.endsWith('route=session')) return response({ok:true,name:'Alice',csrf:CSRF});
+  if(url.endsWith('route=logout')) { authenticated=false; return response({ok:true}); }
+  if(url.endsWith('route=feedback') && authenticated) {
+   if(payload.action==='list') return response({ok:true,moderator,tickets});
+   return response({ok:true,id:ID});
+  }
+  throw Error('unexpected');
+ };
+ assert.equal(dom.window.CHRDKPrivateForumStage.start(send),true);
+ assert.equal(d.querySelector('#feedback').hidden,true);
+ d.querySelector('#login-name').value='Alice'; d.querySelector('#login-password').value='fake-password';
+ submit(dom,d.querySelector('#login-form'));
+ await waitFor(()=>!d.querySelector('#feedback').hidden && !d.querySelector('#feedback-fields').disabled);
+ d.querySelector('#feedback-refresh').click();
+ await waitFor(()=>d.querySelector('#feedback-list .topic'));
+ assert.equal(d.querySelector('#feedback-list .topic p').textContent,'<img src=x onerror=alert(1)>');
+ assert.equal(d.querySelector('#feedback-list img'),null); assert.equal(d.querySelector('#feedback-list script'),null);
+ assert.equal(d.querySelector('#feedback-list select'),null);
+ d.querySelector('#feedback-body').value='Please review'; submit(dom,d.querySelector('#feedback-form'));
+ await waitFor(()=>d.querySelector('#feedback-status').textContent==='Обращение отправлено.');
+ const writes=calls.filter(c=>c.url.endsWith('route=feedback')).map(c=>({payload:JSON.parse(c.options.body),options:c.options}));
+ assert.deepEqual(writes.find(c=>c.payload.action==='create').payload,{action:'create',body:'Please review'});
+ assert.equal(writes.find(c=>c.payload.action==='create').options.headers['X-CSRF-Token'],CSRF);
+ const reply=d.querySelector('.feedback-reply'); reply.querySelector('textarea').value='More details'; submit(dom,reply);
+ await waitFor(()=>d.querySelector('#feedback-status').textContent==='Ответ отправлен.');
+ assert.deepEqual(JSON.parse(calls.filter(c=>c.url.endsWith('route=feedback')).find(c=>JSON.parse(c.options.body).action==='reply').options.body),{action:'reply',ticketId:ID,body:'More details'});
+ moderator=true; d.querySelector('#feedback-refresh').click();
+ await waitFor(()=>d.querySelector('#feedback-list select'));
+ d.querySelector('#feedback-list select').value='CLOSED'; d.querySelector('#feedback-list > .topic > button').click();
+ await waitFor(()=>d.querySelector('#feedback-status').textContent==='Статус изменён.');
+ assert.deepEqual(JSON.parse(calls.filter(c=>c.url.endsWith('route=feedback')).find(c=>JSON.parse(c.options.body).action==='status').options.body),{action:'status',ticketId:ID,status:'CLOSED'});
+ d.querySelector('#logout').click(); await waitFor(()=>d.querySelector('#feedback').hidden);
+ assert.equal(d.querySelector('#feedback-list').textContent,''); assert.equal(d.querySelector('#feedback-body').value,'');
+ assert.equal(dom.window.localStorage.length,0); assert.equal(dom.window.sessionStorage.length,0); dom.window.close();
+});

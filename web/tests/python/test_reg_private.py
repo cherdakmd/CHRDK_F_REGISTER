@@ -126,6 +126,15 @@ class PrivateBridgeTest(unittest.TestCase):
         for h in ({'Cookie':COOKIE+'; '+COOKIE,'X-CSRF-Token':CSRF}, {'Cookie':COOKIE,'X-CSRF-Token':'invalid'}, {'X-CSRF-Token':CSRF}):
             self.assertEqual(self.request(route='forum',headers=h)[0],403)
         self.assertEqual(len(self.backend.seen),1)
+    def test_feedback_is_private_and_requires_cookie_and_csrf(self):
+        status,headers,_=self.request(route='feedback',body=b'{"action":"list"}',headers={'Cookie':'other=1; '+COOKIE,'X-CSRF-Token':CSRF,'Authorization':'Bearer secret'})
+        self.assertEqual(status,200); self.assertEqual(headers['Cache-Control'],'no-store'); self.assertNotIn('Set-Cookie',headers)
+        path,forwarded,_=self.backend.seen[-1]; forwarded={k.lower():v for k,v in forwarded.items()}
+        self.assertEqual(path,'/api/feedback/actions'); self.assertEqual(forwarded['cookie'],COOKIE); self.assertEqual(forwarded['x-csrf-token'],CSRF)
+        self.assertNotIn('authorization',forwarded)
+        self.assertEqual(self.request(route='feedback',body=b'{"action":"list"}',headers={'Cookie':COOKIE})[0],403)
+        self.assertEqual(self.request('disabled',route='feedback',headers={'Cookie':COOKIE,'X-CSRF-Token':CSRF})[0],503)
+        self.assertEqual(len(self.backend.seen),1)
     def test_session_refresh_and_logout_forward_cookie_and_require_csrf_for_logout(self):
         status,headers,body=self.request(route='session',body=b'{}',headers={'Cookie':COOKIE})
         self.assertEqual(status,200); self.assertEqual(json.loads(body),{'ok':True,'name':'Alice','csrf':CSRF})

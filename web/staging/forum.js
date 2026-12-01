@@ -15,10 +15,13 @@
     const topicForm = el('topic-form'), topicFields = el('topic-fields'), composer = el('composer');
     const searchFields = el('search-fields'), accountStatus = el('account-status'), forumStatus = el('forum-status');
     const topics = el('topics'), prev = el('prev'), next = el('next');
+    const feedback = el('feedback'), feedbackList = el('feedback-list'), feedbackStatus = el('feedback-status');
     let user = null, busy = false, currentPage = 1, pages = 1, requestId = 0;
     function controls() {
       loginFields.disabled = busy || !!user;
-      signed.hidden = !user; composer.hidden = !user;
+      signed.hidden = !user; composer.hidden = !user; feedback.hidden = !user;
+      el('feedback-fields').disabled = busy || !user; el('feedback-refresh').disabled = busy || !user;
+      feedbackList.querySelectorAll('button, textarea, select').forEach(node => { node.disabled = busy || !user; });
       topicFields.disabled = busy || !user; searchFields.disabled = busy;
       el('restore').disabled = busy || !!user; el('logout').disabled = busy;
       el('refresh').disabled = busy; prev.disabled = busy || currentPage <= 1; next.disabled = busy || currentPage >= pages;
@@ -31,7 +34,7 @@
       return response.json();
     }
     async function post(route, data, csrf) {
-      const endpoints = {login:'/api-private.php?route=login',session:'/api-private.php?route=session',logout:'/api-private.php?route=logout',forum:'/api-private.php?route=forum'};
+      const endpoints = {login:'/api-private.php?route=login',session:'/api-private.php?route=session',logout:'/api-private.php?route=logout',forum:'/api-private.php?route=forum',feedback:'/api-private.php?route=feedback'};
       if (!Object.hasOwn(endpoints,route)) throw new Error('invalid route');
       const headers = {'Accept':'application/json','Content-Type':'application/json'};
       if (csrf) headers['X-CSRF-Token'] = csrf;
@@ -85,9 +88,73 @@
     el('logout').addEventListener('click', () => void operation(async () => {
       if (!user) return;
       accountStatus.textContent='Выходим…';
-      try { await post('logout',{},user.csrf); user=null; accountStatus.textContent='Вы вышли.'; await load(currentPage); }
+      try { await post('logout',{},user.csrf); user=null; feedbackList.replaceChildren(); el('feedback-body').value=''; feedbackStatus.textContent=''; accountStatus.textContent='Вы вышли.'; await load(currentPage); }
       catch { accountStatus.textContent='Не удалось подтвердить выход. Попробуйте снова.'; }
     }));
+    const ticketStatuses=Object.freeze({NEW:'Новое',IN_PROGRESS:'В работе',CLOSED:'Закрыто'});
+    async function loadFeedback() {
+      const data=await post('feedback',{action:'list'},user.csrf);
+      if (typeof data.moderator!=='boolean' || !Array.isArray(data.tickets) || data.tickets.length>2000) throw new Error('invalid feedback');
+      const fragment=document.createDocumentFragment();
+      for (const ticket of data.tickets) {
+        if (!ticket || typeof ticket.id!=='string' || !uuid.test(ticket.id) || typeof ticket.author!=='string'
+          || !/^[A-Za-z0-9_]{1,16}$/.test(ticket.author) || typeof ticket.body!=='string' || ticket.body.length>4000
+          || !Object.hasOwn(ticketStatuses,ticket.status) || !Array.isArray(ticket.messages) || ticket.messages.length>100) throw new Error('invalid feedback');
+        const card=text('article','','topic');
+        card.append(text('div',`${ticket.author} · ${ticketStatuses[ticket.status]}`,'meta'),text('p',ticket.body));
+        for (const message of ticket.messages) {
+          if (!message || typeof message.author!=='string' || !/^[A-Za-z0-9_]{1,16}$/.test(message.author)
+              || typeof message.body!=='string' || message.body.length>4000) throw new Error('invalid feedback');
+          const row=text('div','','reply'); row.append(text('strong',message.author),text('p',message.body)); card.append(row);
+        }
+        if (ticket.status!=='CLOSED') {
+          const form=text('form','','feedback-reply'); form.method='post'; form.action='';
+          const label=text('label','Ответ'), input=document.createElement('textarea');
+          input.maxLength=4000; input.rows=3; input.required=true; label.append(input);
+          const button=text('button','Отправить ответ'); button.type='submit'; form.append(label,button); card.append(form);
+          form.addEventListener('submit',event => {
+            event.preventDefault(); if (busy || !user || !input.value.trim() || input.value.length>4000) return;
+            void operation(async () => {
+              feedbackStatus.textContent='Отправляем ответ…';
+              try { await post('feedback',{action:'reply',ticketId:ticket.id,body:input.value},user.csrf); await loadFeedback(); feedbackStatus.textContent='Ответ отправлен.'; }
+              catch { feedbackStatus.textContent='Не удалось подтвердить отправку. Проверьте обращение перед повтором.'; }
+            });
+          });
+        }
+        if (data.moderator) {
+          const select=document.createElement('select');
+          for (const [value,label] of Object.entries(ticketStatuses)) { const opt=text('option',label); opt.value=value; select.append(opt); }
+          select.value=ticket.status; select.setAttribute('aria-label','Статус обращения');
+          const button=text('button','Изменить статус'); button.type='button'; card.append(select,button);
+          button.addEventListener('click',() => {
+            if (busy || !user || !Object.hasOwn(ticketStatuses,select.value)) return;
+            void operation(async () => {
+              try { await post('feedback',{action:'status',ticketId:ticket.id,status:select.value},user.csrf); await loadFeedback(); feedbackStatus.textContent='Статус изменён.'; }
+              catch { feedbackStatus.textContent='Не удалось подтвердить изменение статуса.'; }
+            });
+          });
+        }
+        fragment.append(card);
+      }
+      feedbackList.replaceChildren(fragment);
+      feedbackStatus.textContent=data.tickets.length ? '' : 'Обращений пока нет.';
+    }
+    el('feedback-refresh').addEventListener('click',() => {
+      if (busy || !user) return;
+      void operation(async () => {
+        try { await loadFeedback(); }
+        catch { feedbackList.replaceChildren(); feedbackStatus.textContent='Не удалось загрузить обращения.'; }
+      });
+    });
+    el('feedback-form').addEventListener('submit',event => {
+      event.preventDefault(); const input=el('feedback-body');
+      if (busy || !user || !input.value.trim() || input.value.length>4000) return;
+      void operation(async () => {
+        feedbackStatus.textContent='Отправляем обращение…';
+        try { await post('feedback',{action:'create',body:input.value},user.csrf); input.value=''; await loadFeedback(); feedbackStatus.textContent='Обращение отправлено.'; }
+        catch { feedbackStatus.textContent='Не удалось подтвердить отправку. Проверьте обращения перед повтором.'; }
+      });
+    });
     function validTopic(t) {
       return t && typeof t.id==='string' && uuid.test(t.id) && typeof t.author==='string' && /^[A-Za-z0-9_]{1,16}$/.test(t.author)
         && typeof t.title==='string' && t.title.length<=120 && typeof t.body==='string' && t.body.length<=4000

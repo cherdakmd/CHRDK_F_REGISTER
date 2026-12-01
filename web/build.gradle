@@ -28,6 +28,7 @@ sourceSets {
             include 'ru/cherdakmd/chrdkweb/ForumQuery.java'
             include 'ru/cherdakmd/chrdkweb/ForumHttp.java'
             include 'ru/cherdakmd/chrdkweb/ForumActionApi.java'
+            include 'ru/cherdakmd/chrdkweb/FeedbackActionApi.java'
             include 'ru/cherdakmd/chrdkweb/ForumWriteLimiter.java'
             include 'ru/cherdakmd/chrdkweb/WebSessions.java'
             include 'ru/cherdakmd/chrdkweb/WebLoginApi.java'

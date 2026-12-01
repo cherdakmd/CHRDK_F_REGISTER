@@ -27,7 +27,7 @@ class FeedbackActionApiTest {
                 synchronized (sessions) {
                     var player=sessions.authenticate(token,p -> true);
                     if (player==null || !sessions.verifyCsrf(token,csrf)) return null;
-                    return operation.apply(new CommunityStore.Identity(player.accountId(),player.playerName()));
+                    return operation.apply(new CommunityStore.Actor(new CommunityStore.Identity(player.accountId(),player.playerName()),false));
                 }
             });
             var result=api.post(request(alice,"{\"action\":\"create\",\"body\":\"Please review my ban\"}"));
@@ -49,13 +49,45 @@ class FeedbackActionApiTest {
             assertFalse(store.ticketsJson(new CommunityStore.Actor(new CommunityStore.Identity(bobId,"Bob"),false)).contains(ticket));
         }
     }
+    @Test void moderatorCanAnswerAndChangeStatusOnlyWhilePermissionIsCurrent() throws Exception {
+        UUID aliceId=UUID.randomUUID(), staffId=UUID.randomUUID(), epoch=UUID.randomUUID();
+        var staffAllowed=new java.util.concurrent.atomic.AtomicBoolean(true);
+        try (var store=new CommunityStore(folder); var sessions=new WebSessions(10,2)) {
+            var alice=sessions.issue(new WebSessions.Principal(aliceId,"Alice",0,epoch),Duration.ofHours(1));
+            var staff=sessions.issue(new WebSessions.Principal(staffId,"Mod",0,epoch),Duration.ofHours(1));
+            var api=new FeedbackActionApi(store,new WebOriginPolicy("https://example.org"),(token,csrf,operation) -> {
+                synchronized (sessions) {
+                    var player=sessions.authenticate(token,p -> true);
+                    if (player==null || !sessions.verifyCsrf(token,csrf)) return null;
+                    boolean moderator=player.accountId().equals(staffId) && staffAllowed.get();
+                    return operation.apply(new CommunityStore.Actor(new CommunityStore.Identity(player.accountId(),player.playerName()),moderator));
+                }
+            });
+            var created=api.post(request(alice,"{\"action\":\"create\",\"body\":\"My appeal\"}"));
+            String id=JsonParser.parseString(created.json()).getAsJsonObject().get("id").getAsString();
+            String status="{\"action\":\"status\",\"ticketId\":\""+id+"\",\"status\":\"IN_PROGRESS\"}";
+            String reply="{\"action\":\"reply\",\"ticketId\":\""+id+"\",\"body\":\"We are reviewing it\"}";
+            assertEquals(403,api.post(request(alice,status)).status());
+            assertEquals(400,api.post(request(alice,"{\"action\":\"status\",\"ticketId\":\""+id+"\",\"status\":\"CLOSED\",\"moderator\":true}")).status());
+            assertTrue(api.post(request(staff,"{\"action\":\"list\"}")).json().contains("My appeal"));
+            assertEquals(200,api.post(request(staff,status)).status());
+            assertEquals(200,api.post(request(staff,reply)).status());
+            String ownerView=api.post(request(alice,"{\"action\":\"list\"}")).json();
+            assertTrue(ownerView.contains("We are reviewing it")); assertTrue(ownerView.contains("IN_PROGRESS"));
+            staffAllowed.set(false);
+            assertFalse(api.post(request(staff,"{\"action\":\"list\"}")).json().contains("My appeal"));
+            assertEquals(403,api.post(request(staff,reply)).status());
+            assertEquals(403,api.post(request(staff,status)).status());
+            assertFalse(store.publicJson().contains("My appeal"));
+        }
+    }
     @Test void originCsrfAndInputAreRequired() throws Exception {
         try (var store=new CommunityStore(folder); var sessions=new WebSessions(10,2)) {
             var alice=sessions.issue(new WebSessions.Principal(UUID.randomUUID(),"Alice",0,UUID.randomUUID()),Duration.ofHours(1));
             var api=new FeedbackActionApi(store,new WebOriginPolicy("https://example.org"),(token,csrf,operation) -> {
                 var player=sessions.authenticate(token,p -> true);
                 if (player==null || !sessions.verifyCsrf(token,csrf)) return null;
-                return operation.apply(new CommunityStore.Identity(player.accountId(),player.playerName()));
+                return operation.apply(new CommunityStore.Actor(new CommunityStore.Identity(player.accountId(),player.playerName()),false));
             });
             byte[] body="{\"action\":\"create\",\"body\":\"Help\"}".getBytes(StandardCharsets.UTF_8);
             String cookie=WebSessionCookie.NAME+"="+alice.sessionToken();

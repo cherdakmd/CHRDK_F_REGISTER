@@ -21,6 +21,17 @@
       <div id="signed-in" hidden><p>Вы вошли как <strong id="player-name"></strong>.</p><button id="logout" type="button">Выйти</button></div>
       <button id="restore" type="button" disabled>Восстановить сессию</button>
     </section>
+    <section id="feedback" class="panel" hidden>
+      <span class="kicker">ЛИЧНЫЕ ОБРАЩЕНИЯ</span><h2>Связь с администрацией</h2>
+      <p>Можно написать об игровом бане. Обращение видите только вы и уполномоченная администрация. Не отправляйте пароли или коды.</p>
+      <p id="feedback-status" class="status" role="status" aria-live="polite"></p>
+      <button id="feedback-refresh" type="button">Загрузить обращения</button>
+      <div id="feedback-list"></div>
+      <form id="feedback-form" method="post" action=""><fieldset id="feedback-fields" disabled>
+        <label for="feedback-body">Новое обращение</label><textarea id="feedback-body" rows="5" maxlength="4000" required></textarea>
+        <button type="submit">Отправить обращение</button>
+      </fieldset></form>
+    </section>
     <section id="forum" class="forum"><div class="section-heading"><div><span class="kicker">СООБЩЕСТВО</span><h2>Форум <em>Чердака</em></h2><p>Читать могут все; писать смогут зарегистрированные игроки, уже посещавшие сервер.</p></div><button id="refresh" type="button" disabled>Обновить ↻</button></div>
       <form id="search-form" class="filters" method="post" action=""><fieldset id="search-fields" disabled><label>Поиск <input id="search" maxlength="120" type="search" autocomplete="off"></label><label>Раздел <select id="filter-category"><option value="">Все разделы</option><option value="DISCUSSION">Обсуждения</option><option value="QUESTIONS">Вопросы</option><option value="IDEAS">Идеи</option><option value="BUILDS">Постройки</option><option value="COMPLAINTS">Жалобы</option></select></label><button type="submit">Найти</button></fieldset></form>
       <p id="forum-status" class="status" role="status" aria-live="polite">Загрузка отключена на стенде разработки.</p>
