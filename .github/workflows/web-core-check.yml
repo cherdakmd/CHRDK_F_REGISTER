@@ -55,7 +55,7 @@ jobs:
           if int(root.get('tests','0')) < 4 or any(int(root.get(k,'0')) for k in ('failures','errors','skipped')):
               raise SystemExit('Invalid Core/web integration report')
           live=ET.parse(Path('build/test-results/webCoreIntegrationTest/TEST-ru.cherdakmd.chrdkweb.LocalCoreWebRuntimeIntegrationTest.xml')).getroot()
-          if int(live.get('tests','0')) < 3 or any(int(live.get(k,'0')) for k in ('failures','errors','skipped')):
+          if int(live.get('tests','0')) < 4 or any(int(live.get(k,'0')) for k in ('failures','errors','skipped')):
               raise SystemExit('Invalid local Core/Web runtime integration report')
           appeal=ET.parse(Path('build/test-results/webCoreIntegrationTest/TEST-ru.cherdakmd.chrdkweb.AppealHttpsCoreIntegrationTest.xml')).getroot()
           if int(appeal.get('tests','0')) < 1 or any(int(appeal.get(k,'0')) for k in ('failures','errors','skipped')):

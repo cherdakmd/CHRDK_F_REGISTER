@@ -116,4 +116,34 @@ class LocalCoreWebRuntimeIntegrationTest {
         try (var store=new CommunityStore(root.resolve("community"))) { assertFalse(store.publicJson().contains("Revoked draft")); }
     }
 
+    @Test void logoutWhilePrivateAppealIsStagedPreventsItsPublication() throws Exception {
+        Path key=root.resolve("logout-race.p12"); var keys=keys(key); var trust=KeyStore.getInstance(KeyStore.getDefaultType());
+        trust.load(null,null); trust.setCertificateEntry("test",(X509Certificate)keys.getCertificate("test"));
+        var tm=TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()); tm.init(trust);
+        var client=SSLContext.getInstance("TLS"); client.init(null,tm.getTrustManagers(),null);
+        var staged=new java.util.concurrent.CountDownLatch(1); var resume=new java.util.concurrent.CountDownLatch(1);
+        try (var core=new LocalCoreFixture(root,UUID.randomUUID(),false);
+             var store=new CommunityStore(root.resolve("community"));
+             var runtime=new LocalWebRuntime(core.gateway(),store,ORIGIN,() -> {
+                 staged.countDown();
+                 try { if (!resume.await(10,java.util.concurrent.TimeUnit.SECONDS)) throw new IllegalStateException("Test timed out"); }
+                 catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new IllegalStateException(e); }
+             });
+             var pool=java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var listener=SecureTransport.bind(InetAddress.getLoopbackAddress(),0,key,PASS,HOST,trust);
+            try (var server=new ReadOnlyHttpServer(listener,target -> null,runtime.forum,runtime.login,runtime.session,runtime.feedback,8000,5000)) {
+                server.start(); int port=server.port();
+                String response=signIn(client,port,"secret"); assertTrue(response.startsWith("HTTP/1.1 200")); Cookie cookie=cookie(response);
+                var request=pool.submit(() -> send(client,port,raw("/api/feedback/actions", "{\"action\":\"create\",\"body\":\"Revoked private ticket\"}",cookie)));
+                try {
+                    assertTrue(staged.await(5,java.util.concurrent.TimeUnit.SECONDS));
+                    assertTrue(send(client,port,raw("/api/auth/logout","{}",cookie)).startsWith("HTTP/1.1 200"));
+                } finally { resume.countDown(); }
+                assertTrue(request.get(5,java.util.concurrent.TimeUnit.SECONDS).startsWith("HTTP/1.1 403"));
+                assertFalse(java.nio.file.Files.readString(root.resolve("community/community.json")).contains("Revoked private ticket"));
+            } finally { resume.countDown(); }
+        }
+        assertFalse(java.nio.file.Files.readString(root.resolve("community/community.json")).contains("Revoked private ticket"));
+    }
+
 }
