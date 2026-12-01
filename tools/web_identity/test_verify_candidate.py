@@ -88,12 +88,31 @@ class VerifyCandidateTest(unittest.TestCase):
             obj['unknownIdentityBucket']=[{'accountId':str(uuid.uuid4())}]
             path.write_text(json.dumps(obj))
             with self.assertRaises(ValueError): verify(self.source,self.candidate,self.web)
+        obj={'schema':4,'topics':[],'feedback':[],'social':{'likes':[],'subscriptions':[],'notifications':[]},'moderation':[],'feedbackModeration':[]}
+        path.write_text(json.dumps(obj))
+        with self.assertRaises(ValueError): verify(self.source,self.candidate,self.web)
+        obj={'schema':1,'topics':[{'authorId':self.old_id,'author':'Bob','replies':[],'closed':False}], 'feedback':[]}
+        path.write_text(json.dumps(obj))
+        with self.assertRaises(ValueError): verify(self.source,self.candidate,self.web)
         obj={'schema':2,'topics':[],'feedback':[],'social':{'likes':[{'accountId':str(uuid.uuid4())}]}}
         path.write_text(json.dumps(obj))
         with self.assertRaises(ValueError): verify(self.source,self.candidate,self.web)
         obj={'schema':1,'topics':[],'feedback':[{'authorId':self.old_id,'author':'Bob','messages':[{'authorId':str(uuid.uuid4())}]}]}
         path.write_text(json.dumps(obj))
         with self.assertRaises(ValueError): verify(self.source,self.candidate,self.web)
+    def test_rejects_falsy_invalid_identity_types_in_preparation_and_assessment(self):
+        for invalid in (False, 0, [], {}):
+            self.data['accounts']['alice']['webAccountId']=invalid; self.write_core(self.data)
+            with self.subTest(value=invalid):
+                with self.assertRaises(ValueError): prepare(self.source,self.root/('bad-'+str(len(list(self.root.iterdir())))))
+                path=self.candidate/'data.json'; obj=json.loads(path.read_text())
+                obj['accounts']['alice']['webAccountId']=str(uuid.uuid4())
+                raw=json.dumps(obj).encode(); path.write_bytes(raw)
+                (self.candidate/'data.json.sha256').write_text(hashlib.sha256(raw).hexdigest())
+                manifest=self.candidate/'candidate-manifest.json'; m=json.loads(manifest.read_text())
+                m['candidate_sha256']=hashlib.sha256(raw).hexdigest(); m['source_sha256']=hashlib.sha256(self.source.read_bytes()).hexdigest()
+                manifest.write_text(json.dumps(m))
+                with self.assertRaisesRegex(ValueError,'Invalid existing account identity'): verify(self.source,self.candidate,self.web)
     def test_missing_community_reported_distinctly(self):
         self.assertFalse(verify(self.source,self.candidate,self.web)['community_present'])
         self.community([])

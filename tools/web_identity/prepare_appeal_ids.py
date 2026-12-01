@@ -80,6 +80,8 @@ def prepare(source, output):
         if not isinstance(name, str) or not NAME.fullmatch(name) or name.lower() != key:
             raise ValueError('Invalid account name')
         existing = account.get('webAccountId', '')
+        if existing is not None and not isinstance(existing, str):
+            raise ValueError('Invalid appeal ID')
         if existing:
             if not canonical_uuid(existing) or existing in used:
                 raise ValueError('Invalid or duplicate appeal ID')

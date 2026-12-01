@@ -74,8 +74,10 @@ def assess_community(obj, known, names):
     schema=obj.get('schema')
     if type(schema) is not int or schema not in (1,2,3,4,5):
         raise ValueError('Unsupported community schema')
-    if schema < 5: absent_or_empty(obj,'feedbackModeration')
-    if schema < 4: absent_or_empty(obj,'moderation')
+    if schema < 5 and obj.get('feedbackModeration') is not None:
+        raise ValueError('Unexpected feedback audit in legacy community schema')
+    if schema < 4 and obj.get('moderation') is not None:
+        raise ValueError('Unexpected moderation audit in legacy community schema')
     if schema < 3 and obj.get('social') is not None:
         raise ValueError('Unexpected social data in legacy community schema')
     topics=entries(obj.get('topics'),2000); feedback=entries(obj.get('feedback'),2000)
@@ -84,11 +86,14 @@ def assess_community(obj, known, names):
             'moderation_events':0,'feedback_moderation_events':0}
     for topic in topics:
         author(topic,{'id','authorId','author','title','body','createdAt','replies','category','closed','pinned'})
+        if schema == 1 and any(topic.get(key) is not None for key in ('category','closed','pinned')):
+            raise ValueError('Unexpected topic data in legacy community schema')
         for reply in entries(topic.get('replies'),100):
             author(reply,{'id','authorId','author','body','createdAt'}); counts['replies']+=1
     for ticket in feedback:
         author(ticket,{'id','authorId','author','body','createdAt','status','messages'})
         if schema == 1:
+            if ticket.get('status') is not None: raise ValueError('Unexpected ticket status in legacy community schema')
             absent_or_empty(ticket,'messages')
         else:
             for message in entries(ticket.get('messages'),100):
@@ -138,6 +143,7 @@ def verify(source, candidate, web_dir):
         if registered and (not isinstance(before.get('playerName'),str) or before['playerName'].lower()!=name or not NAME.fullmatch(before['playerName'])):
             raise ValueError('Invalid account name')
         prior=before.get('webAccountId','')
+        if prior is not None and not isinstance(prior,str): raise ValueError('Invalid existing account identity')
         if not registered:
             if prior not in ('',None) or not same_json(before,after): raise ValueError('Unregistered identity changed')
             continue
