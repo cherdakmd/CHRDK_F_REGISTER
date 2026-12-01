@@ -70,11 +70,14 @@ class WebSecurityStateJournalTest {
     }
     @Test void missingCheckpointRefusesSecurityChangesAndDoesNotSilentlyRecreateIt() throws Exception {
         var store=registered(); Path dir=root.resolve("journal"), file=dir.resolve("security-state.bin");
+        assertTrue(store.enableTotp("Alice",TOTP,TotpService.getTimeStep(NOW)-1,NOW));
         try (var checkpoint=store.provisionWebSecurityState(dir)) {
             Files.delete(file);
             assertFalse(store.changePassword("Alice","secret","changed"));
             assertTrue(store.verifyPassword("Alice","secret"));
             assertFalse(store.setLoginFrozen("Alice",true,NOW));
+            assertFalse(store.disableTotp("Alice"));
+            assertTrue(store.isTotpEnabled("Alice"));
             assertFalse(store.resetPassword("Alice"));
             assertFalse(store.registerPassword("Bob",UUID.randomUUID(),"new","",NOW));
             assertFalse(Files.exists(file));
@@ -94,6 +97,18 @@ class WebSecurityStateJournalTest {
         Files.write(marker,ready); byte[] corrupted=good.clone(); corrupted[corrupted.length-1]^=1; Files.write(file,corrupted);
         assertThrows(IOException.class,() -> open().openWebSecurityState(dir));
         assertArrayEquals(corrupted,Files.readAllBytes(file));
+    }
+    @Test void restoringBackupRevokesWebAndRequiresExplicitRecovery() throws Exception {
+        var store=registered(); var backup=store.createBackup("test",0).orElseThrow(); Path dir=root.resolve("journal");
+        try (var checkpoint=store.provisionWebSecurityState(dir)) {
+            assertTrue(store.changePassword("Alice","secret","changed"));
+            assertTrue(store.restoreBackup(backup));
+            assertTrue(store.verifyPassword("Alice","secret"));
+            assertThrows(IOException.class,store::enableExperimentalAppealIds);
+            assertFalse(store.changePassword("Alice","secret","another"));
+        }
+        var restored=open();
+        assertThrows(IOException.class,() -> restored.openWebSecurityState(dir));
     }
     @Test void journalLocksAndContainsNoPlaintextSecrets() throws Exception {
         var store=registered(); Path dir=root.resolve("journal");
