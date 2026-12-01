@@ -10,7 +10,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
-/** Opt-in read-only OBT. No credential, account or user-submission endpoints exist. */
+/** Read-only by default; the separate Core integration mode is strictly for isolated loopback tests. */
 public final class WebPlugin extends JavaPlugin {
     private static final Map<String, String> FILES = Map.of(
         "/", "index.html", "/index.html", "index.html", "/style.css", "style.css",

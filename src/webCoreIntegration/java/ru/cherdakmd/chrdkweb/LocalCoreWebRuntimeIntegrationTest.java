@@ -28,6 +28,7 @@ class LocalCoreWebRuntimeIntegrationTest {
         try (var core=new LocalCoreFixture(root,gameId,false);
              var store=new CommunityStore(root.resolve("community"));
              var runtime=new LocalWebRuntime(core.gateway(),store,ORIGIN)) {
+            assertTrue(core.banned(),"The fixture retains its synthetic game ban");
             var listener=SecureTransport.bind(InetAddress.getLoopbackAddress(),0,key,PASS,HOST,trust);
             try (var server=new ReadOnlyHttpServer(listener,target -> null,runtime.forum,runtime.login,runtime.session,runtime.feedback,8000,5000)) {
                 server.start(); int port=server.port();
@@ -49,6 +50,7 @@ class LocalCoreWebRuntimeIntegrationTest {
         try (var core=new LocalCoreFixture(root,gameId,true);
              var store=new CommunityStore(root.resolve("community"));
              var runtime=new LocalWebRuntime(core.gateway(),store,ORIGIN)) {
+            assertTrue(core.banned(),"The fixture retains its synthetic game ban");
             var listener=SecureTransport.bind(InetAddress.getLoopbackAddress(),0,key,PASS,HOST,trust);
             try (var server=new ReadOnlyHttpServer(listener,target -> null,runtime.forum,runtime.login,runtime.session,runtime.feedback,8000,5000)) {
                 server.start(); int port=server.port();
@@ -56,6 +58,28 @@ class LocalCoreWebRuntimeIntegrationTest {
                 String response=signIn(client,port,"changed"); assertTrue(response.startsWith("HTTP/1.1 200"));
                 assertTrue(send(client,port,raw("/api/feedback/actions","{\"action\":\"list\"}",cookie(response))).contains("Private appeal"));
                 assertTrue(store.publicJson().contains("Working post"));
+            }
+        }
+    }
+    @Test void totpReplayIsRejectedAfterRestartByTheInstalledAdapter() throws Exception {
+        Path key=root.resolve("totp.p12"); var keys=keys(key); var trust=KeyStore.getInstance(KeyStore.getDefaultType());
+        trust.load(null,null); trust.setCertificateEntry("test",(X509Certificate)keys.getCertificate("test"));
+        var tm=TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()); tm.init(trust);
+        var client=SSLContext.getInstance("TLS"); client.init(null,tm.getTrustManagers(),null);
+        UUID gameId=UUID.randomUUID(); String code=null;
+        for (boolean reopen:new boolean[]{false,true}) {
+            try (var core=new LocalCoreFixture(root,gameId,reopen,true);
+                 var store=new CommunityStore(root.resolve("community"));
+                 var runtime=new LocalWebRuntime(core.gateway(),store,ORIGIN)) {
+                assertTrue(core.banned());
+                var listener=SecureTransport.bind(InetAddress.getLoopbackAddress(),0,key,PASS,HOST,trust);
+                try (var server=new ReadOnlyHttpServer(listener,target -> null,runtime.forum,runtime.login,runtime.session,runtime.feedback,8000,5000)) {
+                    server.start();
+                    if (!reopen) code=LocalCoreFixture.code(System.currentTimeMillis());
+                    String response=send(client,server.port(),raw("/api/auth/login",login("secret",code),null));
+                    assertTrue(response.startsWith(reopen ? "HTTP/1.1 403" : "HTTP/1.1 200"));
+                    if (!reopen) assertTrue(send(client,server.port(),raw("/api/feedback/actions", "{\"action\":\"create\",\"body\":\"Appeal while banned\"}",cookie(response))).startsWith("HTTP/1.1 200"));
+                }
             }
         }
     }
