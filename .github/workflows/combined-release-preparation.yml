@@ -178,7 +178,7 @@ jobs:
             --pattern 'chrdk-closed-server-2.0.26-rc.63.zip' --dir build
           python3 .github/scripts/extract_legacy_core.py build/chrdk-closed-server-2.0.26-rc.63.zip build/legacy-core.jar
           echo '5b10f8720806077671b4317cd16a2fde9795bb210a236513186baad0a1c1a6e4  deliverables/chrdk-web-0.3.3-dev.jar' | sha256sum -c -
-          GSON=$(find "$HOME/.gradle/caches/modules-2/files-2.1/com.google.code.gson/gson/2.11.0" -name 'gson-2.11.0.jar' -type f -print -quit)
+          GSON=$(find "$HOME/.gradle/caches/modules-2/files-2.1/com.google.code.gson/gson" -name 'gson-*.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar' -type f -print -quit)
           test -n "$GSON"
           python3 .github/scripts/local_core_web_smoke.py \
             --server-jar build/purpur-26.3-2658.jar --core-jar "build/libs/chrdk-core-${CANDIDATE_VERSION}.jar" \

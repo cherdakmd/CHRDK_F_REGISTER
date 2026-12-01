@@ -9,7 +9,7 @@ permissions:
 jobs:
   reference:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - name: Verify historical reference archive
@@ -25,13 +25,40 @@ jobs:
             python3 .github/scripts/extract_legacy_core.py build/chrdk-closed-server-2.0.26-rc.63.zip build/legacy-core.jar
             echo '5b10f8720806077671b4317cd16a2fde9795bb210a236513186baad0a1c1a6e4  deliverables/chrdk-web-0.3.3-dev.jar' | sha256sum -c -
           } 2>&1 | tee build/reference.log
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.1'
+          extensions: curl
+          coverage: none
+      - name: Build and test historical synthetic data on disposable server
+        shell: bash
+        run: |
+          set -o pipefail
+          {
+            set -e
+            python3 .github/scripts/prepare_papi.py
+            ./gradlew --no-daemon --no-configuration-cache -Pplugin_version=2.0.26-rc.64 -Pchrdk.papiJar=build/dependencies/PlaceholderAPI-2.12.3.jar jar
+            ./gradlew -p web --no-daemon --no-configuration-cache jar
+            curl --fail --location --retry 3 --max-time 180 https://api.purpurmc.org/v2/purpur/26.3/2658/download -o build/purpur.jar
+            echo '54eae68933789d1f984d7ba29fe4b01d  build/purpur.jar' | md5sum -c -
+            GSON=$(find "$HOME/.gradle/caches/modules-2/files-2.1/com.google.code.gson/gson" -name 'gson-*.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar' -type f -print -quit)
+            test -n "$GSON"
+            python3 .github/scripts/local_core_web_smoke.py --server-jar build/purpur.jar --core-jar build/libs/chrdk-core-2.0.26-rc.64.jar \
+              --web-jar web/build/libs/chrdk-web-0.3.4-dev.jar --logs build/legacy-migration-smoke --accept-eula \
+              --legacy-core-jar build/legacy-core.jar --legacy-web-jar deliverables/chrdk-web-0.3.3-dev.jar --gson-jar "$GSON"
+          } 2>&1 | tee build/legacy-run.log
       - name: Surface reference diagnostics
         if: always()
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          p=Path('build/reference.log')
-          if p.exists():
-              s=p.read_text(errors='replace')[-16000:].replace('%','%25').replace('\r','%0D').replace('\n','%0A')
-              print(f'::notice title=Reference diagnostics::{s}')
+          for p in (Path('build/reference.log'),Path('build/legacy-run.log')):
+              if p.exists():
+                  s=p.read_text(errors='replace')[-16000:].replace('%','%25').replace('\r','%0D').replace('\n','%0A')
+                  print(f'::notice title={p.name}::{s}')
           PY
