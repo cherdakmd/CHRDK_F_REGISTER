@@ -43,6 +43,10 @@ public final class LocalCoreFixture implements AutoCloseable {
         }
     }
     public static String code(long now) { return TotpService.generateCode("JBSWY3DPEHPK3PXP",now); }
+    public void addSyntheticBob(UUID gameId) {
+        if (!store.registerPassword("Bob",gameId,"secret-bob","",System.currentTimeMillis())) throw new AssertionError();
+        store.flushBlocking();
+    }
     public void changePassword() { if (!store.changePassword("Alice","secret","changed")) throw new AssertionError(); }
     @Override public void close() throws Exception { store.flushBlocking(); gateway.close(); }
 }

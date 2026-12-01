@@ -26,16 +26,20 @@ class OfflineCommunityIdentityIntegrationTest {
     }
 
     @Test void checksRealCommunityReferencesWithoutRewritingEitherSnapshot() throws Exception {
-        try (var core=new LocalCoreFixture(root,UUID.randomUUID(),false)) { assertTrue(core.banned()); }
+        try (var core=new LocalCoreFixture(root,UUID.randomUUID(),false)) {
+            assertTrue(core.banned()); core.addSyntheticBob(UUID.randomUUID());
+        }
         Path source=root.resolve("core/data.json"), candidate=root.resolve("candidate"), web=root.resolve("web");
         Files.createDirectories(web);
         var obj=JsonParser.parseString(Files.readString(source)).getAsJsonObject();
         UUID id=UUID.fromString(obj.getAsJsonObject("accounts").getAsJsonObject("alice").get("webAccountId").getAsString());
-        var author=new CommunityStore.Identity(id,"Alice"); var moderator=new CommunityStore.Actor(author,true);
+        UUID bobId=UUID.fromString(obj.getAsJsonObject("accounts").getAsJsonObject("bob").get("webAccountId").getAsString());
+        var author=new CommunityStore.Identity(id,"Alice"); var bob=new CommunityStore.Identity(bobId,"Bob");
+        var moderator=new CommunityStore.Actor(author,true);
         try (var store=new CommunityStore(web.resolve("community"))) {
             String topic=store.createTopic(author,"Synthetic topic","Synthetic text");
             store.setSubscribed(author,topic,true);
-            store.addReply(author,topic,"Synthetic reply");
+            store.addReply(bob,topic,"Synthetic reply");
             store.setLiked(author,topic,true);
             store.moderateTopic(moderator,topic,CommunityStore.Category.IDEAS,false,true);
             String ticket=store.addFeedback(author,"PRIVATE synthetic text");
@@ -45,6 +49,7 @@ class OfflineCommunityIdentityIntegrationTest {
         run(0,"python3","tools/web_identity/prepare_appeal_ids.py",source.toString(),candidate.toString());
         String output=run(0,"python3","tools/web_identity/verify_candidate.py",source.toString(),candidate.toString(),web.toString());
         assertTrue(output.contains("topics=1")); assertTrue(output.contains("replies=1"));
+        assertTrue(output.contains("likes=1")); assertTrue(output.contains("subscriptions=1")); assertTrue(output.contains("notifications=1"));
         assertTrue(output.contains("existing_private_tickets=1")); assertTrue(output.contains("ticket_messages=1"));
         assertTrue(output.contains("moderation_events=1")); assertTrue(output.contains("feedback_moderation_events=1"));
         assertFalse(output.contains("Alice")); assertFalse(output.contains("PRIVATE")); assertFalse(output.contains(id.toString()));
