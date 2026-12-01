@@ -94,6 +94,12 @@ public final class RegistrationStore {
     private final java.util.concurrent.Semaphore webPasswordSlots = new java.util.concurrent.Semaphore(2);
     // Changes on each store instance; prevents reuse of old web sessions after Core restart.
     private final UUID experimentalWebEpoch = UUID.randomUUID();
+    // Experimental appeal-only identities. Revalidated against a persisted snapshot;
+    // not an authorization service and not installed in plugin startup.
+    private Map<String, UUID> experimentalAppealIds = Map.of();
+    private boolean experimentalAppealIdsReady;
+    private boolean experimentalAppealRecoveryObserved;
+    private UUID experimentalAppealEpoch;
     // Test-only; production never installs a profile binding source.
     private ExperimentalProfileBindings experimentalProfileBindings;
     // Tracks membership changes only for UUIDs ever used by experimental evidence.
@@ -241,6 +247,9 @@ public final class RegistrationStore {
                     logger.severe("Backup " + backup + " is empty or unreadable.");
                     return false;
                 }
+                experimentalAppealIdsReady = false;
+                experimentalAppealIds = Map.of();
+                experimentalAppealEpoch = null;
                 this.data = normalize(restored);
             }
             dirty = true;
@@ -370,6 +379,7 @@ public final class RegistrationStore {
     }
 
     private void recoverFromCorruption(String reason) {
+        experimentalAppealRecoveryObserved=true;
         try {
             if (Files.exists(file)) {
                 Path backup = file.resolveSibling(file.getFileName() + ".corrupt-" + Instant.now().toEpochMilli());
@@ -1127,7 +1137,10 @@ public final class RegistrationStore {
             if (!uuid.toString().equals(account.uuid)) bumpWebRevision(account);
             account.uuid = uuid.toString();
         }
+        invalidateExperimentalAppealAccount(playerName);
         account.passwordHash = PasswordHasher.hash(rawPassword);
+        // A fresh registration never inherits the private web identity of a reset account.
+        account.webAccountId = UUID.randomUUID().toString();
         bumpWebRevision(account);
         bumpExperimentalUuidGeneration(account.uuid);
         account.registeredAt = nowMillis;
@@ -1187,6 +1200,141 @@ public final class RegistrationStore {
     boolean checkWebPasswordAndTotp(String playerName, String rawPassword, String code, long nowMillis, int windowSteps,
                                     java.util.function.BiPredicate<String, String> verify) {
         return checkWebFactors(playerName, rawPassword, code, nowMillis, windowSteps, true, false, verify) != null;
+    }
+
+    /**
+     * Explicit test-only activation of account-scoped appeal IDs. It reads the
+     * already persisted Core snapshot and its required checksum; it never invents
+     * identities for legacy accounts. Invoke off the game thread. NOT a production
+     * bootstrap: rollback, loss and transactional recovery need separate handling.
+     */
+    synchronized void enableExperimentalAppealIds() throws java.io.IOException {
+        experimentalAppealIdsReady=false; experimentalAppealIds=Map.of(); experimentalAppealEpoch=null;
+        if (experimentalAppealRecoveryObserved) throw new java.io.IOException("Recovered Core snapshot requires operator review");
+        Path sidecar=file.resolveSibling(file.getFileName()+".sha256");
+        if (!Files.isRegularFile(file,java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                || !Files.isRegularFile(sidecar,java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                || Files.size(file)>64L*1024*1024 || Files.size(sidecar)>128)
+            throw new java.io.IOException("Account snapshot unavailable");
+        String raw=Files.readString(file,StandardCharsets.UTF_8);
+        String declared=Files.readString(sidecar,StandardCharsets.US_ASCII).trim();
+        try {
+            String actual=java.util.HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(raw.getBytes(StandardCharsets.UTF_8)));
+            if (!declared.matches("[0-9a-f]{64}") || !MessageDigest.isEqual(
+                    declared.getBytes(StandardCharsets.US_ASCII),actual.getBytes(StandardCharsets.US_ASCII)))
+                throw new java.io.IOException("Account checksum unavailable");
+        } catch (java.security.NoSuchAlgorithmException unavailable) {
+            throw new java.io.IOException("Account checksum unavailable",unavailable);
+        }
+        StoreData persisted;
+        try { persisted=GSON.fromJson(raw,StoreData.class); }
+        catch (RuntimeException invalid) { throw new java.io.IOException("Invalid account snapshot",invalid); }
+        if (persisted==null || persisted.accounts==null || persisted.accounts.size()!=data.accounts.size())
+            throw new java.io.IOException("Account snapshot differs from memory");
+        Map<String,UUID> ids=new LinkedHashMap<>(); Set<UUID> unique=new java.util.HashSet<>();
+        for (var item:data.accounts.entrySet()) {
+            PlayerAccount current=item.getValue(), saved=persisted.accounts.get(item.getKey());
+            if (current==null || saved==null || current.isRegistered()!=saved.isRegistered()) throw new java.io.IOException("Account snapshot differs from memory");
+            if (!current.isRegistered()) continue;
+            if (item.getKey()==null || !item.getKey().matches("[a-z0-9_]{1,16}")
+                    || current.playerName==null || !current.playerName.matches("[A-Za-z0-9_]{1,16}")
+                    || !item.getKey().equals(canonicalName(current.playerName))
+                    || !validWebUuid(current.webAccountId) || UUID.fromString(current.webAccountId).version()!=4
+                    || !java.util.Objects.equals(current.webAccountId,saved.webAccountId)
+                    || !java.util.Objects.equals(current.playerName,saved.playerName)
+                    || !java.util.Objects.equals(current.uuid,saved.uuid)
+                    || !java.util.Objects.equals(current.passwordHash,saved.passwordHash)
+                    || !java.util.Objects.equals(current.totpSecret,saved.totpSecret)
+                    || current.lastTotpStep!=saved.lastTotpStep || current.loginFrozen!=saved.loginFrozen
+                    || current.registeredAt!=saved.registeredAt)
+                throw new java.io.IOException("Account identity migration or checkpoint required");
+            UUID id=UUID.fromString(current.webAccountId);
+            if (!unique.add(id)) throw new java.io.IOException("Duplicate account identity");
+            ids.put(item.getKey(),id);
+        }
+        experimentalAppealIds=Map.copyOf(ids);
+        experimentalAppealEpoch=UUID.randomUUID();
+        experimentalAppealIdsReady=true;
+    }
+    private void invalidateExperimentalAppealAccount(String name) {
+        if (!experimentalAppealIdsReady) return;
+        var remaining=new LinkedHashMap<>(experimentalAppealIds);
+        remaining.remove(canonicalName(name));
+        experimentalAppealIds=Map.copyOf(remaining);
+    }
+    /** Independent from an observed game UUID; grants no public posting or moderator rights. */
+    static final class ExperimentalAppealProof {
+        private final RegistrationStore owner;
+        private final String key, name;
+        private final UUID id, epoch;
+        private final long revision, created;
+        private boolean consumed;
+        private ExperimentalAppealProof(RegistrationStore owner,String key,String name,UUID id,UUID epoch,long revision) {
+            this.owner=owner; this.key=key; this.name=name; this.id=id; this.epoch=epoch;
+            this.revision=revision; this.created=System.nanoTime();
+        }
+        @Override public String toString() { return "ExperimentalAppealProof[redacted]"; }
+    }
+    record ExperimentalAppealIdentity(UUID accountId,String playerName,long securityRevision,UUID epoch) {
+        @Override public String toString() { return "ExperimentalAppealIdentity[redacted]"; }
+    }
+    ExperimentalAppealProof createExperimentalAppealProof(String name,String password,String totp,long now,int window) {
+        if (name==null || !name.matches("[A-Za-z0-9_]{1,16}") || password==null || password.isEmpty() || password.length()>1024
+                || now<0 || window<0 || window>10 || (totp!=null && totp.length()>32)) return null;
+        if (!webPasswordSlots.tryAcquire()) return null;
+        try {
+            PlayerAccount candidate; String hash, key=canonicalName(name); long revision; UUID id,epoch;
+            synchronized (this) {
+                candidate=data.accounts.get(key);
+                id=experimentalAppealIdsReady ? experimentalAppealIds.get(key) : null;
+                epoch=experimentalAppealEpoch;
+                if (candidate==null || !candidate.isRegistered() || candidate.loginFrozen || id==null
+                        || !id.toString().equals(candidate.webAccountId) || candidate.webSecurityRevision==Long.MAX_VALUE) {
+                    candidate=null; hash=WEB_DUMMY_HASH; revision=-1;
+                } else { hash=candidate.passwordHash; revision=candidate.webSecurityRevision; }
+            }
+            boolean correct;
+            try { correct=PasswordHasher.verify(password,hash); } catch (RuntimeException unavailable) { return null; }
+            synchronized (this) {
+                var current=data.accounts.get(key);
+                if (!correct || candidate==null || current!=candidate || !appealAccountValid(key,current,id,revision,epoch)
+                        || !healthyReplayGuard(id)) return null;
+                if (current.isTotpEnabled() && !verifyTotp(name,totp,now,window)) return null;
+                if (!current.isTotpEnabled() && totp!=null && !totp.isBlank()) return null;
+                return new ExperimentalAppealProof(this,key,current.playerName,id,epoch,revision);
+            }
+        } finally { webPasswordSlots.release(); }
+    }
+    synchronized ExperimentalAppealIdentity consumeExperimentalAppealProof(ExperimentalAppealProof proof) {
+        if (proof==null || proof.owner!=this || proof.consumed) return null;
+        long elapsed=System.nanoTime()-proof.created;
+        if (elapsed<0 || elapsed>=java.util.concurrent.TimeUnit.MINUTES.toNanos(1)) return null;
+        var account=data.accounts.get(proof.key);
+        if (!appealAccountValid(proof.key,account,proof.id,proof.revision,proof.epoch)
+                || !proof.name.equals(account.playerName) || !healthyReplayGuard(proof.id)) return null;
+        proof.consumed=true;
+        return new ExperimentalAppealIdentity(proof.id,proof.name,proof.revision,proof.epoch);
+    }
+    synchronized boolean experimentalAppealIdentityValid(ExperimentalAppealIdentity identity) {
+        if (identity==null || identity.playerName()==null) return false;
+        String key=canonicalName(identity.playerName()); var account=data.accounts.get(key);
+        return appealAccountValid(key,account,identity.accountId(),identity.securityRevision(),identity.epoch())
+                && identity.playerName().equals(account.playerName) && healthyReplayGuard(identity.accountId());
+    }
+    private boolean appealAccountValid(String key,PlayerAccount account,UUID id,long revision,UUID epoch) {
+        if (!Files.isRegularFile(file,java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                || !Files.isRegularFile(file.resolveSibling(file.getFileName()+".sha256"),java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            experimentalAppealIdsReady=false;
+        }
+        if (!experimentalAppealIdsReady || epoch==null || !epoch.equals(experimentalAppealEpoch) || id==null
+                || account==null || !account.isRegistered() || account.loginFrozen || revision<0 || revision==Long.MAX_VALUE
+                || account.webSecurityRevision!=revision || !id.equals(experimentalAppealIds.get(key))
+                || !id.toString().equals(account.webAccountId) || account.playerName==null
+                || !account.playerName.matches("[A-Za-z0-9_]{1,16}")) return false;
+        int matches=0;
+        for (PlayerAccount item:data.accounts.values())
+            if (item!=null && item.isRegistered() && id.toString().equals(item.webAccountId) && ++matches>1) return false;
+        return matches==1;
     }
 
     /**
@@ -1374,6 +1522,7 @@ public final class RegistrationStore {
         }
         PlayerAccount account = data.accounts.get(canonicalName(playerName));
         if (account == null) return false;
+        invalidateExperimentalAppealAccount(playerName);
         account.passwordHash = PasswordHasher.hash(newPassword);
         bumpWebRevision(account);
         markDirtyNow();
@@ -1387,7 +1536,9 @@ public final class RegistrationStore {
         account.trialConsumed = true;
         if (account.uuid != null && !account.uuid.isBlank()) data.trialUsedUuids.add(account.uuid);
         bumpExperimentalUuidGeneration(account.uuid);
+        invalidateExperimentalAppealAccount(playerName);
         account.passwordHash = "";
+        account.webAccountId = "";
         bumpWebRevision(account);
         account.registeredAt = 0;
         account.totpSecret = "";
@@ -1479,6 +1630,7 @@ public final class RegistrationStore {
                 experimentalReplayIdentities.put(canonicalName(playerName), identity);
             } catch (java.io.IOException error) { replayGuardFailure(); return false; }
         }
+        invalidateExperimentalAppealAccount(playerName);
         account.totpSecret = base32Secret.trim();
         bumpWebRevision(account);
         account.totpEnabledAt = nowMillis;
@@ -1494,6 +1646,7 @@ public final class RegistrationStore {
         if (playerName == null || playerName.isBlank()) return false;
         PlayerAccount account = data.accounts.get(canonicalName(playerName));
         if (account == null || !account.isTotpEnabled()) return false;
+        invalidateExperimentalAppealAccount(playerName);
         account.totpSecret = "";
         bumpWebRevision(account);
         account.totpEnabledAt = 0;
@@ -1670,6 +1823,7 @@ public final class RegistrationStore {
         if (playerName == null || playerName.isBlank()) return false;
         PlayerAccount account = data.accounts.get(canonicalName(playerName));
         if (account == null || !account.isRegistered()) return false;
+        invalidateExperimentalAppealAccount(playerName);
         bumpWebRevision(account);
         account.loginFrozen = frozen;
         account.loginFrozenAt = frozen ? nowMillis : 0L;
@@ -2733,6 +2887,9 @@ public final class RegistrationStore {
         public int lastGrantHours;
         // In-memory only: restart invalidates all future web sessions.
         private transient long webSecurityRevision;
+        // Stable account-scoped ID, unrelated to unverified observed Minecraft UUIDs.
+        // Legacy accounts are deliberately left empty until an explicit migration.
+        private String webAccountId = "";
         public String passwordHash = "";
         public long registeredAt;
         public String totpSecret = "";
