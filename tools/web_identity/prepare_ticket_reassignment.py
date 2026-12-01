@@ -23,19 +23,14 @@ def uuid_text(value):
     except ValueError: return False
 
 
-def prepare(source, candidate, web, approval_path, output):
-    source, candidate, web, approval_path, output = map(Path, (source, candidate, web, approval_path, output))
+def build_candidate(source, candidate, web, approval_path):
+    """Recompute exact test output from the inputs, without writing files."""
+    source, candidate, web, approval_path = map(Path, (source, candidate, web, approval_path))
     if web.is_symlink() or not web.is_dir(): raise ValueError('Expected offline Web directory')
     community=web/'community'
     if community.is_symlink() or not community.is_dir(): raise ValueError('Community copy is missing or unsafe')
     marker=community/'community.initialized'
     if read_regular(marker,128)!=b'CHRDK community storage 1\n': raise ValueError('Invalid community marker')
-    # Output must be distinct from all copied plugin/candidate directories.
-    destination=output.resolve(strict=False)
-    for parent in (source.parent, candidate, web):
-        protected=parent.resolve(strict=True)
-        if destination==protected or protected in destination.parents:
-            raise ValueError('Output must be outside all input directories')
     _,known,used,names=assess_core(source,candidate)
     original=read_regular(community/'community.json',4_000_000)
     snapshot=load_json(original)
@@ -95,6 +90,18 @@ def prepare(source, candidate, web, approval_path, output):
               'source_core_sha256':approval['source_core_sha256'],'candidate_core_sha256':approval['candidate_core_sha256'],
               'review_sha256':checksum(approval_raw),'reassigned_tickets':len(matched)}
     manifest_raw=(json.dumps(manifest,sort_keys=True,indent=2)+'\n').encode('utf-8')
+    return data, manifest_raw, len(matched)
+
+
+def prepare(source, candidate, web, approval_path, output):
+    source, candidate, web, approval_path, output = map(Path, (source, candidate, web, approval_path, output))
+    # Output must be distinct from all copied plugin/candidate directories.
+    destination=output.resolve(strict=False)
+    for parent in (source.parent, candidate, web):
+        protected=parent.resolve(strict=True)
+        if destination==protected or protected in destination.parents:
+            raise ValueError('Output must be outside all input directories')
+    data,manifest_raw,count=build_candidate(source,candidate,web,approval_path)
     output.mkdir(mode=0o700,parents=False,exist_ok=False)
     for name,content in (('community.json',data),('candidate-manifest.json',manifest_raw)):
         fd=os.open(output/name,os.O_WRONLY|os.O_CREAT|os.O_EXCL|getattr(os,'O_NOFOLLOW',0),0o600)
@@ -104,7 +111,7 @@ def prepare(source, candidate, web, approval_path, output):
         fd=os.open(directory,os.O_RDONLY)
         try: os.fsync(fd)
         finally: os.close(fd)
-    return len(matched)
+    return count
 
 
 def main():

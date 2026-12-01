@@ -8,6 +8,7 @@ import uuid
 
 from prepare_appeal_ids import prepare as prepare_core
 from prepare_ticket_reassignment import NOTICE, prepare
+from verify_ticket_candidate import verify
 
 
 def digest(data): return hashlib.sha256(data).hexdigest()
@@ -45,6 +46,22 @@ class TicketReassignmentTest(unittest.TestCase):
         m=json.loads((self.out/'candidate-manifest.json').read_text()); self.assertEqual('NOT-INSTALLED',m['installation']); self.assertEqual(digest((self.out/'community.json').read_bytes()),m['candidate_community_sha256'])
         self.assertNotIn('private',json.dumps(m)); self.assertFalse((self.out/'community.initialized').exists())
         with self.assertRaises(FileExistsError): self.run_prepare()
+    def test_recomputes_candidate_and_rejects_tampering_even_with_replaced_manifest_hash(self):
+        self.run_prepare(); self.assertEqual(1,verify(self.source,self.candidate,self.web,self.review,self.out))
+        data=self.out/'community.json'; before=data.read_bytes(); obj=json.loads(before)
+        obj['feedback'][0]['body']='changed'; raw=json.dumps(obj).encode(); data.write_bytes(raw)
+        manifest=self.out/'candidate-manifest.json'; m=json.loads(manifest.read_text()); m['candidate_community_sha256']=digest(raw)
+        manifest.write_text(json.dumps(m))
+        with self.assertRaisesRegex(ValueError,'differs'): verify(self.source,self.candidate,self.web,self.review,self.out)
+        data.write_bytes(before)
+        with self.assertRaisesRegex(ValueError,'manifest'): verify(self.source,self.candidate,self.web,self.review,self.out)
+    def test_verification_rejects_changed_inputs_and_symlink_candidate(self):
+        self.run_prepare(); self.approval['tickets'][0]['previous_author_id']=uid(); self.write_review()
+        with self.assertRaises(ValueError): verify(self.source,self.candidate,self.web,self.review,self.out)
+        self.approval['tickets'][0]['previous_author_id']=self.legacy; self.write_review()
+        (self.out/'community.json').unlink(); (self.out/'community.json').symlink_to(self.source)
+        with self.assertRaises(OSError): verify(self.source,self.candidate,self.web,self.review,self.out)
+
     def test_refuses_stale_review_and_wrong_ticket_or_target(self):
         changes=[('source_community_sha256','0'*64),('source_core_sha256','0'*64),('candidate_core_sha256','0'*64),('review','yes')]
         for field,value in changes:

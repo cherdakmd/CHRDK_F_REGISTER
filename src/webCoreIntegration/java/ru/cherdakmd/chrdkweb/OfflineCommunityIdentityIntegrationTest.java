@@ -100,6 +100,8 @@ class OfflineCommunityIdentityIntegrationTest {
         Path reviewFile=root.resolve("review.json"), output=root.resolve("ticket-candidate"); Files.writeString(reviewFile,review.toString());
         String result=run(0,"python3","tools/web_identity/prepare_ticket_reassignment.py",source.toString(),candidate.toString(),web.toString(),reviewFile.toString(),output.toString());
         assertTrue(result.contains("NOT INSTALLED")); assertFalse(result.contains("Synthetic confidential"));
+        String verified=run(0,"python3","tools/web_identity/verify_ticket_candidate.py",source.toString(),candidate.toString(),web.toString(),reviewFile.toString(),output.toString());
+        assertTrue(verified.contains("Nothing installed")); assertFalse(verified.contains("Synthetic confidential"));
         assertArrayEquals(raw,Files.readAllBytes(source)); assertArrayEquals(before,Files.readAllBytes(community));
         // The transaction helper is called only from this synthetic test. Its gate
         // is a model, not connected to real plugin startup or production recovery.
