@@ -100,7 +100,16 @@ def prepare(source, output):
         raise ValueError('Output too large')
     # Must be a new directory: partial output never becomes a source of authority.
     output.mkdir(mode=0o700, parents=False, exist_ok=False)
-    for filename, content in (('data.json', data), ('data.json.sha256', hashlib.sha256(data).hexdigest().encode('ascii'))):
+    prepared_hash = hashlib.sha256(data).hexdigest()
+    # The final manifest is a completion marker and a non-secret precondition for
+    # an eventual offline install. It does not prove files came from a stopped
+    # server, and is not an anti-rollback anchor.
+    manifest = (json.dumps({'format': 'chrdk-web-identity-candidate-1',
+                            'source_sha256': checksum, 'candidate_sha256': prepared_hash,
+                            'new_ids': count, 'registered_accounts': len(used),
+                            'installation': 'NOT-INSTALLED'}, sort_keys=True, indent=2) + '\n').encode('utf-8')
+    for filename, content in (('data.json', data), ('data.json.sha256', prepared_hash.encode('ascii')),
+                              ('candidate-manifest.json', manifest)):
         fd = os.open(output / filename, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), 0o600)
         with os.fdopen(fd, 'wb') as handle:
             handle.write(content)
