@@ -46,11 +46,13 @@ jobs:
             ./gradlew -p web --no-daemon --no-configuration-cache jar
             curl --fail --location --retry 3 --max-time 180 https://api.purpurmc.org/v2/purpur/26.3/2658/download -o build/purpur.jar
             echo '54eae68933789d1f984d7ba29fe4b01d  build/purpur.jar' | md5sum -c -
+            curl --fail --location --retry 3 --max-time 120 https://cdn.modrinth.com/data/Vebnzrzj/versions/cfNN7sys/LuckPerms-Bukkit-5.4.145.jar -o build/LuckPerms.jar
+            echo '3450844775070d7ef6fcc09ee76f96e18f602e6781636c36c563b52d6faacbda1663087fe97834920a57ea3bb3ed0fa0b39d57c1faefa9ef6babd1e3ae77d085  build/LuckPerms.jar' | sha512sum -c -
             GSON=$(find "$HOME/.gradle/caches/modules-2/files-2.1/com.google.code.gson/gson" -name 'gson-*.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar' -type f -print -quit)
             test -n "$GSON"
             python3 .github/scripts/local_core_web_smoke.py --server-jar build/purpur.jar --core-jar build/libs/chrdk-core-2.0.26-rc.64.jar \
               --web-jar web/build/libs/chrdk-web-0.3.4-dev.jar --logs build/legacy-migration-smoke --accept-eula \
-              --legacy-core-jar build/legacy-core.jar --legacy-web-jar deliverables/chrdk-web-0.3.3-dev.jar --gson-jar "$GSON" --legacy-live
+              --legacy-core-jar build/legacy-core.jar --legacy-web-jar deliverables/chrdk-web-0.3.3-dev.jar --gson-jar "$GSON" --legacy-live --legacy-luckperms-jar build/LuckPerms.jar
           } 2>&1 | tee build/legacy-run.log
       - name: Surface reference diagnostics
         if: always()

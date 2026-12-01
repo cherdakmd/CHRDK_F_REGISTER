@@ -73,6 +73,8 @@ def setup_legacy_snapshot(work, core, web, legacy_core_jar, legacy_web_jar, gson
         def check_old(lines):
             if not any('CHRDK_Core enabled for Purpur' in line for line in lines):
                 raise RuntimeError('Historical Core did not complete enable')
+            if (work/'plugins/luckperms.jar').exists() and not any('[LuckPerms]' in line and 'Successfully enabled' in line for line in lines):
+                raise RuntimeError('Historical server LuckPerms did not finish enable')
             if not any('CHRDK_Web read-only started on' in line for line in lines):
                 raise RuntimeError('Historical Web read-only listener did not start')
             conn=http.client.HTTPConnection('127.0.0.1',old_port,timeout=10)
@@ -184,11 +186,13 @@ def main():
     parser.add_argument('--legacy-web-jar',type=Path)
     parser.add_argument('--gson-jar',type=Path)
     parser.add_argument('--legacy-live',action='store_true',help='exercise historical plugin lifecycle and synthetic restoration')
+    parser.add_argument('--legacy-luckperms-jar',type=Path,help='optional LuckPerms dependency for the disposable historical server')
     args=parser.parse_args()
     if not args.accept_eula: parser.error('Minecraft EULA acceptance is required')
     legacy=all((args.legacy_core_jar,args.legacy_web_jar,args.gson_jar))
     if any((args.legacy_core_jar,args.legacy_web_jar,args.gson_jar)) and not legacy: parser.error('all legacy fixture JARs are required together')
     if args.legacy_live and not legacy: parser.error('--legacy-live requires all historical fixture JARs')
+    if args.legacy_luckperms_jar and (not args.legacy_live or not args.legacy_luckperms_jar.is_file() or args.legacy_luckperms_jar.is_symlink()): parser.error('LuckPerms requires --legacy-live and a regular JAR')
     for artifact in (args.server_jar,args.core_jar,args.web_jar)+((args.legacy_core_jar,args.legacy_web_jar,args.gson_jar) if legacy else ()):
         if not artifact.is_file() or artifact.is_symlink(): parser.error('JAR must be a regular file')
     args.logs.mkdir(parents=True,exist_ok=False)
@@ -198,6 +202,7 @@ def main():
         shutil.copyfile(args.server_jar,work/'server.jar')
         shutil.copyfile(args.legacy_core_jar if args.legacy_live else args.core_jar,plugins/'core.jar')
         shutil.copyfile(args.legacy_web_jar if args.legacy_live else args.web_jar,plugins/'web.jar')
+        if args.legacy_luckperms_jar: shutil.copyfile(args.legacy_luckperms_jar,plugins/'luckperms.jar')
         (work/'eula.txt').write_text('eula=true\n')
         (work/'server.properties').write_text('server-ip=127.0.0.1\nserver-port=0\nonline-mode=true\nenable-rcon=false\nenable-query=false\nenable-status=false\nmax-players=1\nview-distance=3\nsimulation-distance=3\nlevel-name=isolated-web-smoke\n')
         java=os.environ.get('JAVA','java')
