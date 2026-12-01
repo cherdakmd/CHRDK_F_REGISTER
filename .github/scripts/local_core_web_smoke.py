@@ -109,7 +109,8 @@ def main():
                     return response.status,headers,result
         def check(lines, first):
             if not any('Local Core/Web test running on loopback HTTPS' in line for line in lines):
-                raise RuntimeError('Web did not enable the Core integration')
+                summary=' | '.join(line.strip() for line in lines if '[CHRDK_Web]' in line or 'Local Core/Web' in line)
+                raise RuntimeError('Web did not enable the Core integration: '+summary[-3000:])
             status,headers,page=request('/local-test-forum')
             if status != 200 or 'Не вводите настоящие игровые пароли' not in page or '/local-test-start.js' not in page:
                 raise RuntimeError('Local test interface missing or unsafe')
