@@ -183,6 +183,12 @@ class LocalCoreWebRuntimeIntegrationTest {
                 response=send(client,port,raw("/api/feedback/actions","{\"action\":\"list\"}",cookie));
                 assertTrue(response.contains("\"moderator\":false")); assertFalse(response.contains("Bob private ticket"));
                 assertTrue(send(client,port,raw("/api/feedback/actions","{\"action\":\"audit\"}",cookie)).startsWith("HTTP/1.1 403"));
+                // Failed role persistence must never grant web moderator access.
+                java.nio.file.Files.delete(root.resolve("moderation/moderation.json"));
+                assertThrows(AssertionError.class,() -> core.moderator(true));
+                response=send(client,port,raw("/api/feedback/actions","{\"action\":\"list\"}",cookie));
+                assertTrue(response.startsWith("HTTP/1.1 403"));
+                assertFalse(response.contains("Bob private ticket"));
             } finally { resume.countDown(); }
         }
     }
