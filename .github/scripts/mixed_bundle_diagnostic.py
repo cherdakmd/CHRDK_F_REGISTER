@@ -85,7 +85,9 @@ def main():
             if not any('CHRDK_Fishing DEV:' in line for line in lines): raise RuntimeError('Historical Fishing did not complete enable')
             if not any('КОМПЛЕКТ CHRDK СМЕШАННЫХ ВЕРСИЙ' in line for line in lines): raise RuntimeError('Expected mixed-version warning is absent')
             if args.candidate_web_jar:
-                if not any('CHRDK_Web read-only started on' in line for line in lines): raise RuntimeError('Candidate Web did not start read-only')
+                if not any('CHRDK_Web read-only started on' in line for line in lines):
+                    summary=' | '.join(line.strip() for line in lines if '[CHRDK_Web]' in line)
+                    raise RuntimeError('Candidate Web did not start read-only: '+summary[-2000:])
                 conn=http.client.HTTPConnection('127.0.0.1',web_port,timeout=10)
                 try:
                     conn.request('GET','/api/forum'); response=conn.getresponse()

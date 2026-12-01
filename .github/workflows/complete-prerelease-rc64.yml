@@ -106,4 +106,8 @@ jobs:
               if p.exists():
                   s=p.read_text(errors='replace')[-3000:].replace('%','%25').replace('\r','%0D').replace('\n','%0A')
                   print(f'::error title={p.name}::{s}')
+          for p in Path('build/mixed-bundle-smoke').glob('*.log'):
+              lines=[line for line in p.read_text(errors='replace').splitlines() if '[CHRDK_Web]' in line]
+              text='\n'.join(lines)[-2500:].replace('%','%25').replace('\r','%0D').replace('\n','%0A')
+              print(f'::error title=Web synthetic log::{text}')
           PY
