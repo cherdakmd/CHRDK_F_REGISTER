@@ -66,8 +66,14 @@ class PrivateBridgeTest(unittest.TestCase):
         cmd('req','-newkey','rsa:2048','-nodes','-keyout','server.key','-out','server.csr','-subj','/CN=127.0.0.1')
         (root/'ext.cnf').write_text('basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectAltName=IP:127.0.0.1\n')
         cmd('x509','-req','-in','server.csr','-CA','ca.pem','-CAkey','ca.key','-CAcreateserial','-days','1','-out','server.pem','-extfile','ext.cnf')
+        cmd('req','-newkey','rsa:2048','-nodes','-keyout','client.key','-out','client.csr','-subj','/CN=Test Proxy')
+        (root/'client-ext.cnf').write_text('basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=clientAuth\n')
+        cmd('x509','-req','-in','client.csr','-CA','ca.pem','-CAkey','ca.key','-CAcreateserial','-days','1','-out','client.pem','-extfile','client-ext.cnf')
+        os.chmod(root/'client.key',0o600)
+        front=root/'front'; front.mkdir()
         cls.backend=QuietServer(('127.0.0.1',0),Upstream); cls.backend.seen=[]; cls.backend.mode='ok'
         ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); ctx.load_cert_chain(root/'server.pem',root/'server.key')
+        ctx.load_verify_locations(root/'ca.pem'); ctx.verify_mode=ssl.CERT_REQUIRED
         cls.backend.socket=ctx.wrap_socket(cls.backend.socket,server_side=True)
         cls.thread=threading.Thread(target=cls.backend.serve_forever,daemon=True); cls.thread.start()
         source=SOURCE.read_text(); port=cls.backend.server_port
@@ -86,11 +92,15 @@ class PrivateBridgeTest(unittest.TestCase):
             if enabled: code=code.replace('const PRIVATE_BRIDGE_ENABLED = false;', 'const PRIVATE_BRIDGE_ENABLED = true;')
             if simulate_https: code=code.replace('declare(strict_types=1);',"declare(strict_types=1);\n$_SERVER['HTTPS']='on'; // test-only synthetic front-end TLS")
             if trust: code=code.replace('    CURLOPT_POST => true,', f"    CURLOPT_CAINFO => '{root / 'ca.pem'}',\n    CURLOPT_POST => true,")
-            (root/f'{name}.php').write_text(code)
+            (front/f'{name}.php').write_text(code)
+        # Missing and web-accessible key paths must be rejected without connecting upstream.
+        (front/'missing-key.php').write_text((front/'trusted.php').read_text().replace("getenv($environment)","false"))
+        (front/'inside-key.php').write_text((front/'trusted.php').read_text().replace("getenv($environment)","__DIR__ . '/exposed.key'"))
+        (front/'exposed.key').write_text('not a key'); os.chmod(front/'exposed.key',0o600)
         with socket.socket() as sock: sock.bind(('127.0.0.1',0)); php_port=sock.getsockname()[1]
         cls.base=f'http://127.0.0.1:{php_port}'
-        env=dict(os.environ,NO_PROXY='127.0.0.1,localhost',no_proxy='127.0.0.1,localhost')
-        cls.proc=subprocess.Popen([php,'-S',f'127.0.0.1:{php_port}','-t',str(root)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,env=env)
+        env=dict(os.environ,NO_PROXY='127.0.0.1,localhost',no_proxy='127.0.0.1,localhost', CHRDK_WEB_PROXY_CERT=str(root/'client.pem'), CHRDK_WEB_PROXY_KEY=str(root/'client.key'))
+        cls.proc=subprocess.Popen([php,'-S',f'127.0.0.1:{php_port}','-t',str(front)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,env=env)
         for _ in range(100):
             if cls.proc.poll() is not None: raise RuntimeError('PHP failed to start')
             try:
@@ -109,7 +119,7 @@ class PrivateBridgeTest(unittest.TestCase):
         except urllib.error.HTTPError as error: response=error
         with response: return response.status,dict(response.headers),response.read()
     def test_login_forwards_only_allowlisted_headers_and_valid_cookie(self):
-        status,headers,body=self.request(headers={'Cookie':'unrelated=secret','Authorization':'Bearer secret','X-Forwarded-For':'1.2.3.4'})
+        status,headers,body=self.request(headers={'Cookie':'unrelated=secret','Authorization':'Bearer secret','X-Forwarded-For':'1.2.3.4','X-Chrdk-Client-IP':'203.0.113.9'})
         self.assertEqual(status,200); self.assertEqual(json.loads(body),{'ok':True,'csrf':CSRF})
         self.assertEqual(headers['Set-Cookie'],COOKIE+'; Path=/; Secure; HttpOnly; SameSite=Strict')
         self.assertEqual(headers['Cache-Control'],'no-store')
@@ -117,6 +127,7 @@ class PrivateBridgeTest(unittest.TestCase):
         self.assertEqual(path,'/api/auth/login'); self.assertEqual(json.loads(content)['password'],'FAKE')
         for key in ('cookie','authorization','x-forwarded-for'): self.assertNotIn(key,forwarded)
         self.assertEqual(forwarded['origin'],'https://chrdk.space')
+        self.assertEqual(forwarded['x-chrdk-client-ip'],'127.0.0.1')
     def test_forum_sends_only_session_cookie_and_csrf(self):
         status,headers,_=self.request(route='forum',body=b'{"action":"notifications"}',headers={'Cookie':'other=1; '+COOKIE,'X-CSRF-Token':CSRF,'Authorization':'Bearer secret'})
         self.assertEqual(status,200); self.assertNotIn('Set-Cookie',headers)
@@ -160,7 +171,7 @@ class PrivateBridgeTest(unittest.TestCase):
         self.assertEqual(self.request(method='GET')[0],405)
         self.assertEqual(self.backend.seen,[])
     def test_tls_trust_redirect_and_cookie_injection_fail_closed(self):
-        for variant in ('untrusted','wrong-host','http-backend'):
+        for variant in ('untrusted','wrong-host','http-backend','missing-key','inside-key'):
             self.assertEqual(self.request(variant)[0],503,variant)
         self.assertEqual(self.backend.seen,[])
         for mode in ('redirect','badcookie','twocookies'):

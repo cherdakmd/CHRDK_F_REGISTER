@@ -48,6 +48,19 @@ function allowed_set_cookie(string $value): bool {
 }
 
 if (!PRIVATE_BRIDGE_ENABLED) reject(503);
+// Experimental proxy credentials are kept outside the web document root. Never
+// accept a certificate, key or visitor address supplied by an HTTP header.
+function private_proxy_file(string $environment, bool $secret): string {
+    $path = getenv($environment);
+    $docroot = realpath($_SERVER['DOCUMENT_ROOT'] ?? '');
+    if (!is_string($path) || $path === '' || $path[0] !== '/' || is_link($path)
+        || !is_string($docroot) || !is_file($path) || !is_readable($path)) reject(503);
+    $real = realpath($path);
+    $permissions = fileperms($path);
+    if (!is_string($real) || $real === $docroot || str_starts_with($real, rtrim($docroot, '/') . '/')
+        || !is_int($permissions) || ($secret && ($permissions & 0077) !== 0)) reject(503);
+    return $real;
+}
 // Only the web server's local HTTPS indication is trusted; forwarded headers never count.
 // If the host terminates TLS elsewhere this intentionally fails closed until configured safely.
 if (!in_array($_SERVER['HTTPS'] ?? '', ['on', '1'], true)
@@ -69,7 +82,13 @@ $length = $_SERVER['CONTENT_LENGTH'] ?? '';
 if (!is_string($length) || !preg_match('/^[1-9][0-9]{0,4}$/D', $length) || (int)$length > $maxBody) reject(400);
 $body = file_get_contents('php://input', false, null, 0, $maxBody + 1);
 if (!is_string($body) || strlen($body) !== (int)$length || strlen($body) > $maxBody) reject(400);
-$headers = ['Accept: application/json', 'Content-Type: application/json', 'Origin: ' . PUBLIC_ORIGIN, 'Connection: close', 'Expect:'];
+$visitor = $_SERVER['REMOTE_ADDR'] ?? '';
+$packed = is_string($visitor) ? @inet_pton($visitor) : false;
+$visitor = is_string($packed) ? @inet_ntop($packed) : false;
+if (!is_string($visitor)) reject(403);
+$proxyCert = private_proxy_file('CHRDK_WEB_PROXY_CERT', false);
+$proxyKey = private_proxy_file('CHRDK_WEB_PROXY_KEY', true);
+$headers = ['Accept: application/json', 'Content-Type: application/json', 'Origin: ' . PUBLIC_ORIGIN, 'Connection: close', 'Expect:', 'X-Chrdk-Client-IP: ' . $visitor];
 if ($route !== 'route=login') {
     $token = session_cookie($_SERVER['HTTP_COOKIE'] ?? '');
     if ($token === null) reject(403);
@@ -88,6 +107,8 @@ if (!curl_setopt_array($ch, [
     CURLOPT_POSTFIELDS => $body,
     CURLOPT_SSL_VERIFYPEER => true,
     CURLOPT_SSL_VERIFYHOST => 2,
+    CURLOPT_SSLCERT => $proxyCert,
+    CURLOPT_SSLKEY => $proxyKey,
     CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
     CURLOPT_FOLLOWLOCATION => false,
     CURLOPT_CONNECTTIMEOUT => 2,
