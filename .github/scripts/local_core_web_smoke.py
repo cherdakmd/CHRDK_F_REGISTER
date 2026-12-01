@@ -49,8 +49,14 @@ def exercise_migration_guard(work, java, logs, port):
     plugins=work/'plugins'; core=plugins/'CHRDK_Core'; web=plugins/'CHRDK_Web'
     marker=plugins/'CHRDK-Core-Web-migration.blocked'
     original_config=(web/'config.yml').read_bytes()
-    watched=(core/'data.json',core/'data.json.sha256',web/'community/community.json')
-    original=[path.read_bytes() for path in watched]
+    def snapshot():
+        result={}
+        for name,folder in (('core',core),('web',web)):
+            for path in folder.rglob('*'):
+                if path.is_symlink(): raise RuntimeError('Unexpected synthetic data symlink')
+                if path.is_file(): result[(name,str(path.relative_to(folder)))]=hashlib.sha256(path.read_bytes()).hexdigest()
+        return result
+    original=snapshot()
     core_jar=plugins/'core.jar'; hidden=work/'disabled-core.jar'
     marker.write_text('synthetic incomplete migration\n',encoding='ascii')
     try:
@@ -72,11 +78,12 @@ def exercise_migration_guard(work, java, logs, port):
             raise RuntimeError('Core did not block and request server shutdown')
         if 'Local Core/Web proxy test running' in text or 'CHRDK_Web read-only started' in text:
             raise RuntimeError('Web listener started while migration was blocked')
-        if [path.read_bytes() for path in watched]!=original or not marker.exists():
+        if snapshot()!=original or not marker.exists():
             raise RuntimeError('Blocked Core startup modified synthetic data or marker')
         # Web also refuses to touch its storage or listen when Core is not installed.
         core_jar.rename(hidden)
         (web/'config.yml').write_text(f"enabled: true\nhost: '127.0.0.1'\nport: {port}\npublic-read-only: false\ntls:\n  enabled: false\nnews:\n  github-enabled: false\n")
+        before_web=snapshot()
         def check_web(lines):
             if not any('Core/Web migration guard blocked Web startup' in line for line in lines):
                 raise RuntimeError('Standalone Web did not observe migration block')
@@ -85,7 +92,7 @@ def exercise_migration_guard(work, java, logs, port):
                     raise RuntimeError('Standalone Web opened listener during migration block')
             except (ConnectionRefusedError,TimeoutError): pass
         run_once(work,java,logs/'migration-web-only-blocked.log',{'CHRDK_Web'},600,check_web)
-        if [path.read_bytes() for path in watched]!=original or not marker.exists():
+        if snapshot()!=before_web or not marker.exists():
             raise RuntimeError('Blocked Web startup modified synthetic data or marker')
     finally:
         if hidden.exists(): hidden.rename(core_jar)
