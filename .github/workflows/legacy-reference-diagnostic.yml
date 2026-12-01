@@ -50,14 +50,14 @@ jobs:
             test -n "$GSON"
             python3 .github/scripts/local_core_web_smoke.py --server-jar build/purpur.jar --core-jar build/libs/chrdk-core-2.0.26-rc.64.jar \
               --web-jar web/build/libs/chrdk-web-0.3.4-dev.jar --logs build/legacy-migration-smoke --accept-eula \
-              --legacy-core-jar build/legacy-core.jar --legacy-web-jar deliverables/chrdk-web-0.3.3-dev.jar --gson-jar "$GSON"
+              --legacy-core-jar build/legacy-core.jar --legacy-web-jar deliverables/chrdk-web-0.3.3-dev.jar --gson-jar "$GSON" --legacy-live
           } 2>&1 | tee build/legacy-run.log
       - name: Surface reference diagnostics
         if: always()
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          for p in (Path('build/reference.log'),Path('build/legacy-run.log')):
+          for p in (Path('build/reference.log'),Path('build/legacy-run.log'),*sorted(Path('build/legacy-migration-smoke').glob('historical*.log'))):
               if p.exists():
                   s=p.read_text(errors='replace')[-3000:].replace('%','%25').replace('\r','%0D').replace('\n','%0A')
                   print(f'::notice title={p.name}::{s}')

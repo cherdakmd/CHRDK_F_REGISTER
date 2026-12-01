@@ -18,6 +18,7 @@ import sys
 import tempfile
 import time
 import uuid
+import zipfile
 
 from purpur_smoke import run_once
 from local_proxy_web_smoke import prepare_proxy, exercise as exercise_proxy
@@ -48,7 +49,7 @@ def seed_synthetic_account(snapshot):
     snapshot.with_name(snapshot.name+'.sha256').write_text(hashlib.sha256(raw).hexdigest(),encoding='ascii')
 
 
-def setup_legacy_snapshot(work, core, web, legacy_core_jar, legacy_web_jar, gson, java):
+def setup_legacy_snapshot(work, core, web, legacy_core_jar, legacy_web_jar, gson, java, live_logs=None):
     """Create synthetic files with historical JARs, then prepare an offline copy."""
     repo=Path(__file__).resolve().parents[2]; fixtures=repo/'.github/scripts/legacy-fixtures/ru/cherdakmd'
     reference=work/'legacy-reference'; old_core=reference/'core'; old_web=reference/'web'; refused=reference/'web-refused'
@@ -61,6 +62,33 @@ def setup_legacy_snapshot(work, core, web, legacy_core_jar, legacy_web_jar, gson
         name='ru.cherdakmd.'+package+('.LegacyCoreFixture' if package=='chrdkregister' else '.LegacyWebFixture')
         arguments=[str(old_core)] if package=='chrdkregister' else [str(old_web/'community'),str(refused/'community')]
         subprocess.run([java,'-cp',os.pathsep.join((str(classes),classpath)),name,*arguments],check=True,timeout=90)
+    if live_logs is not None:
+        # Historical stores created these fixtures offline; now the actual old plugins must load,
+        # serve and shut down with them before a migration candidate is prepared.
+        shutil.copytree(old_core,core,dirs_exist_ok=True)
+        shutil.copytree(old_web,web,dirs_exist_ok=True)
+        with socket.socket() as sock:
+            sock.bind(('127.0.0.1',0)); old_port=sock.getsockname()[1]
+        (web/'config.yml').write_text(f"enabled: true\nhost: '127.0.0.1'\nport: {old_port}\npublic-read-only: false\ntls:\n  enabled: false\nnews:\n  github-enabled: false\n")
+        def check_old(lines):
+            if not any('CHRDK_Core enabled for Purpur' in line for line in lines):
+                raise RuntimeError('Historical Core did not complete enable')
+            if not any('CHRDK_Web read-only started on' in line for line in lines):
+                raise RuntimeError('Historical Web read-only listener did not start')
+            conn=http.client.HTTPConnection('127.0.0.1',old_port,timeout=10)
+            try:
+                conn.request('GET','/api/forum'); response=conn.getresponse()
+                body=response.read(); forum=json.loads(body)
+                if response.status!=200 or forum.get('topics')!=[]:
+                    raise RuntimeError('Historical forum response not as expected')
+            finally: conn.close()
+        run_once(work,java,live_logs/'historical-plugins.log',{'CHRDK_Core','CHRDK_Web'},600,check_old)
+        old_core,old_web=core,web
+        # Back up the entire synthetic Core/Web plugin directories and historical JARs,
+        # only after a graceful stop. This is not a production transaction.
+        backup=work/'legacy-server-backup'; backup.mkdir()
+        shutil.copytree(core,backup/'CHRDK_Core'); shutil.copytree(web,backup/'CHRDK_Web')
+        shutil.copyfile(work/'plugins/core.jar',backup/'core.jar'); shutil.copyfile(work/'plugins/web.jar',backup/'web.jar')
     data=old_core/'data.json'; original=data.read_bytes(); checksum=data.with_name('data.json.sha256').read_bytes()
     parsed=json.loads(original); accounts=parsed.get('accounts',{})
     if set(accounts)!={'alice','bob'} or any('webAccountId' in item for item in accounts.values()) or not accounts['bob'].get('totpSecret'):
@@ -78,7 +106,8 @@ def setup_legacy_snapshot(work, core, web, legacy_core_jar, legacy_web_jar, gson
     if data.read_bytes()!=original or data.with_name('data.json.sha256').read_bytes()!=checksum or (old_web/'community/community.json').read_bytes()!=old_community:
         raise RuntimeError('Historical source files were modified')
     for name in ('data.json','data.json.sha256'): shutil.copyfile(candidate/name,core/name)
-    (web/'community').mkdir(exist_ok=True); shutil.copyfile(old_web/'community/community.json',web/'community/community.json')
+    if live_logs is None:
+        (web/'community').mkdir(exist_ok=True); shutil.copyfile(old_web/'community/community.json',web/'community/community.json')
 
 
 def synthetic_totp():
@@ -154,10 +183,12 @@ def main():
     parser.add_argument('--legacy-core-jar',type=Path)
     parser.add_argument('--legacy-web-jar',type=Path)
     parser.add_argument('--gson-jar',type=Path)
+    parser.add_argument('--legacy-live',action='store_true',help='exercise historical plugin lifecycle and synthetic restoration')
     args=parser.parse_args()
     if not args.accept_eula: parser.error('Minecraft EULA acceptance is required')
     legacy=all((args.legacy_core_jar,args.legacy_web_jar,args.gson_jar))
     if any((args.legacy_core_jar,args.legacy_web_jar,args.gson_jar)) and not legacy: parser.error('all legacy fixture JARs are required together')
+    if args.legacy_live and not legacy: parser.error('--legacy-live requires all historical fixture JARs')
     for artifact in (args.server_jar,args.core_jar,args.web_jar)+((args.legacy_core_jar,args.legacy_web_jar,args.gson_jar) if legacy else ()):
         if not artifact.is_file() or artifact.is_symlink(): parser.error('JAR must be a regular file')
     args.logs.mkdir(parents=True,exist_ok=False)
@@ -165,20 +196,28 @@ def main():
     with tempfile.TemporaryDirectory(prefix='chrdk-local-web-test-') as tmp:
         work=Path(tmp); plugins=work/'plugins'; plugins.mkdir()
         shutil.copyfile(args.server_jar,work/'server.jar')
-        shutil.copyfile(args.core_jar,plugins/'core.jar')
-        shutil.copyfile(args.web_jar,plugins/'web.jar')
+        shutil.copyfile(args.legacy_core_jar if args.legacy_live else args.core_jar,plugins/'core.jar')
+        shutil.copyfile(args.legacy_web_jar if args.legacy_live else args.web_jar,plugins/'web.jar')
         (work/'eula.txt').write_text('eula=true\n')
         (work/'server.properties').write_text('server-ip=127.0.0.1\nserver-port=0\nonline-mode=true\nenable-rcon=false\nenable-query=false\nenable-status=false\nmax-players=1\nview-distance=3\nsimulation-distance=3\nlevel-name=isolated-web-smoke\n')
         java=os.environ.get('JAVA','java')
-        run_once(work,java,logs/'first-default.log',{'CHRDK_Core','CHRDK_Web'},600)
         core=plugins/'CHRDK_Core'; web=plugins/'CHRDK_Web'
-        if not (core/'data.json').is_file() or not (core/'data.json.sha256').is_file():
-            raise RuntimeError('Core did not persist its initial synthetic account snapshot')
-        if legacy:
-            setup_legacy_snapshot(work,core,web,args.legacy_core_jar.resolve(),args.legacy_web_jar.resolve(),args.gson_jar.resolve(),java)
-        else: seed_synthetic_account(core/'data.json')
-        core_config=core/'config.yml'
-        core_config.write_text(replace_once(core_config.read_text(),'web-local:\n  enabled: false','web-local:\n  enabled: true'))
+        if args.legacy_live:
+            core.mkdir(); web.mkdir()
+            setup_legacy_snapshot(work,core,web,args.legacy_core_jar.resolve(),args.legacy_web_jar.resolve(),args.gson_jar.resolve(),java,logs)
+            shutil.copyfile(args.core_jar,plugins/'core.jar'); shutil.copyfile(args.web_jar,plugins/'web.jar')
+            # The test configuration enables only the disposable loopback listener.
+            with zipfile.ZipFile(args.web_jar) as jar: (web/'config.yml').write_bytes(jar.read('config.yml'))
+        else:
+            run_once(work,java,logs/'first-default.log',{'CHRDK_Core','CHRDK_Web'},600)
+            if not (core/'data.json').is_file() or not (core/'data.json.sha256').is_file():
+                raise RuntimeError('Core did not persist its initial synthetic account snapshot')
+            if legacy:
+                setup_legacy_snapshot(work,core,web,args.legacy_core_jar.resolve(),args.legacy_web_jar.resolve(),args.gson_jar.resolve(),java)
+            else: seed_synthetic_account(core/'data.json')
+        core_config=core/'config.yml'; core_text=core_config.read_text()
+        if args.legacy_live and 'web-local:' not in core_text: core_text+='\nweb-local:\n  enabled: false\n'
+        core_config.write_text(replace_once(core_text,'web-local:\n  enabled: false','web-local:\n  enabled: true'))
         (core/'local-web.setup-request').write_text('CHRDK-LOCAL-WEB-SETUP-1\n',encoding='ascii')
         with socket.socket() as sock:
             sock.bind(('127.0.0.1',0)); port=sock.getsockname()[1]
@@ -278,6 +317,32 @@ def main():
         run_once(work,java,logs/'local-web-proxy.log',{'CHRDK_Core','CHRDK_Web'},600,check_proxy)
         exercise_migration_guard(work,java,logs,port)
         exercise_guarded_launch(work,java,logs)
+        if args.legacy_live:
+            # Restore the whole pre-upgrade synthetic set and its old JARs, not only selected JSON.
+            # This deliberately discards post-upgrade synthetic writes and is NOT production recovery.
+            backup=work/'legacy-server-backup'
+            shutil.rmtree(core); shutil.rmtree(web)
+            shutil.copytree(backup/'CHRDK_Core',core); shutil.copytree(backup/'CHRDK_Web',web)
+            shutil.copyfile(backup/'core.jar',plugins/'core.jar'); shutil.copyfile(backup/'web.jar',plugins/'web.jar')
+            for directory in ('CHRDK_Core','CHRDK_Web'):
+                for source in (backup/directory).rglob('*'):
+                    if source.is_file() and (plugins/directory/source.relative_to(backup/directory)).read_bytes()!=source.read_bytes():
+                        raise RuntimeError('Synthetic rollback does not match the saved plugin set')
+            os.environ.pop('JAVA_TOOL_OPTIONS',None)
+            restored_port=int(next(line.split(':',1)[1] for line in (web/'config.yml').read_text().splitlines() if line.startswith('port:')))
+            def check_restored(lines):
+                if not any('CHRDK_Core enabled for Purpur' in line for line in lines) or not any('CHRDK_Web read-only started on' in line for line in lines):
+                    raise RuntimeError('Historical plugins did not start after synthetic restoration')
+                conn=http.client.HTTPConnection('127.0.0.1',restored_port,timeout=10)
+                try:
+                    conn.request('GET','/api/forum'); response=conn.getresponse()
+                    if response.status!=200 or json.loads(response.read()).get('topics')!=[]:
+                        raise RuntimeError('Historical forum not available after synthetic restoration')
+                finally: conn.close()
+            run_once(work,java,logs/'historical-restored.log',{'CHRDK_Core','CHRDK_Web'},600,check_restored)
+            cp=os.pathsep.join((str(work/'classes-chrdkregister'),str(args.legacy_core_jar.resolve()),str(args.gson_jar.resolve())))
+            subprocess.run([java,'-cp',cp,'ru.cherdakmd.chrdkregister.LegacyCoreFixture',str(core),'verify'],check=True,timeout=90)
+            print('Historical plugins started and restored on disposable Purpur; newer synthetic writes were discarded.')
     print('Disposable Core/Web plugins: synthetic HTTPS/PHP/mTLS and plugin/process migration guards passed.' + (' Historical Core/Web candidate migration exercised.' if legacy else ''))
 
 
