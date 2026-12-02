@@ -69,12 +69,11 @@ public final class WebCredentialSetup {
         directory(out); Path server=out.resolve("server"), privateSite=out.resolve("website-private"), temp=out.resolve("temporary");
         directory(server); directory(privateSite); directory(temp);
         char[] serverPassword=randomPassword(), clientPassword=randomPassword();
-        Path clientPasswordFile=temp.resolve("client-password.txt"), clientStore=temp.resolve("client.p12");
+        Path serverPasswordFile=temp.resolve("server-password.txt"), clientPasswordFile=temp.resolve("client-password.txt");
+        Path serverStore=temp.resolve("server.p12"), clientStore=temp.resolve("client.p12");
         try {
-            Path serverPasswordFile=server.resolve("web-tls-password.txt");
             writeSecret(serverPasswordFile,new String(serverPassword)+'\n');
             writeSecret(clientPasswordFile,new String(clientPassword)+'\n');
-            Path serverStore=server.resolve("web-tls.p12");
             generateKey(serverStore,serverPasswordFile,"server", "CN="+host, "SAN=dns:"+host,"EKU=serverAuth");
             generateKey(clientStore,clientPasswordFile,"proxy", "CN=CHRDK Web Proxy", "EKU=clientAuth");
             restrict(serverStore,false); restrict(clientStore,false);
@@ -92,21 +91,28 @@ public final class WebCredentialSetup {
             if (key==null) throw new IllegalStateException("Private key unavailable");
             try { writeSecret(privateSite.resolve("proxy-client.key"),pem("PRIVATE KEY",key)); }
             finally { Arrays.fill(key,(byte)0); }
+            // keytool receives ASCII relative paths in a private working directory;
+            // this avoids Windows command-line encoding problems in Cyrillic folders.
+            Files.move(serverStore,server.resolve("web-tls.p12"));
+            Files.move(serverPasswordFile,server.resolve("web-tls-password.txt"));
             writeSecret(out.resolve("README.txt"),"СЕКРЕТНЫЕ ФАЙЛЫ. Не публикуйте и не отправляйте их другим людям.\n"
                     +"Сертификаты действуют один год. Данная утилита не устанавливает и не включает сайт.\n");
             return out;
         } finally {
             Arrays.fill(serverPassword,'\0'); Arrays.fill(clientPassword,'\0');
-            Files.deleteIfExists(clientStore); Files.deleteIfExists(clientPasswordFile); Files.deleteIfExists(temp);
+            Files.deleteIfExists(clientStore); Files.deleteIfExists(clientPasswordFile);
+            Files.deleteIfExists(serverStore); Files.deleteIfExists(serverPasswordFile); Files.deleteIfExists(temp);
         }
     }
     private static void generateKey(Path store,Path password,String alias,String subject,String... extensions) throws Exception {
         String tool=Path.of(System.getProperty("java.home"),"bin",System.getProperty("os.name","").toLowerCase(Locale.ROOT).contains("win") ? "keytool.exe" : "keytool").toString();
         var command=new java.util.ArrayList<String>(java.util.List.of(tool,"-genkeypair","-alias",alias,"-keyalg","RSA","-keysize","2048",
-                "-validity",Integer.toString(VALIDITY_DAYS),"-dname",subject,"-storetype","PKCS12","-keystore",store.toString(),
-                "-storepass:file",password.toString(),"-keypass:file",password.toString(),"-noprompt"));
+                "-validity",Integer.toString(VALIDITY_DAYS),"-dname",subject,"-storetype","PKCS12","-keystore",store.getFileName().toString(),
+                "-storepass:file",password.getFileName().toString(),"-keypass:file",password.getFileName().toString(),"-noprompt"));
         for (String extension:extensions) { command.add("-ext"); command.add(extension); }
-        Process process=new ProcessBuilder(command).redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+        if (!store.getParent().equals(password.getParent())) throw new IllegalArgumentException("Key and password must share a directory");
+        Process process=new ProcessBuilder(command).directory(store.getParent().toFile())
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start();
         if (!process.waitFor(60,TimeUnit.SECONDS)) { process.destroyForcibly(); process.waitFor(); throw new IllegalStateException("Certificate generation timed out"); }
         if (process.exitValue()!=0) throw new IllegalStateException("Certificate generation failed");
     }
