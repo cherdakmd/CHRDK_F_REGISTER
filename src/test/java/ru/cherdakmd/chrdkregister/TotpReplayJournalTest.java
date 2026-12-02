@@ -95,4 +95,33 @@ class TotpReplayJournalTest {
         assertThrows(IOException.class, () -> TotpReplayJournal.openExisting(directory));
         assertEquals("DO NOT CHANGE", Files.readString(original));
     }
+    @Test void deletionWhileOpenFailsClosedEvenIfOriginalFileReturns() throws Exception {
+        Path file=directory.resolve("totp-replay.log"), saved=directory.resolve("saved");
+        try (var journal=TotpReplayJournal.createNew(directory)) {
+            assertTrue(journal.advance(alice,1)); Files.move(file,saved);
+            assertThrows(IOException.class,() -> journal.advance(alice,2));
+            Files.move(saved,file); assertThrows(IOException.class,() -> journal.lastUsed(alice));
+        }
+        try (var journal=TotpReplayJournal.openExisting(directory)) { assertEquals(1,journal.lastUsed(alice)); }
+    }
+    @Test void sameSizeReplacementWhileOpenIsDetectedAndPoisonsInstance() throws Exception {
+        Path file=directory.resolve("totp-replay.log"), saved=directory.resolve("saved"), replacement=directory.resolve("replacement");
+        try (var journal=TotpReplayJournal.createNew(directory)) {
+            assertTrue(journal.advance(alice,1)); Files.write(replacement,Files.readAllBytes(file));
+            Files.move(file,saved); Files.move(replacement,file);
+            assertThrows(IOException.class,() -> journal.lastUsed(alice));
+            Files.delete(file); Files.move(saved,file);
+            assertThrows(IOException.class,() -> journal.advance(alice,2));
+        }
+    }
+    @Test void sameSizeInPlaceDamageIsDetectedBeforeAcceptingNextCode() throws Exception {
+        Path file=directory.resolve("totp-replay.log");
+        try (var journal=TotpReplayJournal.createNew(directory)) {
+            assertTrue(journal.advance(alice,1)); byte[] good=Files.readAllBytes(file), bad=good.clone();
+            bad[bad.length-2]^=1; Files.write(file,bad);
+            assertThrows(IOException.class,() -> journal.advance(alice,2));
+            Files.write(file,good); assertThrows(IOException.class,() -> journal.lastUsed(alice));
+        }
+    }
+
 }

@@ -37,12 +37,15 @@ final class TotpReplayJournal implements Closeable {
     private static final String HEADER = "CHRDK-TOTP-REPLAY-1\n";
     private static final int DEFAULT_MAX_BYTES = 8 * 1024 * 1024;
     private static final Pattern HASH = Pattern.compile("[0-9a-f]{64}");
+    private final Path file;
+    private final Object fileKey;
     private final FileChannel channel;
     private final FileLock lock;
     private final int maxBytes;
     private final JournalWriter writer;
     private final Map<String, Long> highWater = new HashMap<>();
     private volatile boolean closed, poisoned;
+    private byte[] expected;
 
     @FunctionalInterface interface JournalWriter { void write(FileChannel channel, ByteBuffer data) throws IOException; }
 
@@ -61,7 +64,7 @@ final class TotpReplayJournal implements Closeable {
         if (create) Files.createDirectories(dir);
         if (!Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Invalid journal directory");
         restrict(dir, true);
-        Path file=dir.resolve("totp-replay.log");
+        file=dir.resolve("totp-replay.log");
         boolean created=false;
         FileChannel opened=null; FileLock acquired=null;
         try {
@@ -72,9 +75,14 @@ final class TotpReplayJournal implements Closeable {
                 created=true;
             }
             // The parent directory must be controlled by the operator, not by untrusted users.
-            if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Invalid replay journal file");
+            var initial=Files.readAttributes(file,java.nio.file.attribute.BasicFileAttributes.class,LinkOption.NOFOLLOW_LINKS);
+            if (!initial.isRegularFile() || initial.fileKey()==null) throw new IOException("Replay journal identity unavailable");
             // NOFOLLOW_LINKS prevents a journal-file symlink from redirecting the write.
             opened=FileChannel.open(file, StandardOpenOption.READ, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
+            var current=Files.readAttributes(file,java.nio.file.attribute.BasicFileAttributes.class,LinkOption.NOFOLLOW_LINKS);
+            if (!current.isRegularFile() || !initial.fileKey().equals(current.fileKey()))
+                throw new IOException("Replay journal changed during open");
+            fileKey=initial.fileKey();
             restrict(file, false);
             try { acquired=opened.tryLock(); }
             catch (OverlappingFileLockException e) { throw new IOException("Replay journal already open", e); }
@@ -124,14 +132,16 @@ final class TotpReplayJournal implements Closeable {
             if (e instanceof IOException ioe) throw ioe;
             throw new IOException("Replay journal write failed", e);
         }
-        highWater.put(key, step);
+        byte[] next=java.util.Arrays.copyOf(expected,expected.length+line.length);
+        System.arraycopy(line,0,next,expected.length,line.length);
+        expected=next; highWater.put(key, step);
         return true;
     }
     private void load() throws IOException {
         long size=channel.size();
         if (size < HEADER.length() || size > maxBytes) throw new IOException("Invalid replay journal size");
         ByteBuffer bytes=ByteBuffer.allocate((int)size); channel.position(0);
-        while (bytes.hasRemaining()) if (channel.read(bytes) < 0) throw new IOException("Truncated replay journal");
+        while (bytes.hasRemaining()) if (channel.read(bytes) <= 0) throw new IOException("Truncated replay journal");
         String data=new String(bytes.array(), StandardCharsets.US_ASCII);
         if (!data.startsWith(HEADER) || !data.endsWith("\n")) throw new IOException("Invalid replay journal header or tail");
         String[] lines = data.substring(HEADER.length()).split("\n", -1);
@@ -146,7 +156,7 @@ final class TotpReplayJournal implements Closeable {
                     || step <= highWater.getOrDefault(parts[0], -1L)) throw new IOException("Invalid replay journal sequence");
             highWater.put(parts[0], step);
         }
-        channel.position(size);
+        expected=bytes.array(); channel.position(size);
     }
     private static void writeFully(FileChannel channel, ByteBuffer data) throws IOException {
         while (data.hasRemaining()) if (channel.write(data) <= 0) throw new IOException("Incomplete journal write");
@@ -163,7 +173,32 @@ final class TotpReplayJournal implements Closeable {
         } catch (UnsupportedOperationException ignored) { /* operator must secure ACLs on non-POSIX */ }
     }
     private void ensureUsable() throws IOException {
-        if (closed || poisoned) throw new IOException("Replay journal unavailable");
+        try {
+            if (closed || poisoned || !channel.isOpen() || !lock.isValid()) throw new IOException("Replay journal unavailable");
+            verifyFileIdentityAndSize();
+            // Experimental fail-closed integrity check: compare the open file with
+            // the last loaded/forced bytes. This can be slow and is not an atomic
+            // fence against a process modifying the file after this check.
+            var buffer=ByteBuffer.allocate(8192); int offset=0;
+            while (offset<expected.length) {
+                buffer.clear(); buffer.limit(Math.min(buffer.capacity(),expected.length-offset));
+                int count=channel.read(buffer,offset);
+                if (count<=0) throw new IOException("Replay journal truncated");
+                for (int i=0;i<count;i++) if (buffer.get(i)!=expected[offset+i]) throw new IOException("Replay journal changed");
+                offset+=count;
+            }
+            verifyFileIdentityAndSize();
+        } catch (IOException | RuntimeException failure) {
+            poisoned=true;
+            if (failure instanceof IOException e) throw e;
+            throw new IOException("Replay journal unavailable",failure);
+        }
+    }
+    private void verifyFileIdentityAndSize() throws IOException {
+        var attrs=Files.readAttributes(file,java.nio.file.attribute.BasicFileAttributes.class,LinkOption.NOFOLLOW_LINKS);
+        if (!attrs.isRegularFile() || !fileKey.equals(attrs.fileKey()) || expected==null
+                || attrs.size()!=expected.length || channel.size()!=expected.length)
+            throw new IOException("Replay journal changed");
     }
     // In-memory status only, for isolated split-check experiments. It does not
     // establish on-disk health, prevent concurrent close, or authorize access.

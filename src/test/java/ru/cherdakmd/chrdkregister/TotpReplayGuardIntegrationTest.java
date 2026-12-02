@@ -91,4 +91,65 @@ class TotpReplayGuardIntegrationTest {
             assertFalse(store.verifyTotp("Alice",TotpService.generateCode(SECRET,NOW),NOW,0));
         }
     }
+    @Test void liveJournalLossNeverFallsBackToAnUnguardedTotpCheck() throws Exception {
+        var store=enrolled(); Path location=root.resolve("journal"), file=location.resolve("totp-replay.log"), saved=location.resolve("saved");
+        try (var journal=TotpReplayJournal.createNew(location)) {
+            assertTrue(journal.advance(alice,TotpService.getTimeStep(NOW)-1));
+            store.installExperimentalTotpReplayGuard(journal);
+            Files.move(file,saved);
+            assertFalse(store.verifyTotp("Alice",TotpService.generateCode(SECRET,NOW),NOW,0));
+            Files.move(saved,file);
+            assertFalse(store.verifyTotp("Alice",TotpService.generateCode(SECRET,NOW),NOW,0));
+            assertFalse(store.checkWebPasswordAndTotp("Alice","secret",TotpService.generateCode(SECRET,NOW),NOW,0));
+        }
+    }
+
+    @Test void coordinatedOldBackupCanReplayOldTotpButSyntheticFrozenReenrollmentClosesThatPath() throws Exception {
+        String freshSecret="IFBEGRCFIZDUQSKKJNGE2TSPKA======"; // fixed synthetic value only
+        Path core=root.resolve("core/data.json"), coreHash=root.resolve("core/data.json.sha256");
+        Path checkpoint=root.resolve("checkpoint"), replay=root.resolve("guard");
+        byte[] oldCore,oldHash,oldCheckpoint,oldReplay;
+        var original=enrolled();
+        try (var state=original.provisionWebSecurityState(checkpoint); var guard=TotpReplayBootstrap.provision(original,replay)) {
+            original.flushBlocking(); oldCore=Files.readAllBytes(core); oldHash=Files.readAllBytes(coreHash);
+            oldCheckpoint=Files.readAllBytes(checkpoint.resolve("security-state.bin")); oldReplay=Files.readAllBytes(replay.resolve("totp-replay.log"));
+            assertTrue(original.verifyTotp("Alice",TotpService.generateCode(SECRET,NOW),NOW,0)); original.flushBlocking();
+        }
+        Files.write(core,oldCore); Files.write(coreHash,oldHash);
+        Files.write(checkpoint.resolve("security-state.bin"),oldCheckpoint); Files.write(replay.resolve("totp-replay.log"),oldReplay);
+        var unsafe=store();
+        try (var state=unsafe.openWebSecurityState(checkpoint); var guard=TotpReplayBootstrap.openRequired(unsafe,replay)) {
+            // A coordinated rollback has no independent anchor: an old code is accepted again.
+            assertTrue(unsafe.verifyTotp("Alice",TotpService.generateCode(SECRET,NOW),NOW,0)); unsafe.flushBlocking();
+        }
+        // Reset only this disposable fixture to the same simulated backup, never real data.
+        Files.write(core,oldCore); Files.write(coreHash,oldHash);
+        Files.write(checkpoint.resolve("security-state.bin"),oldCheckpoint); Files.write(replay.resolve("totp-replay.log"),oldReplay);
+        var frozen=store();
+        try (var state=frozen.openWebSecurityState(checkpoint); var guard=TotpReplayBootstrap.openRequired(frozen,replay)) {
+            assertTrue(frozen.setLoginFrozen("Alice",true,NOW)); frozen.clearSessions("Alice"); frozen.flushBlocking();
+            assertNull(frozen.experimentalGameCredential("Alice",alice));
+        }
+        var reenroll=store();
+        try (var state=reenroll.openWebSecurityState(checkpoint); var guard=TotpReplayBootstrap.openRequired(reenroll,replay)) {
+            assertTrue(reenroll.isLoginFrozen("Alice")); assertNull(reenroll.experimentalGameCredential("Alice",alice));
+            // Fixture assumes a trusted offline ownership decision and confirmation of the new factor.
+            assertTrue(reenroll.changePassword("Alice","secret","synthetic-recovered-password"));
+            assertTrue(reenroll.disableTotp("Alice"));
+            String setup=TotpService.generateCode(freshSecret,NOW);
+            long step=TotpService.verifyAndGetStep(freshSecret,setup,NOW,0,-1).orElseThrow();
+            assertTrue(reenroll.enableTotp("Alice",freshSecret,step,NOW));
+            reenroll.clearSessions("Alice"); assertTrue(reenroll.setLoginFrozen("Alice",false,NOW)); reenroll.flushBlocking();
+        }
+        var restored=store(); long later=NOW+30_000;
+        try (var state=restored.openWebSecurityState(checkpoint); var guard=TotpReplayBootstrap.openRequired(restored,replay)) {
+            assertFalse(restored.verifyPassword("Alice","secret")); assertTrue(restored.verifyPassword("Alice","synthetic-recovered-password"));
+            String oldCode=TotpService.generateCode(SECRET,later),newCode=TotpService.generateCode(freshSecret,later);
+            assertNotEquals(oldCode,newCode);
+            assertFalse(restored.verifyTotp("Alice",oldCode,later,0));
+            assertTrue(restored.verifyTotp("Alice",newCode,later,0));
+            assertFalse(restored.verifyTotp("Alice",newCode,later,0));
+        }
+    }
+
 }

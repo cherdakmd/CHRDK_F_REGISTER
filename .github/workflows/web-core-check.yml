@@ -55,6 +55,12 @@ jobs:
               root=ET.parse(Path('build/test-results/test') / f'TEST-ru.cherdakmd.chrdkregister.{name}.xml').getroot()
               if int(root.get('tests', '0')) < 1 or any(int(root.get(k, '0')) for k in ('failures','errors','skipped')):
                   raise SystemExit(f'Invalid result for {name}')
+          replay=ET.parse(Path('build/test-results/test/TEST-ru.cherdakmd.chrdkregister.TotpReplayJournalTest.xml')).getroot()
+          if int(replay.get('tests','0')) < 10 or any(int(replay.get(k,'0')) for k in ('failures','errors','skipped')):
+              raise SystemExit('Invalid TOTP replay journal report')
+          replay_core=ET.parse(Path('build/test-results/test/TEST-ru.cherdakmd.chrdkregister.TotpReplayGuardIntegrationTest.xml')).getroot()
+          if int(replay_core.get('tests','0')) < 7 or any(int(replay_core.get(k,'0')) for k in ('failures','errors','skipped')):
+              raise SystemExit('Invalid TOTP replay guard integration report')
           checkpoint=ET.parse(Path('build/test-results/test/TEST-ru.cherdakmd.chrdkregister.WebSecurityStateJournalTest.xml')).getroot()
           if int(checkpoint.get('tests','0')) < 9 or any(int(checkpoint.get(k,'0')) for k in ('failures','errors','skipped')):
               raise SystemExit('Invalid security checkpoint report')
