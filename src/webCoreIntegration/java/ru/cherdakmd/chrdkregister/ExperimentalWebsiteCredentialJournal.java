@@ -32,6 +32,7 @@ final class ExperimentalWebsiteCredentialJournal implements AutoCloseable {
         @Override public String toString() { return "WebsiteCredentialEntry[redacted]"; }
     }
     private final Path file,pendingFile;
+    private final Object fileKey;
     private final FileChannel channel;
     private final FileLock lock;
     private final Map<String,Entry> entries=new HashMap<>();
@@ -57,8 +58,13 @@ final class ExperimentalWebsiteCredentialJournal implements AutoCloseable {
                 try { Files.createFile(file,PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------"))); }
                 catch (UnsupportedOperationException ignored) { Files.createFile(file); }
             }
-            if (!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)) throw new IOException("Credential journal unavailable");
+            var initial=Files.readAttributes(file,java.nio.file.attribute.BasicFileAttributes.class,LinkOption.NOFOLLOW_LINKS);
+            if (!initial.isRegularFile() || initial.fileKey()==null) throw new IOException("Credential file identity unavailable");
             opened=FileChannel.open(file,StandardOpenOption.READ,StandardOpenOption.WRITE,LinkOption.NOFOLLOW_LINKS);
+            var current=Files.readAttributes(file,java.nio.file.attribute.BasicFileAttributes.class,LinkOption.NOFOLLOW_LINKS);
+            if (!current.isRegularFile() || !initial.fileKey().equals(current.fileKey()))
+                throw new IOException("Credential file changed during open");
+            fileKey=initial.fileKey();
             restrict(file,false);
             try { acquired=opened.tryLock(); } catch (OverlappingFileLockException e) { throw new IOException("Credential journal already open",e); }
             if (acquired==null) throw new IOException("Credential journal already open");
@@ -177,9 +183,16 @@ final class ExperimentalWebsiteCredentialJournal implements AutoCloseable {
         return new Entry(id,name.toLowerCase(Locale.ROOT),hash);
     }
     private void ensureUsable() throws IOException {
-        if (closed || poisoned || !channel.isOpen() || !lock.isValid()
-                || !Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS) || channel.size()!=expectedSize)
-            throw new IOException("Credential journal unavailable");
+        try {
+            if (closed || poisoned || !channel.isOpen() || !lock.isValid()) throw new IOException("Credential journal unavailable");
+            var attrs=Files.readAttributes(file,java.nio.file.attribute.BasicFileAttributes.class,LinkOption.NOFOLLOW_LINKS);
+            if (!attrs.isRegularFile() || !fileKey.equals(attrs.fileKey()) || attrs.size()!=expectedSize || channel.size()!=expectedSize)
+                throw new IOException("Credential journal changed");
+        } catch (IOException | RuntimeException failure) {
+            poisoned=true;
+            if (failure instanceof IOException e) throw e;
+            throw new IOException("Credential journal unavailable",failure);
+        }
     }
     private static void writeFully(FileChannel channel,ByteBuffer bytes) throws IOException {
         while (bytes.hasRemaining()) if (channel.write(bytes)<=0) throw new IOException("Incomplete credential write");

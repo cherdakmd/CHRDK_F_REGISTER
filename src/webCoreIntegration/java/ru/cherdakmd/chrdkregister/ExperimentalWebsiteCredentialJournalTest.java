@@ -82,4 +82,31 @@ class ExperimentalWebsiteCredentialJournalTest {
         assertTrue(Files.isSymbolicLink(marker));
     }
 
+    @Test void replacementWithSameSizeWhileOpenIsDeniedAndCannotBeReenabled() throws Exception {
+        Path file=root.resolve("website-credentials.log"), original=root.resolve("original.log"), replacement=root.resolve("replacement.log");
+        try (var journal=ExperimentalWebsiteCredentialJournal.createNew(root)) {
+            journal.put(UUID.randomUUID(),"Alice",WebsitePasswordHasher.hash("separate-website-password"));
+            byte[] bytes=Files.readAllBytes(file); Files.write(replacement,bytes);
+            Files.move(file,original); Files.move(replacement,file);
+            assertEquals((long)bytes.length,Files.size(file)); // same length and content, different file object
+            assertThrows(java.io.IOException.class,journal::snapshot);
+            Files.delete(file); Files.move(original,file);
+            assertThrows(java.io.IOException.class,journal::snapshot); // no automatic re-enable
+        }
+    }
+
+    @Test void replacingFileInvalidatesExistingSiteEvidence() throws Exception {
+        var player=new ru.cherdakmd.chrdkregister.api.CoreWebGateway.Principal(UUID.randomUUID(),"Alice",1,UUID.randomUUID());
+        Path file=root.resolve("website-credentials.log"), original=root.resolve("old.log"), copy=root.resolve("copy.log");
+        try (var journal=ExperimentalWebsiteCredentialJournal.createNew(root);
+             var site=new ExperimentalSeparateWebsiteCredentials(new Object(),player::equals,journal,id -> id.equals(player.accountId()) ? player : null)) {
+            assertTrue(site.bind(site.issueForAuthenticatedGamePlayer(player),"separate-website-password"));
+            var evidence=site.authenticate("Alice","separate-website-password"); assertNotNull(evidence);
+            Files.write(copy,Files.readAllBytes(file)); Files.move(file,original); Files.move(copy,file);
+            assertFalse(site.valid(evidence));
+            Files.delete(file); Files.move(original,file);
+            assertFalse(site.valid(evidence)); assertNull(site.authenticate("Alice","separate-website-password"));
+        }
+    }
+
 }
