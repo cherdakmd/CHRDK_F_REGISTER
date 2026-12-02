@@ -40,11 +40,17 @@ def exercise(port, server_cert, client_cert, client_key):
     source=once(source,"const UPSTREAM = 'https://web-api.chrdk.space:18566';",f"const UPSTREAM = 'https://{HOST}:{port}';")
     source=once(source,'    CURLOPT_POST => true,',
         f"    CURLOPT_CAINFO => '{server_cert}',\n    CURLOPT_RESOLVE => ['{HOST}:{port}:127.0.0.1'],\n    CURLOPT_NOPROXY => '*',\n    CURLOPT_POST => true,")
+    public=(ROOT/'web/reg-hosting/api-https.php').read_text(encoding='utf-8')
+    public=once(public,'const PUBLIC_BRIDGE_MTLS = false;','const PUBLIC_BRIDGE_MTLS = true;')
+    public=once(public,"const UPSTREAM = 'https://web-api.chrdk.space:18566';",f"const UPSTREAM = 'https://{HOST}:{port}';")
+    public=once(public,'    CURLOPT_HTTPGET => true,',
+        f"    CURLOPT_RESOLVE => ['{HOST}:{port}:127.0.0.1'],\n    CURLOPT_NOPROXY => '*',\n    CURLOPT_HTTPGET => true,")
     with tempfile.TemporaryDirectory(prefix='local-proxy-front-') as temp:
         front=Path(temp); (front/'private.php').write_text(source,encoding='utf-8')
+        (front/'public.php').write_text(public,encoding='utf-8')
         with socket.socket() as sock: sock.bind(('127.0.0.1',0)); php_port=sock.getsockname()[1]
         env=dict(os.environ,CHRDK_WEB_PROXY_CERT=str(client_cert),CHRDK_WEB_PROXY_KEY=str(client_key),
-                 NO_PROXY='*',no_proxy='*')
+                 CHRDK_WEB_SERVER_CA=str(server_cert),NO_PROXY='*',no_proxy='*')
         proc=subprocess.Popen([php,'-S',f'127.0.0.1:{php_port}','-t',str(front)],env=env,
                               stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         try:
@@ -71,6 +77,13 @@ def exercise(port, server_cert, client_cert, client_key):
             cookie=headers['Set-Cookie'].split(';',1)[0]; csrf=data['csrf']
             status,_,_=post('forum',{'action':'create','category':'IDEAS','title':'Proxy synthetic topic','body':'Synthetic'},cookie,csrf)
             if status!=200: raise RuntimeError(f'Proxy topic failed: {status}')
+            conn=http.client.HTTPConnection('127.0.0.1',php_port,timeout=10)
+            try:
+                conn.request('GET','/public.php?route=forum&page=1',headers={'Cookie':'not-forwarded=secret','X-Chrdk-Client-IP':'203.0.113.99'})
+                response=conn.getresponse(); public_data=json.loads(response.read())
+                if response.status!=200 or 'Proxy synthetic topic' not in json.dumps(public_data):
+                    raise RuntimeError(f'Proxy public forum read failed: {response.status}')
+            finally: conn.close()
             status,_,_=post('feedback',{'action':'create','body':'Proxy synthetic private appeal'},cookie,csrf)
             if status!=200: raise RuntimeError(f'Proxy appeal failed: {status}')
             status,_,data=post('feedback',{'action':'list'},cookie,csrf)

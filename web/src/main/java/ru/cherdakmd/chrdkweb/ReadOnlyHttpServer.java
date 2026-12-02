@@ -187,6 +187,13 @@ final class ReadOnlyHttpServer implements AutoCloseable {
             String length=headers.get("content-length");
             if (!post) {
                 if (length != null && !length.equals("0")) { write(socket,error(400,"Request body not allowed")); return; }
+                if (proxyPin!=null) {
+                    InetAddress peer=trustedProxyPeer(socket,headers,proxyPin);
+                    if (peer==null) { write(socket,error(403,"Forbidden")); return; }
+                    if (!limits.allowProxyClient(peer.getHostAddress())) {
+                        write(socket,new Response(429,"application/json; charset=utf-8","{\"ok\":false}".getBytes(StandardCharsets.UTF_8))); return;
+                    }
+                }
                 Response response=router.apply(request[1]);
                 write(socket,response == null ? error(404,"Not found") : response); return;
             }

@@ -23,6 +23,10 @@ COOKIE='__Host-chrdk_session='+TOKEN
 
 class Upstream(BaseHTTPRequestHandler):
     protocol_version='HTTP/1.0'
+    def do_GET(self):
+        self.server.seen.append((self.path,dict(self.headers),b''))
+        body=json.dumps({'path':self.path}).encode()
+        self.send_response(200); self.send_header('Content-Type','application/json'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
     def do_POST(self):
         length=int(self.headers.get('Content-Length','0'))
         data=self.rfile.read(length)
@@ -119,6 +123,12 @@ class PrivateBridgeTest(unittest.TestCase):
         (front/'missing-key.php').write_text((front/'trusted.php').read_text().replace("getenv($environment)","''"))
         (front/'inside-key.php').write_text((front/'trusted.php').read_text().replace("getenv($environment)","__DIR__ . '/exposed.key'"))
         (front/'exposed.key').write_text('not a key'); os.chmod(front/'exposed.key',0o600)
+        public_source=(ROOT/'web/reg-hosting/api-https.php').read_text()
+        assert 'const PUBLIC_BRIDGE_MTLS = false;' in public_source
+        original_public="const UPSTREAM = 'https://web-api.chrdk.space:18566';"
+        public=public_source.replace(original_public,f"const UPSTREAM = 'https://127.0.0.1:{port}';")
+        public=public.replace('const PUBLIC_BRIDGE_MTLS = false;', 'const PUBLIC_BRIDGE_MTLS = true;')
+        (front/'public-mtls.php').write_text(public)
         with socket.socket() as sock: sock.bind(('127.0.0.1',0)); php_port=sock.getsockname()[1]
         cls.base=f'http://127.0.0.1:{php_port}'
         env=dict(os.environ,NO_PROXY='127.0.0.1,localhost',no_proxy='127.0.0.1,localhost', CHRDK_WEB_PROXY_CERT=str(root/'client.pem'), CHRDK_WEB_PROXY_KEY=str(root/'client.key'))
@@ -187,6 +197,28 @@ class PrivateBridgeTest(unittest.TestCase):
             self.assertEqual(self.request('leaf-ca')[0],503)
             self.assertEqual(len(self.leafBackend.seen),1)
         finally: ca.unlink(missing_ok=True)
+
+    def test_public_get_can_use_same_pinned_proxy_without_forwarding_credentials(self):
+        ca=self.private/'web-server-ca.pem'
+        try:
+            shutil.copyfile(self.ca,ca)
+            status,_,body=self.request('public-mtls',route='forum&page=2',method='GET',headers={
+                'Cookie':'secret=1','Authorization':'Bearer secret','X-Forwarded-For':'198.51.100.3',
+                'X-Chrdk-Client-IP':'203.0.113.3'})
+            self.assertEqual(status,200); self.assertEqual(json.loads(body)['path'],'/api/forum?page=2')
+            path,forwarded,_=self.backend.seen[-1]; forwarded={k.lower():v for k,v in forwarded.items()}
+            self.assertEqual(forwarded['x-chrdk-client-ip'],'127.0.0.1')
+            for key in ('cookie','authorization','x-forwarded-for'): self.assertNotIn(key,forwarded)
+            self.assertEqual(self.request('public-mtls',route='news&route=chat',method='GET')[0],400)
+            ca.write_bytes((self.private/'proxy-client.pem').read_bytes())
+            self.assertEqual(self.request('public-mtls',route='chat',method='GET')[0],503)
+            self.assertEqual(len(self.backend.seen),1)
+        finally: ca.unlink(missing_ok=True)
+
+    def test_private_file_validation_is_the_same_for_public_and_private_bridges(self):
+        first=SOURCE.read_text(); second=(ROOT/'web/reg-hosting/api-https.php').read_text()
+        def body(text): return text[text.index('function private_proxy_file('):text.index('\n}',text.index('function private_proxy_file('))+2]
+        self.assertEqual(body(first),body(second))
 
     def test_forum_sends_only_session_cookie_and_csrf(self):
         status,headers,_=self.request(route='forum',body=b'{"action":"notifications"}',headers={'Cookie':'other=1; '+COOKIE,'X-CSRF-Token':CSRF,'Authorization':'Bearer secret'})

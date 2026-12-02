@@ -4,6 +4,8 @@ declare(strict_types=1);
 // Public read-only bridge. Never send passwords, cookies, bearer tokens or private data here.
 // The upstream is deliberately fixed: this is not a general proxy or a login API.
 const UPSTREAM = 'https://web-api.chrdk.space:18566';
+// Separate opt-in for the pinned mTLS backend; default preserves existing deployments.
+const PUBLIC_BRIDGE_MTLS = false;
 const MAX_RESPONSE = 5000000;
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -14,6 +16,34 @@ function reject(int $status): never {
     if ($status === 405) header('Allow: GET');
     echo '{"error":"unavailable"}';
     exit;
+}
+function private_proxy_file(string $environment, bool $secret): string {
+    $docroot = realpath($_SERVER['DOCUMENT_ROOT'] ?? '');
+    if (!is_string($docroot) || $docroot === '/') reject(503);
+    $path = getenv($environment);
+    if ($path === false) {
+        // For hosts without environment settings, the owner may place these two
+        // fixed files beside (never inside) the document root. No browser input
+        // can choose a file. An explicitly empty environment variable is an error.
+        $filename = match ($environment) {
+            'CHRDK_WEB_PROXY_CERT' => 'proxy-client.pem',
+            'CHRDK_WEB_PROXY_KEY' => 'proxy-client.key',
+            'CHRDK_WEB_SERVER_CA' => 'web-server-ca.pem',
+            default => null,
+        };
+        if ($filename === null) reject(503);
+        $path = dirname($docroot) . '/chrdk-web-private/' . $filename;
+    }
+    if (!is_string($path) || $path === '' || $path[0] !== '/' || is_link($path)
+        || !is_file($path) || !is_readable($path)) reject(503);
+    $real = realpath($path);
+    $permissions = fileperms($path);
+    $directory = realpath(dirname($path));
+    $directoryPermissions = is_string($directory) ? fileperms($directory) : false;
+    if (!is_string($real) || $real === $docroot || str_starts_with($real, rtrim($docroot, '/') . '/')
+        || !is_int($permissions) || ($secret && ($permissions & 0077) !== 0)
+        || !is_int($directoryPermissions) || ($directoryPermissions & 0022) !== 0) reject(503);
+    return $real;
 }
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') reject(405);
 $query = $_SERVER['QUERY_STRING'] ?? '';
@@ -41,11 +71,25 @@ elseif ($route === 'forum') {
     if ($params) $path .= '?' . http_build_query($params, '', '&', PHP_QUERY_RFC3986);
 } else reject(400);
 
+$clientHeaders = ['Accept: application/json', 'Connection: close'];
+$proxyCert = null; $proxyKey = null; $serverCa = null;
+if (PUBLIC_BRIDGE_MTLS) {
+    // Read-only calls still authenticate the proxy and its trusted visitor address.
+    // Browser-provided forwarded headers and credentials are never relayed.
+    $visitor = $_SERVER['REMOTE_ADDR'] ?? '';
+    $packed = is_string($visitor) ? @inet_pton($visitor) : false;
+    $visitor = is_string($packed) ? @inet_ntop($packed) : false;
+    if (!is_string($visitor)) reject(403);
+    $proxyCert = private_proxy_file('CHRDK_WEB_PROXY_CERT', false);
+    $proxyKey = private_proxy_file('CHRDK_WEB_PROXY_KEY', true);
+    $serverCa = private_proxy_file('CHRDK_WEB_SERVER_CA', false);
+    $clientHeaders[] = 'X-Chrdk-Client-IP: ' . $visitor;
+}
 $ch = curl_init(UPSTREAM . $path);
 if ($ch === false) reject(503);
 $body = '';
 $tooLarge = false;
-if (!curl_setopt_array($ch, [
+$options = [
     CURLOPT_HTTPGET => true,
     CURLOPT_SSL_VERIFYPEER => true,
     CURLOPT_SSL_VERIFYHOST => 2,
@@ -54,14 +98,20 @@ if (!curl_setopt_array($ch, [
     CURLOPT_CONNECTTIMEOUT => 2,
     CURLOPT_TIMEOUT => 6,
     CURLOPT_NOSIGNAL => true,
-    CURLOPT_HTTPHEADER => ['Accept: application/json', 'Connection: close'],
+    CURLOPT_HTTPHEADER => $clientHeaders,
     CURLOPT_USERAGENT => 'CHRDK-Web-public-read-only/0.3',
     CURLOPT_WRITEFUNCTION => static function ($curl, string $chunk) use (&$body, &$tooLarge): int {
         if (strlen($body) + strlen($chunk) > MAX_RESPONSE) { $tooLarge = true; return 0; }
         $body .= $chunk;
         return strlen($chunk);
     },
-])) { curl_close($ch); reject(503); }
+];
+if (PUBLIC_BRIDGE_MTLS) {
+    $options[CURLOPT_SSLCERT] = $proxyCert;
+    $options[CURLOPT_SSLKEY] = $proxyKey;
+    $options[CURLOPT_CAINFO] = $serverCa;
+}
+if (!curl_setopt_array($ch, $options)) { curl_close($ch); reject(503); }
 $ok = curl_exec($ch);
 $status = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
 $contentType = curl_getinfo($ch, CURLINFO_CONTENT_TYPE);
