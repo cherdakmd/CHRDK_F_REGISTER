@@ -10,7 +10,7 @@ import ru.cherdakmd.chrdkregister.api.CoreWebGateway;
 public final class SeparateWebsitePasswordTestGateway implements CoreWebGateway,AutoCloseable {
     private volatile Principal syntheticPlayer=new Principal(UUID.randomUUID(),"Alice",1,UUID.randomUUID());
     private boolean forumBanned;
-    private final ExperimentalSeparateWebsiteCredentials site=new ExperimentalSeparateWebsiteCredentials(p -> p.equals(syntheticPlayer));
+    private final ExperimentalSeparateWebsiteCredentials site=new ExperimentalSeparateWebsiteCredentials(this,p -> p.equals(syntheticPlayer));
     private final class Proof implements Evidence {
         final ExperimentalSeparateWebsiteCredentials.Evidence value;
         Proof(ExperimentalSeparateWebsiteCredentials.Evidence value) { this.value=value; }
@@ -24,7 +24,7 @@ public final class SeparateWebsitePasswordTestGateway implements CoreWebGateway,
     @Override public <T> T login(String name,String password,String totp,InetAddress peer,Function<Evidence,T> issue) {
         if (peer==null || issue==null || (totp!=null && !totp.isEmpty())) return null;
         var proof=site.authenticate(name,password);
-        return proof==null ? null : issue.apply(new Proof(proof));
+        return site.complete(proof,verified -> issue.apply(new Proof(verified)));
     }
     @Override public boolean valid(Evidence evidence,Principal principal) {
         return evidence instanceof SeparateWebsitePasswordTestGateway.Proof proof

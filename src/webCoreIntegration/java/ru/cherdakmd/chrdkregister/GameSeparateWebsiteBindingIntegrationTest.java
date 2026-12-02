@@ -28,7 +28,7 @@ class GameSeparateWebsiteBindingIntegrationTest {
         try (var checkpoint=store.provisionWebSecurityState(root.resolve("checkpoint"));
              var replay=TotpReplayBootstrap.provision(store,root.resolve("replay"));
              var journal=ExperimentalWebsiteCredentialJournal.createNew(root.resolve("website"));
-             var site=new ExperimentalSeparateWebsiteCredentials(p -> valid(store,p),journal,
+             var site=new ExperimentalSeparateWebsiteCredentials(store,p -> valid(store,p),journal,
                      id -> principal(store.experimentalAppealIdentityForBoundId(id)))) {
             var player=mock(Player.class); when(player.getName()).thenReturn("Alice");
             when(player.getUniqueId()).thenReturn(gameId); when(player.isOnline()).thenReturn(true);
@@ -49,7 +49,7 @@ class GameSeparateWebsiteBindingIntegrationTest {
         try (var checkpoint=reopened.openWebSecurityState(root.resolve("checkpoint"));
              var replay=TotpReplayBootstrap.openRequired(reopened,root.resolve("replay"));
              var journal=ExperimentalWebsiteCredentialJournal.openExisting(root.resolve("website"));
-             var site=new ExperimentalSeparateWebsiteCredentials(p -> valid(reopened,p),journal,
+             var site=new ExperimentalSeparateWebsiteCredentials(reopened,p -> valid(reopened,p),journal,
                      id -> principal(reopened.experimentalAppealIdentityForBoundId(id)))) {
             assertFalse(site.bind(pending,"replacement-website-password"));
             var evidence=site.authenticate("Alice","separate-website-password"); assertNotNull(evidence);

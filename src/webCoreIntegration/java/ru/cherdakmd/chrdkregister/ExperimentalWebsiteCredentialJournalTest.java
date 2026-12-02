@@ -45,13 +45,13 @@ class ExperimentalWebsiteCredentialJournalTest {
         var player=new ru.cherdakmd.chrdkregister.api.CoreWebGateway.Principal(UUID.randomUUID(),"Alice",1,UUID.randomUUID());
         String pending;
         try (var journal=ExperimentalWebsiteCredentialJournal.createNew(root);
-             var site=new ExperimentalSeparateWebsiteCredentials(player::equals,journal,id -> id.equals(player.accountId()) ? player : null)) {
+             var site=new ExperimentalSeparateWebsiteCredentials(new Object(),player::equals,journal,id -> id.equals(player.accountId()) ? player : null)) {
             assertTrue(site.bind(site.issueForAuthenticatedGamePlayer(player),"separate-website-password"));
             assertNotNull(site.authenticate("Alice","separate-website-password"));
             pending=site.issueForAuthenticatedGamePlayer(player);
         }
         try (var journal=ExperimentalWebsiteCredentialJournal.openExisting(root);
-             var site=new ExperimentalSeparateWebsiteCredentials(player::equals,journal,id -> id.equals(player.accountId()) ? player : null)) {
+             var site=new ExperimentalSeparateWebsiteCredentials(new Object(),player::equals,journal,id -> id.equals(player.accountId()) ? player : null)) {
             assertFalse(site.bind(pending,"replacement-website-password"));
             var session=site.authenticate("Alice","separate-website-password"); assertNotNull(session);
             Files.delete(root.resolve("website-credentials.log"));

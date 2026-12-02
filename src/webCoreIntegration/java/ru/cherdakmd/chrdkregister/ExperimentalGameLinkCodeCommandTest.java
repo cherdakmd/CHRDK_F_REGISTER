@@ -25,7 +25,7 @@ class ExperimentalGameLinkCodeCommandTest {
             var access=mock(AccessManager.class); when(access.getStage(player)).thenReturn(AccessManager.PlayerStage.NEEDS_LOGIN);
             var game=new ExperimentalGameBindings(store,new ExperimentalProfileBindings()); game.join(player);
             var bridge=new ExperimentalGameWebsiteBinding(store,access,game); var clock=new AtomicLong();
-            try (var site=new ExperimentalSeparateWebsiteCredentials(p -> p!=null && store.experimentalAppealIdentityValid(
+            try (var site=new ExperimentalSeparateWebsiteCredentials(store,p -> p!=null && store.experimentalAppealIdentityValid(
                         new RegistrationStore.ExperimentalAppealIdentity(p.accountId(),p.playerName(),p.revision(),p.epoch())));
                  var command=new ExperimentalGameLinkCodeCommand(bridge,site,clock::get)) {
                 var console=mock(CommandSender.class); command.execute(console,new String[0]);
@@ -73,7 +73,7 @@ class ExperimentalGameLinkCodeCommandTest {
             var sent=new java.util.concurrent.atomic.AtomicReference<String>();
             doAnswer(invocation -> { sent.set(invocation.getArgument(0)); throw new IllegalStateException("delivery failed"); })
                     .when(player).sendMessage(startsWith("Код привязки сайта: "));
-            try (var site=new ExperimentalSeparateWebsiteCredentials(p -> p!=null && store.experimentalAppealIdentityValid(
+            try (var site=new ExperimentalSeparateWebsiteCredentials(store,p -> p!=null && store.experimentalAppealIdentityValid(
                         new RegistrationStore.ExperimentalAppealIdentity(p.accountId(),p.playerName(),p.revision(),p.epoch())));
                  var command=new ExperimentalGameLinkCodeCommand(bridge,site,captured::get)) {
                 command.execute(player,new String[0]);
@@ -99,7 +99,7 @@ class ExperimentalGameLinkCodeCommandTest {
                 game.completed(player);
             }
             var clock=new AtomicLong(); var bridge=new ExperimentalGameWebsiteBinding(store,access,game);
-            try (var site=new ExperimentalSeparateWebsiteCredentials(p -> p!=null && store.experimentalAppealIdentityValid(
+            try (var site=new ExperimentalSeparateWebsiteCredentials(store,p -> p!=null && store.experimentalAppealIdentityValid(
                         new RegistrationStore.ExperimentalAppealIdentity(p.accountId(),p.playerName(),p.revision(),p.epoch())));
                  var command=new ExperimentalGameLinkCodeCommand(bridge,site,clock::get)) {
                 command.execute(alice,new String[0]);

@@ -38,7 +38,7 @@ public final class GameBoundSeparateWebsiteTestGateway implements CoreWebGateway
         checkpoint=reopen ? store.openWebSecurityState(root.resolve("checkpoint")) : store.provisionWebSecurityState(root.resolve("checkpoint"));
         replay=reopen ? TotpReplayBootstrap.openRequired(store,root.resolve("replay")) : TotpReplayBootstrap.provision(store,root.resolve("replay"));
         journal=reopen ? ExperimentalWebsiteCredentialJournal.openExisting(root.resolve("website")) : ExperimentalWebsiteCredentialJournal.createNew(root.resolve("website"));
-        site=new ExperimentalSeparateWebsiteCredentials(this::current,journal,id -> principal(store.experimentalAppealIdentityForBoundId(id)));
+        site=new ExperimentalSeparateWebsiteCredentials(store,this::current,journal,id -> principal(store.experimentalAppealIdentityForBoundId(id)));
     }
     private static Principal principal(RegistrationStore.ExperimentalAppealIdentity i) {
         return i==null ? null : new Principal(i.accountId(),i.playerName(),i.securityRevision(),i.epoch());
@@ -67,7 +67,7 @@ public final class GameBoundSeparateWebsiteTestGateway implements CoreWebGateway
     public void setForumBanned(boolean banned) { synchronized (store) { forumBanned=banned; } }
     @Override public <T> T login(String name,String password,String totp,InetAddress peer,Function<Evidence,T> issue) {
         if (peer==null || issue==null || (totp!=null && !totp.isEmpty())) return null;
-        var proof=site.authenticate(name,password); return proof==null ? null : issue.apply(new Proof(proof));
+        var proof=site.authenticate(name,password); return site.complete(proof,verified -> issue.apply(new Proof(verified)));
     }
     @Override public boolean valid(Evidence evidence,Principal p) {
         return evidence instanceof GameBoundSeparateWebsiteTestGateway.Proof proof && proof.principal().equals(p) && site.valid(proof.value);
