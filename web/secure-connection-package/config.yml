@@ -1,0 +1,18 @@
+# Пункт 1: только публичное чтение через закреплённый взаимный TLS.
+enabled: true
+host: '0.0.0.0'
+port: 18566
+public-read-only: true
+tls:
+  enabled: true
+  hostname: 'web-api.chrdk.space'
+  password-source: 'file'
+proxy-read-only:
+  enabled: true
+news:
+  github-enabled: true
+local-core-test:
+  enabled: false
+  origin: ''
+  proxy-enabled: false
+  server-trust-source: 'system'
