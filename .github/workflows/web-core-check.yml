@@ -75,7 +75,7 @@ jobs:
           if int(website.get('tests','0')) < 8 or any(int(website.get(k,'0')) for k in ('failures','errors','skipped')):
               raise SystemExit('Invalid isolated website password session report')
           code_command=ET.parse(Path('build/test-results/webCoreIntegrationTest/TEST-ru.cherdakmd.chrdkregister.ExperimentalGameLinkCodeCommandTest.xml')).getroot()
-          if int(code_command.get('tests','0')) < 2 or any(int(code_command.get(k,'0')) for k in ('failures','errors','skipped')):
+          if int(code_command.get('tests','0')) < 3 or any(int(code_command.get(k,'0')) for k in ('failures','errors','skipped')):
               raise SystemExit('Invalid experimental game link-code command report')
           game_binding=ET.parse(Path('build/test-results/webCoreIntegrationTest/TEST-ru.cherdakmd.chrdkregister.GameSeparateWebsiteBindingIntegrationTest.xml')).getroot()
           if int(game_binding.get('tests','0')) < 1 or any(int(game_binding.get(k,'0')) for k in ('failures','errors','skipped')):

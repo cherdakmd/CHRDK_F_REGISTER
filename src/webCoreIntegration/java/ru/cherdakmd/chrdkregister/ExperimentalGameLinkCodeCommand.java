@@ -14,9 +14,12 @@ import org.bukkit.entity.Player;
  * Caller supplies no code or password in command arguments. Even private game
  * messages can appear in client logs or be intercepted by other plugins; this is
  * not proven safe for production delivery. Only call on the game thread.
+ * This prototype must be the sole code issuer for its site credential instance;
+ * closing it revokes outstanding codes that it issued.
  */
 final class ExperimentalGameLinkCodeCommand implements AutoCloseable {
     private static final long INTERVAL=Duration.ofSeconds(60).toNanos();
+    private static final long CODE_LIFETIME=Duration.ofMinutes(5).toNanos();
     private static final int MAX_KEYS=1000;
     private final ExperimentalGameWebsiteBinding game;
     private final ExperimentalSeparateWebsiteCredentials site;
@@ -39,13 +42,15 @@ final class ExperimentalGameLinkCodeCommand implements AutoCloseable {
         if (previous!=null && (now-previous<0 || now-previous<INTERVAL)) {
             player.sendMessage("Подождите перед повторным запросом кода."); return;
         }
-        last.entrySet().removeIf(entry -> now-entry.getValue()>=INTERVAL && now-entry.getValue()>=0);
+        // Retain issued accounts for the full code lifetime so close can revoke them.
+        last.entrySet().removeIf(entry -> now-entry.getValue()>=CODE_LIFETIME);
         if (last.size()>=MAX_KEYS) { player.sendMessage("Сейчас нельзя выдать код. Попробуйте позже."); return; }
         String code;
         try { code=site.issueForAuthenticatedGamePlayer(principal); }
         catch (RuntimeException unavailable) { code=null; }
         if (code==null) { player.sendMessage("Сейчас нельзя выдать код. Попробуйте позже."); return; }
-        last.put(principal.accountId(),now);
+        // Record after issuance: pruning must not occur before the code itself expires.
+        last.put(principal.accountId(),clock.getAsLong());
         try {
             if (!player.isOnline()) { site.revokePending(principal.accountId()); return; }
             player.sendMessage("Код привязки сайта: " + code);
@@ -54,5 +59,10 @@ final class ExperimentalGameLinkCodeCommand implements AutoCloseable {
             site.revokePending(principal.accountId());
         }
     }
-    @Override public synchronized void close() { closed=true; last.clear(); }
+    @Override public synchronized void close() {
+        if (closed) return;
+        closed=true;
+        for (UUID accountId:last.keySet()) site.revokePending(accountId);
+        last.clear();
+    }
 }
