@@ -74,6 +74,26 @@ class PackageTest(unittest.TestCase):
                     self.assertIn('mc.chrdk.space',after)
         finally: sys.path.pop(0)
 
+    def test_redesigned_frontend_is_complete_and_never_contains_api_or_secrets(self):
+        import sys
+        sys.path.insert(0,str(ROOT/'web/tools'))
+        try:
+            from build_site_redesign import build
+            with tempfile.TemporaryDirectory() as temp:
+                a,b=Path(temp)/'first.zip',Path(temp)/'second.zip'
+                build(a); build(b)
+                self.assertEqual(a.read_bytes(),b.read_bytes())
+                with zipfile.ZipFile(a) as z:
+                    self.assertIsNone(z.testzip())
+                    self.assertEqual(set(z.namelist()),{'index.html','app.js','style.css','hero.png'})
+                    self.assertIn(b'/api-https.php?route=chat',z.read('app.js'))
+                    self.assertIn(b'/api-https.php?route=forum&',z.read('app.js'))
+                    self.assertIn(b'/api-https.php?route=news',z.read('app.js'))
+                    self.assertIn(b'class="site-shell"',z.read('index.html'))
+                    self.assertIn(b'class="chat-panel"',z.read('index.html'))
+                    self.assertEqual(z.read('hero.png'),(ROOT/'web/src/main/resources/site/hero.png').read_bytes())
+        finally: sys.path.pop(0)
+
 class FakeUpstream(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.0'
     def do_GET(self):

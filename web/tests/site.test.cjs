@@ -20,8 +20,9 @@ function forumPage(data,url) {
  const pages=Math.max(1,Math.ceil(topics.length/10)), page=Math.min(Number(params.get('page')||1),pages);
  return {topics:topics.slice((page-1)*10,page*10),demo:data.demo,totalTopics:data.topics.length,totalMatches:topics.length,pages,page,pageSize:10};
 }
-async function setup(fetch, rawForum=false) {
+async function setup(fetch, rawForum=false, beforeEval=()=>{}) {
  const dom = new JSDOM(html, {url:'https://preview.example/', runScripts:'outside-only'});
+ beforeEval(dom.window);
  dom.window.fetch = async (url, options) => {
   if (!rawForum && url.startsWith('/api/forum?')) {
    const result=await fetch('/api/forum',options);
@@ -177,7 +178,7 @@ test('late search response cannot overwrite a newer filter', async () => {
  assert.match(dom.window.document.querySelector('#forum-feed').textContent,/Новый/); dom.window.close();
 });
 
-test('chat is explicit about unavailability and does not poll or send messages', async () => {
+test('chat without visibility support is manual, explicit about unavailability and does not send messages', async () => {
  let chatCalls=0;
  const dom=await setup(async url=>{
   if(url==='/api/chat') {chatCalls++; return {ok:false};}
@@ -291,5 +292,55 @@ test('game chat and navigation are separate side panels without duplicate contro
  assert.ok(shell.querySelector('header nav[aria-label] a[href="#chat"]'));
  assert.ok(shell.querySelector('main #forum'));
  assert.equal(shell.querySelector('main #chat'),null);
+ dom.window.close();
+});
+
+
+test('live chat refreshes only when visible and stops after a failure', async () => {
+ let callback, calls=0, pendingTimer=null, hidden=false, ready=true;
+ const dom=await setup(async url=>{
+   if(url==='/api/chat') {calls++; return ready ? {ok:true,json:async()=>({available:true,messages:[]})} : {ok:false};}
+   return {ok:true,json:async()=>url==='/api/forum' ? {topics:[]} : {releases:[]}};
+ },false, win=>{
+   Object.defineProperty(win.document,'hidden',{get:()=>hidden,configurable:true});
+   win.IntersectionObserver=class { constructor(fn) {callback=fn;} observe() {} };
+   const oldSet=win.setTimeout.bind(win), oldClear=win.clearTimeout.bind(win);
+   win.setTimeout=(fn,ms)=>ms===30000 ? (pendingTimer=fn, 98765) : oldSet(fn,ms);
+   win.clearTimeout=id=>{if(id===98765) pendingTimer=null; else oldClear(id);};
+ });
+ const doc=dom.window.document, chat=doc.getElementById('chat');
+ const tick=()=>new Promise(resolve=>setTimeout(resolve,20));
+ assert.equal(calls,0);
+ callback([{target:chat,isIntersecting:true}]); await tick();
+ assert.equal(calls,1); assert.equal(typeof pendingTimer,'function');
+ let next=pendingTimer; pendingTimer=null; next(); await tick();
+ assert.equal(calls,2); assert.equal(typeof pendingTimer,'function');
+ hidden=true; doc.dispatchEvent(new dom.window.Event('visibilitychange'));
+ assert.equal(pendingTimer,null);
+ hidden=false; doc.dispatchEvent(new dom.window.Event('visibilitychange')); await tick();
+ assert.equal(calls,3); assert.equal(typeof pendingTimer,'function');
+ callback([{target:chat,isIntersecting:false}]); assert.equal(pendingTimer,null);
+ ready=false; callback([{target:chat,isIntersecting:true}]); await tick();
+ assert.equal(calls,4); assert.equal(pendingTimer,null);
+ assert.match(doc.querySelector('#chat-status').textContent,/недоступен/);
+ doc.querySelector('#chat-refresh').click(); await tick(); assert.equal(calls,5);
+ dom.window.close();
+});
+
+test('chat has a finite request deadline and recovers manual refresh after an abort', async () => {
+ let timeout, aborted=false;
+ const dom=await setup(async (url,options)=>{
+   if(url==='/api/chat') return new Promise((resolve,reject)=>options.signal.addEventListener('abort',()=>{aborted=true; reject(new Error('abort'));}));
+   return {ok:true,json:async()=>url==='/api/forum' ? {topics:[]} : {releases:[]}};
+ },false,win=>{
+   const old=win.setTimeout.bind(win), clear=win.clearTimeout.bind(win);
+   win.setTimeout=(fn,ms)=>ms===8000 ? (timeout=fn,98764) : old(fn,ms);
+   win.clearTimeout=id=>{if(id===98764) timeout=null; else clear(id);};
+ });
+ const button=dom.window.document.getElementById('chat-refresh');
+ button.click(); assert.equal(button.disabled,true); assert.equal(typeof timeout,'function');
+ timeout(); await new Promise(resolve=>setTimeout(resolve,20));
+ assert.equal(aborted,true); assert.equal(button.disabled,false);
+ assert.match(dom.window.document.getElementById('chat-status').textContent,/недоступен/);
  dom.window.close();
 });

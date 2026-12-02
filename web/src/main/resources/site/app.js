@@ -233,16 +233,27 @@ function addDemoControls(card, topic) {
 }
 loadForum();
 
-// Public read-only chat preview; no polling or send route until the source and login are ready.
+// Public read-only chat: poll only while visible and only while the source responds.
+// An unavailable source stops polling; no send route or credentials are used.
 const chatFeed = document.getElementById('chat-feed');
 const chatStatus = document.getElementById('chat-status');
 const chatRefresh = document.getElementById('chat-refresh');
 let chatRequest = 0;
-chatRefresh.addEventListener('click', async () => {
+let chatVisible = false;
+let chatTimer = null;
+let chatBusy = false;
+function cancelChatTimer() { if (chatTimer !== null) clearTimeout(chatTimer); chatTimer = null; }
+async function refreshChat() {
+  if (chatBusy) return;
+  cancelChatTimer();
+  chatBusy = true;
+  let sourceReady = false;
   const request = ++chatRequest;
+  const controller = new AbortController();
+  const deadline = setTimeout(() => controller.abort(), 8000);
   chatRefresh.disabled = true; chatStatus.textContent = 'Обновляем чат…';
   try {
-    const res = await fetch('/api/chat', {headers:{'Accept':'application/json'}, credentials:'omit', cache:'no-store'});
+    const res = await fetch('/api/chat', {headers:{'Accept':'application/json'}, credentials:'omit', cache:'no-store', signal:controller.signal});
     if (!res.ok) throw new Error('unavailable');
     const data = await res.json();
     if (request !== chatRequest) return;
@@ -257,8 +268,33 @@ chatRefresh.addEventListener('click', async () => {
     }
     chatFeed.replaceChildren(fragment);
     chatStatus.textContent = data.messages.length ? 'Последние сообщения глобального чата.' : 'Пока нет сообщений глобального чата.';
+    sourceReady = true;
   } catch {
     if (request !== chatRequest) return;
     chatFeed.replaceChildren(); chatStatus.textContent = 'Игровой чат пока недоступен или ещё не подключён.';
-  } finally { if (request === chatRequest) chatRefresh.disabled = false; }
-});
+  } finally {
+    clearTimeout(deadline);
+    if (request === chatRequest) chatRefresh.disabled = false;
+    chatBusy = false;
+    if (sourceReady && chatVisible && !document.hidden) {
+      chatTimer = setTimeout(() => { chatTimer = null; if (chatVisible && !document.hidden) refreshChat(); }, 30000);
+    }
+  }
+}
+chatRefresh.addEventListener('click', refreshChat);
+// If IntersectionObserver is missing, the manual refresh continues to work.
+if ('IntersectionObserver' in window) {
+  const observer = new IntersectionObserver(entries => {
+    const entry = entries.find(item => item.target === document.getElementById('chat'));
+    if (!entry || entry.isIntersecting === chatVisible) return;
+    chatVisible = entry.isIntersecting;
+    if (!chatVisible) cancelChatTimer();
+    else if (!document.hidden) refreshChat();
+  }, {threshold: 0});
+  observer.observe(document.getElementById('chat'));
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) cancelChatTimer();
+    else if (chatVisible) refreshChat();
+  });
+  window.addEventListener('pagehide', cancelChatTimer);
+}
