@@ -84,7 +84,7 @@ jobs:
           if int(credential_journal.get('tests','0')) < 5 or any(int(credential_journal.get(k,'0')) for k in ('failures','errors','skipped')):
               raise SystemExit('Invalid separate website credential journal report')
           writer=ET.parse(Path('build/test-results/webCoreIntegrationTest/TEST-ru.cherdakmd.chrdkregister.ExperimentalWebsiteCredentialWriterTest.xml')).getroot()
-          if int(writer.get('tests','0')) < 4 or any(int(writer.get(k,'0')) for k in ('failures','errors','skipped')):
+          if int(writer.get('tests','0')) < 6 or any(int(writer.get(k,'0')) for k in ('failures','errors','skipped')):
               raise SystemExit('Invalid experimental website credential writer report')
           credentials=ET.parse(Path('build/test-results/webCoreIntegrationTest/TEST-ru.cherdakmd.chrdkregister.ExperimentalSeparateWebsiteCredentialsTest.xml')).getroot()
           if int(credentials.get('tests','0')) < 8 or any(int(credentials.get(k,'0')) for k in ('failures','errors','skipped')):

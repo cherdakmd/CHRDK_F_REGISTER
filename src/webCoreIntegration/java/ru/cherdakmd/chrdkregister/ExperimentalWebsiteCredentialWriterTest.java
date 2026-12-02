@@ -91,4 +91,45 @@ class ExperimentalWebsiteCredentialWriterTest {
         }
     }
 
+    @Test void revocationBeforeReservationLeavesJournalBlockedAcrossRestart() throws Exception {
+        Object identity=new Object(); var active=new java.util.concurrent.atomic.AtomicBoolean(true);
+        var writing=new CountDownLatch(1); var proceed=new CountDownLatch(1);
+        String hash=WebsitePasswordHasher.hash("separate-website-password");
+        try (var journal=ExperimentalWebsiteCredentialJournal.createNew(root)) {
+            var writer=new ExperimentalWebsiteCredentialWriter(identity,journal,() -> { writing.countDown(); await(proceed); });
+            try {
+                var result=writer.tryWriteChecked(UUID.randomUUID(),"Alice",hash,() -> {
+                    assertTrue(Thread.holdsLock(identity)); return active.get();
+                });
+                assertNotNull(result); await(writing);
+                synchronized(identity) { active.set(false); }
+                proceed.countDown();
+                assertThrows(ExecutionException.class,() -> result.toCompletableFuture().get(5,TimeUnit.SECONDS));
+                assertThrows(java.io.IOException.class,journal::snapshot);
+                assertTrue(Files.exists(root.resolve("website-write.pending")));
+            } finally { proceed.countDown(); writer.shutdownAndAwait(5,TimeUnit.SECONDS); }
+        }
+        assertThrows(java.io.IOException.class,() -> ExperimentalWebsiteCredentialJournal.openExisting(root));
+    }
+    @Test void reservationPrecedesLaterRevocationAndDoesNotHoldCoreDuringDiskCompletion() throws Exception {
+        Object identity=new Object(); var active=new java.util.concurrent.atomic.AtomicBoolean(true);
+        var reserved=new CountDownLatch(1); var proceed=new CountDownLatch(1);
+        String hash=WebsitePasswordHasher.hash("separate-website-password");
+        try (var journal=ExperimentalWebsiteCredentialJournal.createNew(root)) {
+            var writer=new ExperimentalWebsiteCredentialWriter(identity,journal,() -> { },() -> { },() -> {
+                assertFalse(Thread.holdsLock(identity)); reserved.countDown(); await(proceed);
+            });
+            try {
+                var result=writer.tryWriteChecked(UUID.randomUUID(),"Alice",hash,() -> {
+                    assertTrue(Thread.holdsLock(identity)); return active.get();
+                });
+                assertNotNull(result); await(reserved);
+                synchronized(identity) { active.set(false); } // later revocation wins for future uses
+                assertFalse(result.toCompletableFuture().isDone());
+                proceed.countDown(); result.toCompletableFuture().get(5,TimeUnit.SECONDS);
+                assertFalse(active.get()); assertNotNull(journal.snapshot().get("alice"));
+            } finally { proceed.countDown(); writer.shutdownAndAwait(5,TimeUnit.SECONDS); }
+        }
+    }
+
 }
