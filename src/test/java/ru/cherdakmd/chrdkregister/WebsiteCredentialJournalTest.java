@@ -114,4 +114,10 @@ class WebsiteCredentialJournalTest {
         assertFalse(Files.exists(root.resolve("website-credentials.log")));
     }
 
+    @Test void pendingMarkerPreventsCreationOfMissingJournal() throws Exception {
+        Files.writeString(root.resolve("website-write.pending"),"unfinished");
+        assertThrows(IOException.class,() -> WebsiteCredentialJournal.createNew(root));
+        assertFalse(Files.exists(root.resolve("website-credentials.log")));
+    }
+
 }

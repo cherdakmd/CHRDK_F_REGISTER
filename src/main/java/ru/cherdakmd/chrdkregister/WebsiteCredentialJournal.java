@@ -59,7 +59,7 @@ final class WebsiteCredentialJournal implements AutoCloseable {
         recoveryFile=dir.resolve("website-recovery.pending");
         FileChannel opened=null; FileLock acquired=null;
         try {
-            requireAbsent(recoveryFile);
+            requireAbsent(recoveryFile); requireNoPendingMarker();
             if (create) {
                 try { Files.createFile(file,PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------"))); }
                 catch (UnsupportedOperationException ignored) { Files.createFile(file); }
