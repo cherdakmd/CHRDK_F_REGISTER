@@ -1362,6 +1362,25 @@ public final class RegistrationStore {
         @Override public String toString() { return "ExperimentalAppealIdentity[redacted]"; }
     }
     ExperimentalAppealProof createExperimentalAppealProof(String name,String password,String totp,long now,int window) {
+        return createExperimentalAppealProofInternal(name,password,totp,now,window,true);
+    }
+    /**
+     * Different type from the existing password+game-factor proof. This is an
+     * isolated password-stage experiment only, not a login or an addon API.
+     * It must never be substituted into the existing game-factor path. There is
+     * no public HTTP route or website factor implementation for this type.
+     */
+    static final class ExperimentalWebsitePasswordProof {
+        private final ExperimentalAppealProof delegate;
+        private ExperimentalWebsitePasswordProof(ExperimentalAppealProof delegate) { this.delegate=delegate; }
+        @Override public String toString() { return "ExperimentalWebsitePasswordProof[redacted]"; }
+    }
+    ExperimentalWebsitePasswordProof createExperimentalWebsitePasswordProof(String name,String password) {
+        var proof=createExperimentalAppealProofInternal(name,password,null,0,0,false);
+        return proof==null ? null : new ExperimentalWebsitePasswordProof(proof);
+    }
+    private ExperimentalAppealProof createExperimentalAppealProofInternal(String name,String password,String totp,long now,int window,
+                                                                              boolean requireGameTotp) {
         if (name==null || !name.matches("[A-Za-z0-9_]{1,16}") || password==null || password.isEmpty() || password.length()>1024
                 || now<0 || window<0 || window>10 || (totp!=null && totp.length()>32)) return null;
         if (!webPasswordSlots.tryAcquire()) return null;
@@ -1382,11 +1401,16 @@ public final class RegistrationStore {
                 var current=data.accounts.get(key);
                 if (!correct || candidate==null || current!=candidate || !appealAccountValid(key,current,id,revision,epoch)
                         || !healthyReplayGuard(id)) return null;
-                if (current.isTotpEnabled() && !verifyTotp(name,totp,now,window)) return null;
-                if (!current.isTotpEnabled() && totp!=null && !totp.isBlank()) return null;
+                if (requireGameTotp && current.isTotpEnabled() && !verifyTotp(name,totp,now,window)) return null;
+                if (requireGameTotp && !current.isTotpEnabled() && totp!=null && !totp.isBlank()) return null;
                 return new ExperimentalAppealProof(this,key,current.playerName,id,epoch,revision);
             }
         } finally { webPasswordSlots.release(); }
+    }
+    // Isolated tests only; a password-only proof does not itself authorize a
+    // website session, forum write, account recovery or in-game access.
+    synchronized ExperimentalAppealIdentity consumeExperimentalWebsitePasswordProof(ExperimentalWebsitePasswordProof proof) {
+        return proof==null ? null : consumeExperimentalAppealProof(proof.delegate);
     }
     synchronized ExperimentalAppealIdentity consumeExperimentalAppealProof(ExperimentalAppealProof proof) {
         if (proof==null || proof.owner!=this || proof.consumed) return null;

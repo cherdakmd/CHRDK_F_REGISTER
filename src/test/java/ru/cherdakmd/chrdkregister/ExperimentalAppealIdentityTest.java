@@ -112,6 +112,45 @@ class ExperimentalAppealIdentityTest {
                     "Alice","secret",TotpService.generateCode(secret,NOW+30_000),NOW+30_000,0)));
         }
     }
+    @Test void isolatedWebsitePasswordProofLeavesGameTotpUntouched() throws Exception {
+        String secret="JBSWY3DPEHPK3PXP";
+        var store=open(); assertTrue(store.registerPassword("Alice",minecraftId,"secret","",NOW));
+        assertTrue(store.enableTotp("Alice",secret,TotpService.getTimeStep(NOW)-1,NOW));
+        try (var guard=TotpReplayBootstrap.provision(store,root.resolve("journal"))) {
+            store.enableExperimentalAppealIds();
+            assertNull(store.createExperimentalWebsitePasswordProof("Alice","wrong"));
+            assertNull(store.createExperimentalWebsitePasswordProof("Unknown","secret"));
+            assertNull(store.createExperimentalAppealProof("Alice","secret",null,NOW,0),
+                    "The old game-factor proof must still require game TOTP");
+            var proof=store.createExperimentalWebsitePasswordProof("Alice","secret");
+            assertNotNull(proof); assertFalse(proof.toString().contains("secret"));
+            var identity=store.consumeExperimentalWebsitePasswordProof(proof);
+            assertNotNull(identity); assertTrue(store.experimentalAppealIdentityValid(identity));
+            assertNull(store.consumeExperimentalWebsitePasswordProof(proof),"Proof is one-use");
+            assertTrue(store.isTotpEnabled("Alice")); assertEquals(0,store.sessionCount("Alice"));
+            var code=TotpService.generateCode(secret,NOW);
+            assertTrue(store.verifyTotp("Alice",code,NOW,0),"Website password stage must not consume the game code");
+            assertFalse(store.verifyTotp("Alice",code,NOW,0),"Game still rejects replay");
+        }
+    }
+    @Test void isolatedWebsitePasswordProofIsInvalidatedBySecurityChange() throws Exception {
+        var store=open(); assertTrue(store.registerPassword("Alice",minecraftId,"secret","",NOW));
+        try (var guard=TotpReplayBootstrap.provision(store,root.resolve("journal"))) {
+            store.enableExperimentalAppealIds();
+            var stale=store.createExperimentalWebsitePasswordProof("Alice","secret"); assertNotNull(stale);
+            var valid=store.consumeExperimentalWebsitePasswordProof(store.createExperimentalWebsitePasswordProof("Alice","secret"));
+            assertNotNull(valid);
+            assertTrue(store.changePassword("Alice","secret","changed"));
+            assertNull(store.consumeExperimentalWebsitePasswordProof(stale));
+            assertFalse(store.experimentalAppealIdentityValid(valid));
+            assertNull(store.createExperimentalWebsitePasswordProof("Alice","secret"));
+            assertNull(store.createExperimentalWebsitePasswordProof("Alice","changed"),"Requires a durable recheck");
+            store.enableExperimentalAppealIds();
+            assertNotNull(store.createExperimentalWebsitePasswordProof("Alice","changed"));
+            assertTrue(store.setLoginFrozen("Alice",true,NOW+1));
+            assertNull(store.createExperimentalWebsitePasswordProof("Alice","changed"));
+        }
+    }
     private static void writeSnapshot(Path file,Path hash,String json) throws Exception {
         Files.writeString(file,json,StandardCharsets.UTF_8);
         Files.writeString(hash,HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(json.getBytes(StandardCharsets.UTF_8))),StandardCharsets.US_ASCII);
