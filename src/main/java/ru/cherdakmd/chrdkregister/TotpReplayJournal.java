@@ -42,7 +42,7 @@ final class TotpReplayJournal implements Closeable {
     private final int maxBytes;
     private final JournalWriter writer;
     private final Map<String, Long> highWater = new HashMap<>();
-    private boolean closed, poisoned;
+    private volatile boolean closed, poisoned;
 
     @FunctionalInterface interface JournalWriter { void write(FileChannel channel, ByteBuffer data) throws IOException; }
 
@@ -165,6 +165,9 @@ final class TotpReplayJournal implements Closeable {
     private void ensureUsable() throws IOException {
         if (closed || poisoned) throw new IOException("Replay journal unavailable");
     }
+    // In-memory status only, for isolated split-check experiments. It does not
+    // establish on-disk health, prevent concurrent close, or authorize access.
+    boolean experimentalLocallyOpen() { return !closed && !poisoned; }
     @Override public synchronized void close() throws IOException {
         if (!closed) { closed=true; try { lock.release(); } finally { channel.close(); } }
     }

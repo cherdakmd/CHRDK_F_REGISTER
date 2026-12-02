@@ -43,7 +43,7 @@ final class WebSecurityStateJournal implements AutoCloseable {
     private final FileLock lock;
     private Map<String,String> state;
     private long sequence;
-    private boolean poisoned, closed;
+    private volatile boolean poisoned, closed;
 
     static WebSecurityStateJournal provision(Path path,Map<String,String> initial) throws IOException {
         return new WebSecurityStateJournal(path,true,initial);
@@ -225,6 +225,9 @@ final class WebSecurityStateJournal implements AutoCloseable {
         try { Files.setPosixFilePermissions(path,PosixFilePermissions.fromString(directory ? "rwx------" : "rw-------")); }
         catch (UnsupportedOperationException ignored) { }
     }
+    // In-memory status only, for isolated split-check experiments. It does not
+    // establish on-disk health, prevent concurrent close, or authorize access.
+    boolean experimentalLocallyOpen() { return !closed && !poisoned; }
     @Override public synchronized void close() throws IOException {
         if (!closed) { closed=true; try { lock.release(); } finally { lockChannel.close(); } }
     }

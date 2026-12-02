@@ -112,4 +112,26 @@ class ExperimentalWebsiteCoreWriteIntegrationTest {
                     id -> principal(reopened.experimentalAppealIdentityForBoundId(id))));
         }
     }
+    @Test void offLockPreflightAndWriterRejectResetBeforeInMemoryReservation() throws Exception {
+        UUID gameId=UUID.randomUUID(); var store=new RegistrationStore(root.resolve("core"),Logger.getAnonymousLogger());
+        assertTrue(store.registerPassword("Alice",gameId,"synthetic-game-password","",1_800_000_000_000L)); store.flushBlocking();
+        var appended=new CountDownLatch(1); var proceed=new CountDownLatch(1);
+        try (var checkpoint=store.provisionWebSecurityState(root.resolve("checkpoint"));
+             var replay=TotpReplayBootstrap.provision(store,root.resolve("replay"));
+             var journal=ExperimentalWebsiteCredentialJournal.createNew(root.resolve("website"))) {
+            var p=gameIdentity(store,gameId);
+            var identity=new RegistrationStore.ExperimentalAppealIdentity(p.accountId(),p.playerName(),p.revision(),p.epoch());
+            var proof=store.prepareExperimentalFastIdentity(identity,() -> assertFalse(Thread.holdsLock(store))); assertNotNull(proof);
+            String hash=WebsitePasswordHasher.hash("synthetic-site-password");
+            var writer=new ExperimentalWebsiteCredentialWriter(store,journal,() -> { },() -> { appended.countDown(); await(proceed); });
+            try {
+                var result=writer.tryWriteChecked(p.accountId(),p.playerName(),hash,() -> store.consumeExperimentalFastIdentity(proof));
+                assertNotNull(result); await(appended); assertTrue(store.resetPassword("Alice")); proceed.countDown();
+                assertThrows(ExecutionException.class,() -> result.toCompletableFuture().get(10,TimeUnit.SECONDS));
+                assertThrows(java.io.IOException.class,journal::snapshot);
+            } finally { proceed.countDown(); writer.shutdownAndAwait(10,TimeUnit.SECONDS); }
+        }
+        assertThrows(java.io.IOException.class,() -> ExperimentalWebsiteCredentialJournal.openExisting(root.resolve("website")));
+    }
+
 }

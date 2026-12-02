@@ -1463,6 +1463,80 @@ public final class RegistrationStore {
         return appealAccountValid(key,account,identity.accountId(),identity.securityRevision(),identity.epoch())
                 && identity.playerName().equals(account.playerName) && healthyReplayGuard(identity.accountId());
     }
+    /**
+     * Disposable split-check experiment only: NOT an authentication proof or
+     * production authorization fence. In particular, external file deletion or
+     * concurrent journal close after the disk check is not detected atomically.
+     * Never issue a session, publish, or commit real credentials with this object.
+     */
+    static final class ExperimentalFastIdentityCheck {
+        private final RegistrationStore owner;
+        private final ExperimentalAppealIdentity identity;
+        private final PlayerAccount account;
+        private final WebSecurityStateJournal checkpoint;
+        private final TotpReplayJournal replay;
+        private final long created=System.nanoTime();
+        private boolean consumed;
+        private ExperimentalFastIdentityCheck(RegistrationStore owner,ExperimentalAppealIdentity identity,PlayerAccount account,
+                                              WebSecurityStateJournal checkpoint,TotpReplayJournal replay) {
+            this.owner=owner; this.identity=identity; this.account=account; this.checkpoint=checkpoint; this.replay=replay;
+        }
+        @Override public String toString() { return "ExperimentalFastIdentityCheck[redacted]"; }
+    }
+    /**
+     * Snapshot under Core lock, perform file/journal checks WITHOUT it, then
+     * recheck state. The hook is solely for deterministic isolated tests and must
+     * run off the game thread. No caller may hold the Core monitor on entry.
+     */
+    ExperimentalFastIdentityCheck prepareExperimentalFastIdentity(ExperimentalAppealIdentity identity,Runnable beforeDisk) {
+        java.util.Objects.requireNonNull(beforeDisk);
+        if (Thread.holdsLock(this)) throw new IllegalStateException("Core monitor must not be held");
+        ExperimentalFastIdentityCheck proof; String password,totp,id;
+        synchronized (this) {
+            if (identity==null || identity.playerName()==null) return null;
+            var account=data.accounts.get(canonicalName(identity.playerName()));
+            if (account==null || webSecurityStateJournal==null || experimentalReplayJournal==null) return null;
+            proof=new ExperimentalFastIdentityCheck(this,identity,account,webSecurityStateJournal,experimentalReplayJournal);
+            if (!experimentalFastIdentityMemoryValid(proof)) return null;
+            password=account.passwordHash; totp=account.totpSecret==null ? "" : account.totpSecret; id=account.webAccountId;
+        }
+        beforeDisk.run();
+        try {
+            if (!Files.isRegularFile(file,java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                    || !Files.isRegularFile(file.resolveSibling(file.getFileName()+".sha256"),java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                    || !proof.checkpoint.matchesAccount(WebSecurityStateJournal.accountKey(canonicalName(identity.playerName())),
+                            WebSecurityStateJournal.fingerprint(id,password,totp,false))) return null;
+            proof.replay.lastUsed(identity.accountId());
+        } catch (java.io.IOException | RuntimeException unavailable) { return null; }
+        synchronized (this) { return experimentalFastIdentityMemoryValid(proof) ? proof : null; }
+    }
+    /** Caller must hold Core monitor; consumes even a stale proof. Never performs disk I/O. */
+    boolean consumeExperimentalFastIdentity(ExperimentalFastIdentityCheck proof) {
+        if (!Thread.holdsLock(this)) throw new IllegalStateException("Core monitor required");
+        if (proof==null || proof.owner!=this || proof.consumed) return false;
+        proof.consumed=true;
+        long elapsed=System.nanoTime()-proof.created;
+        return elapsed>=0 && elapsed<java.util.concurrent.TimeUnit.MINUTES.toNanos(1)
+                && experimentalFastIdentityMemoryValid(proof);
+    }
+    private boolean experimentalFastIdentityMemoryValid(ExperimentalFastIdentityCheck proof) {
+        if (!Thread.holdsLock(this) || proof==null || proof.owner!=this || !webSecurityStateRequired
+                || webSecurityStateJournal!=proof.checkpoint || experimentalReplayJournal!=proof.replay
+                || !proof.checkpoint.experimentalLocallyOpen() || !proof.replay.experimentalLocallyOpen()
+                || experimentalReplayFaulted || !experimentalAppealIdsReady) return false;
+        var identity=proof.identity; String key=canonicalName(identity.playerName());
+        var account=data.accounts.get(key); UUID id=identity.accountId(); UUID epoch=identity.epoch();
+        if (account!=proof.account || account==null || !account.isRegistered() || account.loginFrozen
+                || id==null || epoch==null || !epoch.equals(experimentalAppealEpoch)
+                || identity.securityRevision()<0 || identity.securityRevision()==Long.MAX_VALUE
+                || account.webSecurityRevision!=identity.securityRevision() || !id.equals(experimentalAppealIds.get(key))
+                || !id.toString().equals(account.webAccountId) || !identity.playerName().equals(account.playerName)) return false;
+        int matches=0;
+        for (var item:data.accounts.values())
+            if (item!=null && item.isRegistered() && id.toString().equals(item.webAccountId) && ++matches>1) return false;
+        return matches==1;
+    }
+
     private boolean appealAccountValid(String key,PlayerAccount account,UUID id,long revision,UUID epoch) {
         if (!Files.isRegularFile(file,java.nio.file.LinkOption.NOFOLLOW_LINKS)
                 || !Files.isRegularFile(file.resolveSibling(file.getFileName()+".sha256"),java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
