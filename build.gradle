@@ -85,6 +85,8 @@ sourceSets {
             include 'ru/cherdakmd/chrdkweb/ForumCoreIntegrationTest.java'
             include 'ru/cherdakmd/chrdkweb/AppealHttpsCoreIntegrationTest.java'
             include 'ru/cherdakmd/chrdkweb/LocalWebRuntime.java'
+            include 'ru/cherdakmd/chrdkweb/LoginOnlyWebRuntime.java'
+            include 'ru/cherdakmd/chrdkweb/LoginOnlyCoreProxyIntegrationTest.java'
             include 'ru/cherdakmd/chrdkweb/LocalCoreWebRuntimeIntegrationTest.java'
             include 'ru/cherdakmd/chrdkweb/OfflineCommunityIdentityIntegrationTest.java'
             include 'ru/cherdakmd/chrdkweb/ProxyCoreHttpsIntegrationTest.java'
