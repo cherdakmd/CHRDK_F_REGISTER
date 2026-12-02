@@ -55,6 +55,9 @@ jobs:
               root=ET.parse(Path('build/test-results/test') / f'TEST-ru.cherdakmd.chrdkregister.{name}.xml').getroot()
               if int(root.get('tests', '0')) < 1 or any(int(root.get(k, '0')) for k in ('failures','errors','skipped')):
                   raise SystemExit(f'Invalid result for {name}')
+          checkpoint=ET.parse(Path('build/test-results/test/TEST-ru.cherdakmd.chrdkregister.WebSecurityStateJournalTest.xml')).getroot()
+          if int(checkpoint.get('tests','0')) < 9 or any(int(checkpoint.get(k,'0')) for k in ('failures','errors','skipped')):
+              raise SystemExit('Invalid security checkpoint report')
           fast=ET.parse(Path('build/test-results/test/TEST-ru.cherdakmd.chrdkregister.ExperimentalFastIdentityCheckTest.xml')).getroot()
           if int(fast.get('tests','0')) < 4 or any(int(fast.get(k,'0')) for k in ('failures','errors','skipped')):
               raise SystemExit('Invalid experimental Core split-check report')

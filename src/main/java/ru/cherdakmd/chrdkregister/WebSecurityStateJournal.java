@@ -43,6 +43,7 @@ final class WebSecurityStateJournal implements AutoCloseable {
     private final FileLock lock;
     private Map<String,String> state;
     private long sequence;
+    private byte[] expectedDisk;
     private volatile boolean poisoned, closed;
 
     static WebSecurityStateJournal provision(Path path,Map<String,String> initial) throws IOException {
@@ -74,12 +75,14 @@ final class WebSecurityStateJournal implements AutoCloseable {
                 if (Files.exists(file,LinkOption.NOFOLLOW_LINKS) || Files.exists(marker,LinkOption.NOFOLLOW_LINKS))
                     throw new IOException("Security checkpoint already exists or provisioning was interrupted");
                 state=checked(initial); sequence=1;
-                writeInitial(encode(state,sequence));
+                expectedDisk=encode(state,sequence);
+                writeInitial(expectedDisk);
                 writeReady();
             } else {
                 if (!Files.isRegularFile(marker,LinkOption.NOFOLLOW_LINKS)
                         || !Arrays.equals(readBounded(marker,READY.length),READY)) throw new IOException("Security checkpoint marker unavailable");
-                decode(readBounded(file,MAX_BYTES));
+                expectedDisk=readBounded(file,MAX_BYTES);
+                decode(expectedDisk);
             }
         } catch (IOException | RuntimeException e) {
             if (acquiredLock!=null) try { acquiredLock.release(); } catch (IOException suppressed) { e.addSuppressed(suppressed); }
@@ -116,7 +119,7 @@ final class WebSecurityStateJournal implements AutoCloseable {
             }
             Files.move(temp,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
             forceDirectory();
-            state=Map.copyOf(next); sequence++;
+            state=Map.copyOf(next); sequence++; expectedDisk=bytes;
         } catch (IOException | RuntimeException e) {
             poisoned=true;
             if (e instanceof IOException io) throw io;
@@ -127,10 +130,16 @@ final class WebSecurityStateJournal implements AutoCloseable {
     }
     synchronized void poison() { poisoned=true; }
     private void ensureUsable() throws IOException {
-        if (closed || poisoned || !lock.isValid() || !lockChannel.isOpen()
-                || !Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS) || !Files.isRegularFile(marker,LinkOption.NOFOLLOW_LINKS)
-                || !Arrays.equals(readBounded(marker,READY.length),READY)) {
-            poisoned=true; throw new IOException("Security checkpoint unavailable");
+        try {
+            if (closed || poisoned || !lock.isValid() || !lockChannel.isOpen()
+                    || !Files.isRegularFile(marker,LinkOption.NOFOLLOW_LINKS)
+                    || !Arrays.equals(readBounded(marker,READY.length),READY)
+                    || !MessageDigest.isEqual(readBounded(file,MAX_BYTES),expectedDisk))
+                throw new IOException("Security checkpoint unavailable or changed");
+        } catch (IOException | RuntimeException failure) {
+            poisoned=true;
+            if (failure instanceof IOException e) throw e;
+            throw new IOException("Security checkpoint unavailable",failure);
         }
     }
     private void writeInitial(byte[] bytes) throws IOException {

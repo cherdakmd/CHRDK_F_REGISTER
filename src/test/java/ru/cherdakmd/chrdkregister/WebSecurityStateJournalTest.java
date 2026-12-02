@@ -120,4 +120,38 @@ class WebSecurityStateJournalTest {
             assertThrows(IOException.class,() -> WebSecurityStateJournal.openRequired(dir));
         }
     }
+    @Test void liveCheckpointRollbackIsDetectedAndCannotBeReenabledByRestoringFile() throws Exception {
+        var store=registered(); Path dir=root.resolve("journal"), file=dir.resolve("security-state.bin");
+        try (var checkpoint=store.provisionWebSecurityState(dir)) {
+            byte[] old=Files.readAllBytes(file);
+            assertTrue(store.changePassword("Alice","secret","changed"));
+            byte[] latest=Files.readAllBytes(file);
+            assertEquals(old.length,latest.length);
+            Files.write(file,old); // valid earlier checkpoint, same length
+            assertFalse(store.changePassword("Alice","changed","another"));
+            assertTrue(store.verifyPassword("Alice","changed"));
+            Files.write(file,latest);
+            assertFalse(store.changePassword("Alice","changed","another"));
+            assertThrows(IOException.class,() -> checkpoint.matches(Map.of()));
+        }
+    }
+    @Test void liveCheckpointDamageAndMarkerReadFailurePoisonInstance() throws Exception {
+        Path dir=root.resolve("direct"), file=dir.resolve("security-state.bin"), marker=dir.resolve("security-state.ready");
+        String key=WebSecurityStateJournal.accountKey("alice");
+        String value=WebSecurityStateJournal.fingerprint(UUID.randomUUID().toString(),"hash","",false);
+        try (var journal=WebSecurityStateJournal.provision(dir,Map.of(key,value))) {
+            byte[] original=Files.readAllBytes(file), damaged=original.clone(); damaged[damaged.length-1]^=1;
+            Files.write(file,damaged);
+            assertThrows(IOException.class,() -> journal.matchesAccount(key,value));
+            Files.write(file,original);
+            assertThrows(IOException.class,() -> journal.matchesAccount(key,value));
+        }
+        try (var journal=WebSecurityStateJournal.openRequired(dir)) {
+            byte[] original=Files.readAllBytes(marker); Files.delete(marker); Files.createDirectory(marker);
+            assertThrows(IOException.class,() -> journal.matchesAccount(key,value));
+            Files.delete(marker); Files.write(marker,original);
+            assertThrows(IOException.class,() -> journal.matchesAccount(key,value));
+        }
+    }
+
 }
