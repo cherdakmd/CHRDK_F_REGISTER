@@ -22,6 +22,7 @@ import zipfile
 
 from purpur_smoke import run_once
 from local_proxy_web_smoke import prepare_proxy, exercise as exercise_proxy
+from public_readonly_proxy_smoke import exercise as exercise_public_readonly
 from guarded_server_launch_smoke import exercise as exercise_guarded_launch
 
 ROOT=Path(__file__).resolve().parents[2]
@@ -231,7 +232,7 @@ def main():
         core_config.write_text(replace_once(core_text,'web-local:\n  enabled: false','web-local:\n  enabled: true'))
         (core/'local-web.setup-request').write_text('CHRDK-LOCAL-WEB-SETUP-1\n',encoding='ascii')
         with socket.socket() as sock:
-            sock.bind(('127.0.0.1',0)); port=sock.getsockname()[1]
+            sock.bind(('0.0.0.0',0)); port=sock.getsockname()[1]
         config=web/'config.yml'; text=config.read_text()
         for old,new in [('enabled: false\nhost:', 'enabled: true\nhost:'),('port: 8099',f'port: {port}'),
                         ("tls:\n  enabled: false\n  hostname: ''",f"tls:\n  enabled: true\n  hostname: '{HOST}'"),
@@ -342,6 +343,22 @@ def main():
                 raise RuntimeError('Web did not enable the proxy integration: '+summary[-3000:])
             exercise_proxy(port,cert,proxy_cert,proxy_key)
         run_once(work,java,logs/'local-web-proxy.log',{'CHRDK_Core','CHRDK_Web'},600,check_proxy)
+        if args.generated_proxy_credentials:
+            # Reconfigure only this disposable server to exercise the real public read-only listener.
+            local_config=config.read_text()
+            public_config=replace_once(local_config,"host: '127.0.0.1'", "host: '0.0.0.0'")
+            public_config=replace_once(public_config,'public-read-only: false','public-read-only: true')
+            public_config=replace_once(public_config,'local-core-test:\n  enabled: true','local-core-test:\n  enabled: false')
+            public_config=replace_once(public_config,'  proxy-enabled: true','  proxy-enabled: false')
+            public_config=replace_once(public_config,'proxy-read-only:\n  enabled: false','proxy-read-only:\n  enabled: true')
+            config.write_text(public_config)
+            try:
+                def check_public(lines):
+                    if not any('CHRDK_Web pinned mTLS read-only proxy started' in line for line in lines):
+                        raise RuntimeError('Pinned read-only proxy did not start')
+                    exercise_public_readonly(port,cert,proxy_cert,proxy_key)
+                run_once(work,java,logs/'public-readonly-proxy.log',{'CHRDK_Core','CHRDK_Web'},600,check_public)
+            finally: config.write_text(local_config)
         exercise_migration_guard(work,java,logs,port)
         exercise_guarded_launch(work,java,logs)
         if args.legacy_live:
