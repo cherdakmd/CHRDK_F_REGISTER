@@ -26,6 +26,9 @@ sourceSets {
     coreWebContract {
         java { srcDirs = ['../src/main/java']; include 'ru/cherdakmd/chrdkregister/api/CoreWebGateway.java' }
     }
+    webSetup {
+        java { srcDirs = ['tools']; include 'ru/cherdakmd/chrdkweb/setup/WebCredentialSetup.java' }
+    }
     forumPreview {
         java {
             srcDirs = ['src/main/java', 'tools', 'src/forumPreviewTest/java']
@@ -51,9 +54,10 @@ sourceSets {
 dependencies {
     compileOnly sourceSets.coreWebContract.output
     testImplementation sourceSets.coreWebContract.output
+    testImplementation sourceSets.webSetup.output
 }
 tasks.named('compileJava') { dependsOn tasks.named('coreWebContractClasses') }
-tasks.named('compileTestJava') { dependsOn tasks.named('coreWebContractClasses') }
+tasks.named('compileTestJava') { dependsOn tasks.named('coreWebContractClasses'), tasks.named('webSetupClasses') }
 
 configurations {
     forumPreviewImplementation.extendsFrom testImplementation

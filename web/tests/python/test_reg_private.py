@@ -98,8 +98,11 @@ class PrivateBridgeTest(unittest.TestCase):
         shutil.copyfile(root/'client.pem',private/'proxy-client.pem')
         shutil.copyfile(root/'client.key',private/'proxy-client.key')
         os.chmod(private/'proxy-client.key',0o600)
-        cls.private=private
+        cls.private=private; cls.ca=root/'ca.pem'
         (front/'fallback.php').write_text((front/'trusted.php').read_text().replace("getenv($environment)","false"))
+        # Real cURL trust must come from the fixed CA file, not a test-injected option.
+        default_ca=(front/'fallback.php').read_text().replace(f"    CURLOPT_CAINFO => '{root / 'ca.pem'}',\n",'')
+        (front/'default-ca.php').write_text(default_ca)
         # An explicitly empty setting and a web-accessible key never fall back.
         (front/'missing-key.php').write_text((front/'trusted.php').read_text().replace("getenv($environment)","''"))
         (front/'inside-key.php').write_text((front/'trusted.php').read_text().replace("getenv($environment)","__DIR__ . '/exposed.key'"))
@@ -149,6 +152,17 @@ class PrivateBridgeTest(unittest.TestCase):
         finally:
             os.chmod(key,0o600)
             os.chmod(self.private,0o700)
+
+    def test_fixed_ca_is_used_and_an_untrusted_replacement_is_rejected(self):
+        ca=self.private/'web-server-ca.pem'
+        try:
+            shutil.copyfile(self.ca,ca)
+            self.assertEqual(self.request('default-ca')[0],200)
+            self.assertEqual(len(self.backend.seen),1)
+            ca.write_bytes((self.private/'proxy-client.pem').read_bytes())
+            self.assertEqual(self.request('default-ca')[0],503)
+            self.assertEqual(len(self.backend.seen),1)
+        finally: ca.unlink(missing_ok=True)
 
     def test_forum_sends_only_session_cookie_and_csrf(self):
         status,headers,_=self.request(route='forum',body=b'{"action":"notifications"}',headers={'Cookie':'other=1; '+COOKIE,'X-CSRF-Token':CSRF,'Authorization':'Bearer secret'})

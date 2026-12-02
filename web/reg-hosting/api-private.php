@@ -61,6 +61,7 @@ function private_proxy_file(string $environment, bool $secret): string {
         $filename = match ($environment) {
             'CHRDK_WEB_PROXY_CERT' => 'proxy-client.pem',
             'CHRDK_WEB_PROXY_KEY' => 'proxy-client.key',
+            'CHRDK_WEB_SERVER_CA' => 'web-server-ca.pem',
             default => null,
         };
         if ($filename === null) reject(503);
@@ -104,6 +105,15 @@ $visitor = is_string($packed) ? @inet_ntop($packed) : false;
 if (!is_string($visitor)) reject(403);
 $proxyCert = private_proxy_file('CHRDK_WEB_PROXY_CERT', false);
 $proxyKey = private_proxy_file('CHRDK_WEB_PROXY_KEY', true);
+// A pinned local CA/certificate can replace the system trust store. If a path
+// is explicitly configured or a fixed file exists, it must pass the same
+// outside-document-root and directory-permission checks; it never silently falls back.
+$caEnvironment = getenv('CHRDK_WEB_SERVER_CA');
+$docrootForCa = realpath($_SERVER['DOCUMENT_ROOT'] ?? '');
+if (!is_string($docrootForCa) || $docrootForCa === '/') reject(503);
+$fixedCa = dirname($docrootForCa) . '/chrdk-web-private/web-server-ca.pem';
+$serverCa = ($caEnvironment !== false || file_exists($fixedCa) || is_link($fixedCa))
+    ? private_proxy_file('CHRDK_WEB_SERVER_CA', false) : null;
 $headers = ['Accept: application/json', 'Content-Type: application/json', 'Origin: ' . PUBLIC_ORIGIN, 'Connection: close', 'Expect:', 'X-Chrdk-Client-IP: ' . $visitor];
 if ($route !== 'route=login') {
     $token = session_cookie($_SERVER['HTTP_COOKIE'] ?? '');
@@ -118,7 +128,7 @@ if ($route !== 'route=login') {
 $ch = curl_init(UPSTREAM . $path);
 if ($ch === false) reject(503);
 $response = ''; $cookies = []; $tooLarge = false; $badHeaders = false; $headerBytes = 0;
-if (!curl_setopt_array($ch, [
+$options = [
     CURLOPT_POST => true,
     CURLOPT_POSTFIELDS => $body,
     CURLOPT_SSL_VERIFYPEER => true,
@@ -142,7 +152,9 @@ if (!curl_setopt_array($ch, [
         if (strlen($response) + strlen($chunk) > MAX_RESPONSE) { $tooLarge = true; return 0; }
         $response .= $chunk; return strlen($chunk);
     },
-])) { curl_close($ch); reject(503); }
+];
+if ($serverCa !== null) $options[CURLOPT_CAINFO] = $serverCa;
+if (!curl_setopt_array($ch, $options)) { curl_close($ch); reject(503); }
 $ok = curl_exec($ch);
 $status = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
 $contentType = curl_getinfo($ch, CURLINFO_CONTENT_TYPE);
