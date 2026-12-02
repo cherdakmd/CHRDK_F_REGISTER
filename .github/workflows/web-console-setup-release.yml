@@ -1,0 +1,66 @@
+name: Publish Windows console certificate utility
+on:
+  push:
+    branches: ['arena/a18c6cc7-chrdk-f-register']
+    paths: ['.github/workflows/web-console-setup-release.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Require previously tested exact sources
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for path in web/tools/ru/cherdakmd/chrdkweb/setup web/tools/build_web_setup_windows.py web/build.gradle web/src/test/java/ru/cherdakmd/chrdkweb/setup .github/scripts/test_console_windows_bundle.py; do
+            test "$(git rev-parse HEAD:"$path")" = "$(git rev-parse 934e53f7:"$path")"
+          done
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/46893906880" --jq '.conclusion' | grep -Fx success
+      - name: Build and test console and certificates
+        shell: pwsh
+        run: |
+          ./gradlew.bat --no-daemon --no-configuration-cache -p web clean test --tests 'ru.cherdakmd.chrdkweb.setup.WebCredentialSetupTest' --tests 'ru.cherdakmd.chrdkweb.setup.ConsoleCredentialSetupTest'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python web/tools/build_web_setup_windows.py --output web/build/CHRDK-certificates-console-Windows-x64.zip
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item web/build/CHRDK-certificates-console-Windows-x64.zip web/build/CHRDK-web-setup-Windows-x64.zip
+          python .github/scripts/test_console_windows_bundle.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Publish the utility, never generated credentials
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=site-cert-console-0.1
+          if gh release view "$tag" >/dev/null 2>&1; then echo 'Release already exists' >&2; exit 1; fi
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then echo 'Tag already exists' >&2; exit 1; fi
+          python - <<'PY'
+          from pathlib import Path
+          import hashlib
+          path=Path('web/build/CHRDK-certificates-console-Windows-x64.zip')
+          Path('web/build/SHA256SUMS.txt').write_text(hashlib.sha256(path.read_bytes()).hexdigest()+'  '+path.name+'\n',encoding='ascii')
+          PY
+          cat > web/build/release-notes.txt <<'NOTES'
+          Отдельная Windows x64 программа: создание уникальных сертификатов для защищённого соединения CHRDK, без доступа к интернету. Это не установщик сайта и не форум. Архив не содержит готовых ключей и паролей.
+
+          Полностью распакуйте архив в C:\CHRDK и запустите START.bat. Для web-api.chrdk.space нажмите Enter. Дождитесь слова ГОТОВО и используйте только созданные этой программой файлы. Файлы нельзя присылать в чат или публиковать. На ПК должен быть доступ к записи в папку программы; Java устанавливать не нужно. Файлы из ранее прерванной генерации не используйте.
+          NOTES
+          gh release create "$tag" --target "$GITHUB_SHA" --draft --prerelease \
+            --title 'CHRDK — консольное создание сертификатов для Windows' --notes-file web/build/release-notes.txt \
+            web/build/CHRDK-certificates-console-Windows-x64.zip web/build/SHA256SUMS.txt
+          gh release view "$tag" --json isDraft,isPrerelease,assets --jq '.isDraft and .isPrerelease and ([.assets[].name]|sort)==(["CHRDK-certificates-console-Windows-x64.zip","SHA256SUMS.txt"]|sort)' | grep -Fx true
+          gh release edit "$tag" --draft=false
