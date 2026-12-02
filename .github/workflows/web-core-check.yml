@@ -99,7 +99,7 @@ jobs:
           if int(separate.get('tests','0')) < 1 or any(int(separate.get(k,'0')) for k in ('failures','errors','skipped')):
               raise SystemExit('Invalid separate website password session report')
           separate_proxy=ET.parse(Path('build/test-results/webCoreIntegrationTest/TEST-ru.cherdakmd.chrdkweb.SeparateBindingProxyIntegrationTest.xml')).getroot()
-          if int(separate_proxy.get('tests','0')) < 1 or any(int(separate_proxy.get(k,'0')) for k in ('failures','errors','skipped')):
+          if int(separate_proxy.get('tests','0')) < 2 or any(int(separate_proxy.get(k,'0')) for k in ('failures','errors','skipped')):
               raise SystemExit('Invalid separate binding PHP/mTLS/Core integration report')
           siteproxy=ET.parse(Path('build/test-results/webCoreIntegrationTest/TEST-ru.cherdakmd.chrdkweb.WebsitePasswordProxyIntegrationTest.xml')).getroot()
           if int(siteproxy.get('tests','0')) < 1 or any(int(siteproxy.get(k,'0')) for k in ('failures','errors','skipped')):

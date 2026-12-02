@@ -30,9 +30,12 @@ class SeparateBindingProxyIntegrationTest {
         assertEquals(0,p.exitValue(),new String(p.getInputStream().readAllBytes(),StandardCharsets.UTF_8));
     }
     private static String request(int port,String method,String route,String body,String cookie) throws Exception {
+        return request(port,method,route,body,cookie,null);
+    }
+    private static String request(int port,String method,String route,String body,String cookie,String csrf) throws Exception {
         byte[] bytes=body.getBytes(StandardCharsets.UTF_8);
         String raw=method+" /private.php"+(route==null ? "" : "?route="+route)+" HTTP/1.1\r\nHost: chrdk.space\r\nOrigin: https://chrdk.space\r\nContent-Type: application/json\r\nConnection: close\r\nX-Chrdk-Client-IP: 203.0.113.100\r\nX-Forwarded-For: 203.0.113.100\r\nContent-Length: "+bytes.length+"\r\n"+
-                (cookie==null ? "" : "Cookie: "+cookie+"\r\n")+"\r\n"+body;
+                (cookie==null ? "" : "Cookie: "+cookie+"\r\n")+(csrf==null ? "" : "X-CSRF-Token: "+csrf+"\r\n")+"\r\n"+body;
         try (var socket=new Socket(InetAddress.getLoopbackAddress(),port)) {
             socket.setSoTimeout(10000); socket.getOutputStream().write(raw.getBytes(StandardCharsets.UTF_8));
             return new String(socket.getInputStream().readAllBytes(),StandardCharsets.UTF_8);
@@ -43,7 +46,9 @@ class SeparateBindingProxyIntegrationTest {
         return response.lines().filter(line -> line.toLowerCase(java.util.Locale.ROOT).startsWith("set-cookie:"))
                 .findFirst().orElseThrow().substring(11).trim().split(";",2)[0];
     }
-    @Test void oneTimeGameBindingAndSeparateLoginThroughPhpAndPinnedMutualTls() throws Exception {
+    @Test void oneTimeGameBindingAndSeparateLoginThroughPhpAndPinnedMutualTls() throws Exception { runChain(false); }
+    @Test void separateLoginCanCreateAndReplyOnForumThroughPhpAndPinnedMutualTls() throws Exception { runChain(true); }
+    private void runChain(boolean forumEnabled) throws Exception {
         Path serverKey=root.resolve("server.p12"); String keytool=Path.of(System.getProperty("java.home"),"bin","keytool").toString();
         command(keytool,"-genkeypair","-alias","test","-keyalg","RSA","-keysize","2048","-validity","3",
                 "-dname","CN="+HOST,"-ext","SAN=dns:"+HOST,"-storetype","PKCS12","-keystore",serverKey.toString(),
@@ -59,16 +64,19 @@ class SeparateBindingProxyIntegrationTest {
             proxy=(X509Certificate)CertificateFactory.getInstance("X.509").generateCertificate(input);
         }
         try (var core=new GameBoundSeparateWebsiteTestGateway(root,UUID.randomUUID(),false);
-             var runtime=new LoginOnlyWebRuntime(core,"https://chrdk.space");
+             var forum=new CommunityStore(root.resolve("forum"));
+             var runtime=new LocalWebRuntime(core,forum,"https://chrdk.space");
              var admission=new LoginAdmission(2,100,5,20,100,Duration.ofMinutes(10))) {
             var seenPeer=new java.util.concurrent.atomic.AtomicReference<InetAddress>();
             var binding=new SeparateWebsiteBindingApi(new WebOriginPolicy("https://chrdk.space"),admission,(name,code,password,peer) -> {
                 seenPeer.set(peer); return core.bindFromSite(name,code,password);
             });
             var listener=SecureTransport.bindProxyTest(InetAddress.getLoopbackAddress(),0,serverKey,PASS,HOST,trust,proxy);
-            try (var server=new ReadOnlyHttpServer(listener,target -> null,runtime.login,runtime.session,binding,proxy,8000,5000)) {
+            try (var server=forumEnabled
+                    ? ReadOnlyHttpServer.withForumAndBinding(listener,target -> null,runtime.forum,runtime.login,runtime.session,binding,proxy,8000,5000)
+                    : new ReadOnlyHttpServer(listener,target -> null,runtime.login,runtime.session,binding,proxy,8000,5000)) {
                 server.start();
-                String source=Files.readString(Path.of("web/reg-hosting/api-login-only.php"));
+                String source=Files.readString(Path.of(forumEnabled ? "web/reg-hosting/api-private.php" : "web/reg-hosting/api-login-only.php"));
                 source=source.replace("const PRIVATE_BRIDGE_ENABLED = false;","const PRIVATE_BRIDGE_ENABLED = true;")
                         .replace("declare(strict_types=1);","declare(strict_types=1);\n$_SERVER['HTTPS']='on'; // synthetic frontend, not a TLS test")
                         .replace("const UPSTREAM = 'https://web-api.chrdk.space:18566';","const UPSTREAM = 'https://"+HOST+":"+server.port()+"';")
@@ -100,8 +108,30 @@ class SeparateBindingProxyIntegrationTest {
                     var logged=request(phpPort,"POST","login",siteLogin,null); assertTrue(logged.startsWith("HTTP/1.1 200"));
                     assertNotNull(JsonParser.parseString(body(logged)).getAsJsonObject().get("csrf"));
                     assertTrue(request(phpPort,"POST","session","{}",cookie(logged)).contains("Alice"));
-                    assertTrue(request(phpPort,"POST","forum","{}",cookie(logged)).startsWith("HTTP/1.1 400"));
+                    if (!forumEnabled) {
+                        assertTrue(request(phpPort,"POST","forum","{}",cookie(logged)).startsWith("HTTP/1.1 400"));
+                    } else {
+                        String csrf=JsonParser.parseString(body(logged)).getAsJsonObject().get("csrf").getAsString();
+                        String create="{\"action\":\"create\",\"category\":\"IDEAS\",\"title\":\"Synthetic idea\",\"body\":\"Test post\"}";
+                        assertTrue(request(phpPort,"POST","forum",create,cookie(logged)).startsWith("HTTP/1.1 403"));
+                        var created=request(phpPort,"POST","forum",create,cookie(logged),csrf);
+                        assertTrue(created.startsWith("HTTP/1.1 200"));
+                        String topic=JsonParser.parseString(body(created)).getAsJsonObject().get("id").getAsString();
+                        String reply="{\"action\":\"reply\",\"topicId\":\""+topic+"\",\"body\":\"Synthetic reply\"}";
+                        assertTrue(request(phpPort,"POST","forum",reply,cookie(logged),csrf).startsWith("HTTP/1.1 200"));
+                        assertTrue(forum.publicJson().contains("Synthetic reply"));
+                        core.setForumBanned(true);
+                        assertTrue(request(phpPort,"POST","forum",reply,cookie(logged),csrf).startsWith("HTTP/1.1 403"));
+                        core.setForumBanned(false); core.resetGameAccount();
+                        assertTrue(request(phpPort,"POST","forum",reply,cookie(logged),csrf).startsWith("HTTP/1.1 403"));
+                    }
                 } finally { php.destroy(); if (!php.waitFor(5,TimeUnit.SECONDS)) php.destroyForcibly(); }
+            }
+        }
+        if (forumEnabled) {
+            try (var reopened=new CommunityStore(root.resolve("forum"))) {
+                assertTrue(reopened.publicJson().contains("Synthetic idea"));
+                assertTrue(reopened.publicJson().contains("Synthetic reply"));
             }
         }
     }
