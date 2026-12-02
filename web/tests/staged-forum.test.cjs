@@ -197,3 +197,13 @@ test('private appeal interface renders text, sends fixed actions and clears on l
  assert.equal(d.querySelector('#feedback-list').textContent,''); assert.equal(d.querySelector('#feedback-body').value,'');
  assert.equal(dom.window.localStorage.length,0); assert.equal(dom.window.sessionStorage.length,0); dom.window.close();
 });
+
+test('isolated forum adopts approved sidebar layout without opening login', () => {
+ const dom=create(); const d=dom.window.document;
+ assert.ok(d.querySelector('.forum-site-shell > .forum-side-menu nav a[href="#forum"]'));
+ assert.ok(d.querySelector('.forum-site-shell > .forum-side-chat#local-chat'));
+ assert.ok(d.querySelector('main #forum')); assert.ok(d.querySelector('main #account'));
+ assert.equal(d.querySelector('#login-fields').disabled,true);
+ assert.match(d.querySelector('#local-chat').textContent,/ещё не готово/);
+ dom.window.close();
+});

@@ -10,10 +10,13 @@
   <script src="forum.js" defer></script>
 </head>
 <body>
-  <header><a href="#top" class="brand">⌂ &nbsp; ЧЕРДАК <small>ФОРУМ СООБЩЕСТВА</small></a><a href="#account">Вход игрока ↗</a></header>
+  <div class="forum-site-shell">
+  <header class="forum-side-menu"><a href="#top" class="brand">⌂ &nbsp; ЧЕРДАК <small>MINECRAFT СООБЩЕСТВО</small></a>
+    <nav aria-label="Основная навигация"><a href="#top">Главная</a><a href="#forum">Форум</a><a href="#local-chat">Игровой чат</a><a href="#account">Личный кабинет</a><a href="#feedback">Обратная связь</a></nav>
+  </header>
   <main id="top">
     <div class="warning" role="status"><strong>Отдельный стенд разработки, вход отключён.</strong> Не вводите игровые пароли или личные данные. Страница не подключена к рабочему сайту.</div>
-    <section class="intro"><span class="kicker">СЛОВО ЗА ВАМИ</span><h1>Истории интереснее,<br>когда они <em>общие.</em></h1><p>Обсуждайте приключения, спрашивайте и делитесь постройками.</p><a href="#forum" class="button">К темам ↓</a></section>
+    <section class="intro"><span class="kicker">MINECRAFT · СООБЩЕСТВО</span><h1>Твой мир.<br><em>Твои люди.</em></h1><p>Строй, исследуй и находи своих на Чердаке.</p><a href="#forum" class="button">Открыть форум ↓</a></section>
     <section id="account" class="panel"><span class="kicker">АККАУНТ ИГРОКА</span><h2>Вход на форум</h2>
       <p>Когда вход будет готов, понадобятся игровой ник, пароль и код, если включён TOTP.</p>
       <p id="account-status" class="status" role="status" aria-live="polite">Вход отключён на стенде разработки.</p>
@@ -38,6 +41,9 @@
       <div id="topics" class="topics"></div><nav class="pagination" aria-label="Страницы форума"><button type="button" id="prev" disabled>← Назад</button><span id="page"></span><button type="button" id="next" disabled>Вперёд →</button></nav>
       <section id="composer" class="panel" hidden><h3>Новая тема</h3><form id="topic-form" method="post" action=""><fieldset id="topic-fields" disabled><label for="category">Раздел</label><select id="category"><option value="DISCUSSION">Обсуждения</option><option value="QUESTIONS">Вопросы</option><option value="IDEAS">Идеи</option><option value="BUILDS">Постройки</option><option value="COMPLAINTS">Жалобы — публичны</option></select><p class="hint">Жалобы видны всем. Не публикуйте пароли и личные данные.</p><label for="title">Заголовок</label><input id="title" maxlength="120" required><label for="body">Текст</label><textarea id="body" rows="5" maxlength="4000" required></textarea><button type="submit">Создать тему</button></fieldset></form></section>
     </section>
-  </main><footer>ЧЕРДАК · СТЕНД РАЗРАБОТКИ · НЕ ДЛЯ ИГРОВЫХ ПАРОЛЕЙ</footer>
+    <footer>ЧЕРДАК · СТЕНД РАЗРАБОТКИ · НЕ ДЛЯ ИГРОВЫХ ПАРОЛЕЙ</footer>
+  </main>
+  <aside class="forum-side-chat" id="local-chat" aria-labelledby="local-chat-title"><span class="kicker">НА СЕРВЕРЕ</span><h2 id="local-chat-title">Игровой чат</h2><p>Подключение игрового чата ещё не готово.</p></aside>
+  </div>
 </body>
 </html>
