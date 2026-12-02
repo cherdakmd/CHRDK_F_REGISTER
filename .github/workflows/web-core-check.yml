@@ -83,6 +83,9 @@ jobs:
           credentials=ET.parse(Path('build/test-results/webCoreIntegrationTest/TEST-ru.cherdakmd.chrdkregister.ExperimentalSeparateWebsiteCredentialsTest.xml')).getroot()
           if int(credentials.get('tests','0')) < 5 or any(int(credentials.get(k,'0')) for k in ('failures','errors','skipped')):
               raise SystemExit('Invalid separate website credentials report')
+          binding_api=ET.parse(Path('build/test-results/webCoreIntegrationTest/TEST-ru.cherdakmd.chrdkweb.SeparateWebsiteBindingApiTest.xml')).getroot()
+          if int(binding_api.get('tests','0')) < 2 or any(int(binding_api.get(k,'0')) for k in ('failures','errors','skipped')):
+              raise SystemExit('Invalid separate website binding API report')
           game_forum=ET.parse(Path('build/test-results/webCoreIntegrationTest/TEST-ru.cherdakmd.chrdkweb.GameBoundWebsiteForumIntegrationTest.xml')).getroot()
           if int(game_forum.get('tests','0')) < 1 or any(int(game_forum.get(k,'0')) for k in ('failures','errors','skipped')):
               raise SystemExit('Invalid game-bound website forum report')

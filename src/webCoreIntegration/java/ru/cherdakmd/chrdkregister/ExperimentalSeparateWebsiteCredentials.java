@@ -69,14 +69,18 @@ final class ExperimentalSeparateWebsiteCredentials implements AutoCloseable {
         return issued.secret();
     }
     /** Consume exactly once, then choose a new site-only password. Never call on the game thread. */
-    boolean bind(String code,String password) {
-        if (!validPassword(password) || !hashing.tryAcquire()) return false;
+    boolean bind(String code,String password) { return bind(code,null,password); }
+    /** When supplied by the web form, the claimed nickname must match the code's owner. */
+    boolean bind(String code,String expectedName,String password) {
+        if ((expectedName!=null && !expectedName.matches("[A-Za-z0-9_]{1,16}"))
+                || !validPassword(password) || !hashing.tryAcquire()) return false;
         try {
             CoreWebGateway.Principal principal; long generation;
             synchronized (this) {
                 if (!healthy()) return false;
                 principal=codes.consume(code);
-                if (principal==null || !current.test(principal)) return false;
+                if (principal==null || (expectedName!=null && !key(expectedName).equals(key(principal.playerName())))
+                        || !current.test(principal)) return false;
                 generation=generations.getOrDefault(principal.accountId(),0L);
             }
             String hash=PasswordHasher.hash(password);

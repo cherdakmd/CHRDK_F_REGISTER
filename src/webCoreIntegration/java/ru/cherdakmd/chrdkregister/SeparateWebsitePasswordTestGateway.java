@@ -18,6 +18,7 @@ public final class SeparateWebsitePasswordTestGateway implements CoreWebGateway,
     }
     public String simulateAuthenticatedGamePlayer() { return site.issueForAuthenticatedGamePlayer(syntheticPlayer); }
     public boolean bind(String code,String password) { return site.bind(code,password); }
+    public boolean bindForName(String name,String code,String password) { return site.bind(code,name,password); }
     public synchronized void revokeIdentity() { syntheticPlayer=null; }
     public synchronized void setForumBanned(boolean banned) { forumBanned=banned; }
     @Override public <T> T login(String name,String password,String totp,InetAddress peer,Function<Evidence,T> issue) {
