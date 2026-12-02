@@ -42,13 +42,16 @@ class ResponseContractTest(unittest.TestCase):
     def test_errors_never_reflect_upstream_details_or_duplicate_keys(self):
         body='{"ok":false,"private":"FAKE-SECRET","private":"FAKE-SECRET-2"}'
         for source in SOURCES:
-            for route,status in zip(('login','session','logout','forum','feedback'),(400,403,429,503,403)):
+            for route,status in zip(('bind','login','session','logout','forum','feedback'),(400,403,429,503,403,403)):
                 with self.subTest(source=source.name,route=route,status=status):
                     self.assertEqual('{"ok":false}',self.filter(source,route,status,body))
             self.assertEqual('{"ok":false}',self.filter(source,'login',403,body,[COOKIE]))
 
     def test_successful_identity_response_has_no_duplicate_keys(self):
         for source in SOURCES:
+            with self.subTest(source=source.name,route='bind'):
+                out=self.filter(source,'bind',200,'{"ok":true,"ok":true}')
+                self.assertEqual('{"ok":true}',out)
             with self.subTest(source=source.name,route='login'):
                 raw='{"ok":true,"ok":true,"csrf":"'+CSRF+'","csrf":"'+CSRF+'"}'
                 out=self.filter(source,'login',200,raw,[COOKIE])
@@ -65,6 +68,9 @@ class ResponseContractTest(unittest.TestCase):
 
     def test_success_rejects_unexpected_fields_or_cookie(self):
         for source in SOURCES:
+            self.assertEqual('{"ok":false}',self.filter(source,'bind',200,
+                '{"ok":true,"debug":"FAKE-SECRET"}'))
+            self.assertEqual('{"ok":false}',self.filter(source,'bind',200,'{"ok":true}',[COOKIE]))
             self.assertEqual('{"ok":false}',self.filter(source,'login',200,
                 '{"ok":true,"csrf":"'+CSRF+'","debug":"FAKE-SECRET"}',[COOKIE]))
             self.assertEqual('{"ok":false}',self.filter(source,'session',200,

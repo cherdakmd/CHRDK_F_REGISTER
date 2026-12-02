@@ -86,6 +86,7 @@ if (!in_array($_SERVER['HTTPS'] ?? '', ['on', '1'], true)
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') reject(405);
 $route = $_SERVER['QUERY_STRING'] ?? '';
 if ($route === 'route=login') { $path = '/api/auth/login'; $maxBody = 4096; }
+elseif ($route === 'route=bind') { $path = '/api/auth/bind'; $maxBody = 4096; }
 elseif ($route === 'route=forum') { $path = '/api/forum/actions'; $maxBody = 24000; }
 elseif ($route === 'route=feedback') { $path = '/api/feedback/actions'; $maxBody = 24000; }
 elseif ($route === 'route=session') { $path = '/api/auth/session'; $maxBody = 256; }
@@ -115,7 +116,8 @@ $fixedCa = dirname($docrootForCa) . '/chrdk-web-private/web-server-ca.pem';
 $serverCa = ($caEnvironment !== false || file_exists($fixedCa) || is_link($fixedCa))
     ? private_proxy_file('CHRDK_WEB_SERVER_CA', false) : null;
 $headers = ['Accept: application/json', 'Content-Type: application/json', 'Origin: ' . PUBLIC_ORIGIN, 'Connection: close', 'Expect:', 'X-Chrdk-Client-IP: ' . $visitor];
-if ($route !== 'route=login') {
+// Binding uses the one-time game code, not an existing web session.
+if ($route !== 'route=login' && $route !== 'route=bind') {
     $token = session_cookie($_SERVER['HTTP_COOKIE'] ?? '');
     if ($token === null) reject(403);
     $headers[] = 'Cookie: ' . COOKIE_NAME . '=' . $token;
@@ -182,6 +184,8 @@ if ($route === 'route=login' && $status === 200) {
         || $cookies[0] !== COOKIE_NAME . '=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0') reject(503);
     header('Set-Cookie: ' . $cookies[0], false);
 } elseif ($cookies) reject(503);
+// A successful binding must never set a cookie or return reflected secrets.
+if ($route === 'route=bind' && $status === 200 && count($data) !== 1) reject(503);
 if ($route === 'route=session' && $status === 200) {
     if (count($data) !== 3 || !isset($data['csrf'], $data['name']) || !is_string($data['csrf']) || !token_ok($data['csrf'])
         || !is_string($data['name']) || !preg_match('/^[A-Za-z0-9_]{1,16}$/D', $data['name'])) reject(503);
@@ -190,5 +194,5 @@ http_response_code($status);
 // Identity endpoints have strictly validated primitive fields; re-encode them
 // so duplicate JSON keys and ignored upstream formatting are never reflected.
 // Forum/feedback successful responses retain their own validated contracts.
-echo in_array($route, ['route=login', 'route=session', 'route=logout'], true)
+echo in_array($route, ['route=bind', 'route=login', 'route=session', 'route=logout'], true)
     ? json_encode($data, JSON_UNESCAPED_SLASHES) : $response;

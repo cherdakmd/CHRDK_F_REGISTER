@@ -180,6 +180,26 @@ class PrivateBridgeTest(unittest.TestCase):
         self.assertEqual(self.request('login-only',headers={'Origin':'https://evil.test'})[0],403)
         self.assertEqual(len(self.backend.seen),count)
 
+    def test_binding_is_disabled_by_default_and_filters_credentials(self):
+        payload=json.dumps({'name':'Alice','code':'A'*32,'password':'FAKE-SITE-PASSWORD'}).encode()
+        self.assertEqual(self.request('disabled',route='bind',body=payload)[0],503)
+        self.assertEqual(self.backend.seen,[])
+        for variant in ('trusted','login-only'):
+            status,headers,body=self.request(variant,route='bind',body=payload,headers={
+                'Cookie':COOKIE,'X-CSRF-Token':CSRF,'Authorization':'Bearer secret','X-Forwarded-For':'198.51.100.3'})
+            self.assertEqual(status,200); self.assertEqual(json.loads(body),{'ok':True})
+            self.assertNotIn('Set-Cookie',headers)
+            path,forwarded,forwarded_body=self.backend.seen[-1]; forwarded={k.lower():v for k,v in forwarded.items()}
+            self.assertEqual(path,'/api/auth/bind'); self.assertEqual(json.loads(forwarded_body),json.loads(payload))
+            for key in ('cookie','authorization','x-csrf-token','x-forwarded-for'): self.assertNotIn(key,forwarded)
+            self.assertEqual(forwarded['x-chrdk-client-ip'],'127.0.0.1')
+        count=len(self.backend.seen)
+        self.assertEqual(self.request('trusted',route='bind',body=payload,headers={'Origin':'https://evil.test'})[0],403)
+        self.assertEqual(len(self.backend.seen),count)
+        self.backend.mode='bad-forum-cookie'
+        status,headers,_=self.request('trusted',route='bind',body=payload)
+        self.assertEqual(status,503); self.assertNotIn('Set-Cookie',headers)
+
     def test_login_forwards_only_allowlisted_headers_and_valid_cookie(self):
         status,headers,body=self.request(headers={'Cookie':'unrelated=secret','Authorization':'Bearer secret','X-Forwarded-For':'1.2.3.4','X-Chrdk-Client-IP':'203.0.113.9'})
         self.assertEqual(status,200); self.assertEqual(json.loads(body),{'ok':True,'csrf':CSRF})
@@ -308,7 +328,7 @@ class PrivateBridgeTest(unittest.TestCase):
     def test_upstream_diagnostics_do_not_reach_browser_on_failure(self):
         self.backend.mode='diagnostic'
         for variant in ('trusted','login-only'):
-            for route in ('login','session','logout'):
+            for route in ('bind','login','session','logout'):
                 status,headers,body=self.request(variant,route=route,body=b'{}',headers={'Cookie':COOKIE,'X-CSRF-Token':CSRF})
                 self.assertEqual(status,403); self.assertEqual(body,b'{"ok":false}')
                 self.assertNotIn('Set-Cookie',headers); self.assertNotIn(b'FAKE-SECRET',body)
