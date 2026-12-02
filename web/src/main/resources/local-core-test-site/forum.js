@@ -1,4 +1,4 @@
-// GENERATED from web/staging/forum.js; run web/tools/build_local_core_frontend.py.
+// GENERATED from web/staging/legacy-core/forum.js; run web/tools/build_local_core_frontend.py.
 'use strict';
 // Loopback-only development UI. Bootstrap is served only with the local Core test listener.
 (() => {

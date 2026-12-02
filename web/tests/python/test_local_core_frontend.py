@@ -1,4 +1,4 @@
-"""Ensure the checked-in loopback UI remains derived from the disabled staging UI."""
+"""Ensure the checked-in loopback UI remains derived from the isolated legacy fixture."""
 import importlib.util
 from pathlib import Path
 import unittest
@@ -9,7 +9,7 @@ builder = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(builder)
 
 class LocalCoreFrontendTest(unittest.TestCase):
-    def test_generated_files_match_the_reviewed_stage(self):
+    def test_generated_files_match_the_legacy_test_fixture(self):
         for name, expected in builder.generate().items():
             self.assertEqual(expected, (builder.OUTPUT / name).read_text(encoding='utf-8'), name)
     def test_login_remains_loopback_test_only(self):

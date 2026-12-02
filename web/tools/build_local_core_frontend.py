@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the HTTPS loopback-only UI from the disabled staging prototype.
+"""Generate the legacy HTTPS loopback-only UI from its frozen test fixture.
 
 Never use this to create a public bridge. The Java plugin serves these files only
 when its explicit local Core test mode has passed the loopback/TLS policy.
@@ -8,6 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 STAGE = ROOT / 'web/staging'
+LEGACY = STAGE / 'legacy-core'
 OUTPUT = ROOT / 'web/src/main/resources/local-core-test-site'
 
 
@@ -18,7 +19,7 @@ def replace_once(text, before, after):
 
 
 def generate():
-    html = (STAGE / 'forum.html').read_text(encoding='utf-8')
+    html = (LEGACY / 'forum.html').read_text(encoding='utf-8')
     for old, new in (
         ('<link rel="stylesheet" href="forum.css">', '<link rel="stylesheet" href="/local-test-forum.css">'),
         ('<script src="forum.js" defer></script>', '<script src="/local-test-forum.js" defer></script>\n  <script src="/local-test-start.js" defer></script>'),
@@ -28,7 +29,7 @@ def generate():
         ('Загрузка отключена на стенде разработки.', 'Загрузка тестового форума…'),
     ):
         html = replace_once(html,old,new)
-    js = (STAGE / 'forum.js').read_text(encoding='utf-8')
+    js = (LEGACY / 'forum.js').read_text(encoding='utf-8')
     for old,new in (
         ("// Development-only UI. It never starts itself and is not included in the Web JAR.\n// The test harness injects a fake transport on staging.invalid; there is deliberately\n// no production activation switch and no default network transport.", "// Loopback-only development UI. Bootstrap is served only with the local Core test listener."),
         ("location.host !== 'staging.invalid'", "location.pathname !== '/local-test-forum'"),
@@ -37,7 +38,7 @@ def generate():
         ("send('/api-https.php?'+params.toString()", "send('/api/forum?'+params.toString()"),
     ):
         js=replace_once(js,old,new)
-    js = '// GENERATED from web/staging/forum.js; run web/tools/build_local_core_frontend.py.\n' + js
+    js = '// GENERATED from web/staging/legacy-core/forum.js; run web/tools/build_local_core_frontend.py.\n' + js
     return {'forum.html':html, 'forum.js':js, 'forum.css':(STAGE / 'forum.css').read_text(encoding='utf-8')}
 
 
