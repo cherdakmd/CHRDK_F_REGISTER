@@ -68,6 +68,12 @@ final class ExperimentalSeparateWebsiteCredentials implements AutoCloseable {
         generations.merge(player.accountId(),1L,Math::addExact);
         return issued.secret();
     }
+    /** Cancel pending code when its private delivery fails; does not change the website password. */
+    synchronized void revokePending(UUID accountId) {
+        if (accountId==null || closed) return;
+        codes.revoke(accountId);
+        generations.merge(accountId,1L,Math::addExact);
+    }
     /** Consume exactly once, then choose a new site-only password. Never call on the game thread. */
     boolean bind(String code,String password) { return bind(code,null,password); }
     /** When supplied by the web form, the claimed nickname must match the code's owner. */
