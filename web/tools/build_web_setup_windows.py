@@ -36,13 +36,22 @@ def build(output):
     if not {'runtime/bin/java.exe','runtime/bin/java.dll','runtime/bin/keytool.exe','runtime/bin/server/jvm.dll','runtime/lib/modules','runtime/release'}.issubset(files) or not any(name.startswith('runtime/legal/') for name in files):
         raise RuntimeError('Runtime is incomplete')
     files['START.bat']=(b'@echo off\r\n'
+        b'setlocal\r\n'
         b'chcp 65001 >nul\r\n'
         b'title CHRDK - certificates\r\n'
-        b'"%~dp0runtime\\bin\\java.exe" "-Dchrdk.setup.parent=%~dp0." -cp "%~dp0classes" ru.cherdakmd.chrdkweb.setup.ConsoleCredentialSetup\r\n'
+        b'for %%I in ("%~dp0.") do set "CHRDK_BASE=%%~fsI"\r\n'
+        b"powershell.exe -NoProfile -NonInteractive -Command \"if ($env:CHRDK_BASE -match '[^\\x20-\\x7E]') { exit 11 }\"\r\n"
+        b'if errorlevel 1 (\r\n'
+        b'  echo ASCII_PATH_REQUIRED: Extract the ZIP to C:\\CHRDK and run START.bat again.\r\n'
+        b'  pause\r\n'
+        b'  exit /b 1\r\n'
+        b')\r\n'
+        b'"%CHRDK_BASE%\\runtime\\bin\\java.exe" "-Dchrdk.setup.parent=%CHRDK_BASE%\\." -cp "%CHRDK_BASE%\\classes" ru.cherdakmd.chrdkweb.setup.ConsoleCredentialSetup\r\n'
         b'echo.\r\n'
         b'pause\r\n')
     files['README-RU.txt']=('CHRDK: создание ключей для защищённого соединения.\r\n'
-        'Распакуйте весь архив и запустите START.bat. В консольном окне нажмите Enter для домена web-api.chrdk.space.\r\n'
+        'Распакуйте весь архив в C:\\CHRDK и запустите START.bat. В окне нажмите Enter для домена web-api.chrdk.space.\r\n'
+        'Если программа пишет ASCII_PATH_REQUIRED, переместите распакованную папку в C:\\CHRDK и попробуйте снова.\r\n'
         'Программа создаст новую папку CHRDK-keys-... рядом с собой и покажет точный путь.\r\n'
         'Дождитесь надписи ГОТОВО. При ошибке частичные файлы использовать нельзя.\r\n'
         'Ключи секретны: не публикуйте их и не отправляйте в чат. Программа не устанавливает сайт.\r\n'

@@ -1,5 +1,4 @@
-"""Exercise the shipped Windows runtime and non-GUI console, not the CI Java runtime."""
-import os
+"""Exercise the actual shipped runtime/launcher; all generated keys are synthetic."""
 from pathlib import Path
 import subprocess
 import tempfile
@@ -7,11 +6,14 @@ import zipfile
 
 archive=Path('web/build/CHRDK-web-setup-Windows-x64.zip').resolve()
 with tempfile.TemporaryDirectory(prefix='CHRDK-console-') as temp:
-    root=Path(temp)/'Папка Чердак с пробелами'; root.mkdir()
+    root=Path(temp)
+    ascii_root=root/'CHRDK Folder with spaces'; unicode_root=root/'Папка Чердак с пробелами'
+    ascii_root.mkdir(); unicode_root.mkdir()
+    if not str(ascii_root).isascii(): raise RuntimeError('CI temporary directory must be ASCII for the ASCII path test')
     with zipfile.ZipFile(archive) as z:
         if z.testzip() is not None: raise RuntimeError('Broken archive')
-        z.extractall(root)
-    app=root/'CHRDK-web-setup'; java=app/'runtime/bin/java.exe'; classes=app/'classes'
+        z.extractall(ascii_root); z.extractall(unicode_root)
+    app=ascii_root/'CHRDK-web-setup'; java=app/'runtime/bin/java.exe'; classes=app/'classes'
     command=[str(java),f'-Dchrdk.setup.parent={app}','-cp',str(classes),'ru.cherdakmd.chrdkweb.setup.ConsoleCredentialSetup']
     for _ in range(2):
         proc=subprocess.run(command,input='\n',capture_output=True,encoding='utf-8',timeout=180)
@@ -41,4 +43,15 @@ with tempfile.TemporaryDirectory(prefix='CHRDK-console-') as temp:
     failed=subprocess.run(command,input='https://wrong.example\n',capture_output=True,encoding='utf-8',timeout=30)
     if failed.returncode==0 or len(list(app.glob('CHRDK-keys-*')))!=3:
         raise RuntimeError('Invalid domain created files or was accepted')
-print('Windows bundled runtime console: two unique complete results, Unicode path and invalid input passed')
+    # On NTFS with 8.3 names enabled, Unicode installs run via a short ASCII path.
+    # When unavailable the launcher must explain the ASCII fallback and create nothing.
+    uapp=unicode_root/'CHRDK-web-setup'
+    attempt=subprocess.run(['cmd.exe','/c',str(uapp/'START.bat')],cwd=uapp,input='\n\n',capture_output=True,
+                           encoding='utf-8',errors='replace',timeout=180)
+    made=list(uapp.glob('CHRDK-keys-*'))
+    if attempt.returncode==0:
+        if 'ГОТОВО!' not in attempt.stdout or len(made)!=1:
+            raise RuntimeError(f'Unicode alias launch failed: {attempt.stdout[-2000:]} {attempt.stderr[-1000:]}')
+    elif 'ASCII_PATH_REQUIRED' not in attempt.stdout or made:
+        raise RuntimeError(f'Unicode fallback failed: {attempt.stdout[-2000:]} {attempt.stderr[-1000:]}')
+print('Windows bundled console: complete independent outputs, START.bat, invalid input, Unicode path handling passed')
