@@ -113,11 +113,11 @@ final class ReadOnlyHttpServer implements AutoCloseable {
                 java.util.Objects.requireNonNull(bindingApi));
     }
     /** Experimental bind and forum ingress; never installed by WebPlugin. Requires pinned mTLS. */
-    ReadOnlyHttpServer(javax.net.ssl.SSLServerSocket listener, Function<String, Response> router,
+    static ReadOnlyHttpServer withForumAndBinding(javax.net.ssl.SSLServerSocket listener, Function<String, Response> router,
                        ForumActionApi forumActions,WebLoginApi loginApi,WebSessionApi sessionApi,SeparateWebsiteBindingApi bindingApi,
                        java.security.cert.X509Certificate proxyCertificate,long lifetimeMillis,int idleTimeoutMillis)
             throws java.security.cert.CertificateEncodingException {
-        this(listener,router,java.util.Objects.requireNonNull(forumActions),java.util.Objects.requireNonNull(loginApi),
+        return new ReadOnlyHttpServer(listener,router,java.util.Objects.requireNonNull(forumActions),java.util.Objects.requireNonNull(loginApi),
                 java.util.Objects.requireNonNull(sessionApi),null,lifetimeMillis,idleTimeoutMillis,
                 java.util.Objects.requireNonNull(proxyCertificate).getEncoded(),java.util.Objects.requireNonNull(bindingApi));
     }
