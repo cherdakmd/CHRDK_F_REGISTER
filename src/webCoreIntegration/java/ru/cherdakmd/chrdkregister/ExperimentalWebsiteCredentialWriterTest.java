@@ -1,0 +1,71 @@
+package ru.cherdakmd.chrdkregister;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Test-only writer, no plugin, Core transaction, recovery or real player. */
+class ExperimentalWebsiteCredentialWriterTest {
+    @TempDir Path root;
+    private static void await(CountDownLatch latch) {
+        try { if (!latch.await(5,TimeUnit.SECONDS)) throw new AssertionError("test timed out"); }
+        catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new AssertionError(e); }
+    }
+    @Test void slowDiskDoesNotHoldIdentityMonitorAndOnlyOneWriteIsAdmitted() throws Exception {
+        var identity=new Object(); var inWorker=new CountDownLatch(1); var proceed=new CountDownLatch(1);
+        UUID id=UUID.randomUUID(); String hash=WebsitePasswordHasher.hash("separate-website-password");
+        try (var journal=ExperimentalWebsiteCredentialJournal.createNew(root)) {
+            var writer=new ExperimentalWebsiteCredentialWriter(identity,journal,() -> {
+                assertFalse(Thread.holdsLock(identity)); inWorker.countDown(); await(proceed);
+            });
+            try (var pool=java.util.concurrent.Executors.newSingleThreadExecutor()) {
+                var result=writer.tryWrite(id,"Alice",hash); assertNotNull(result); await(inWorker);
+                var game=pool.submit(() -> { synchronized(identity) { return true; } });
+                assertTrue(game.get(5,TimeUnit.SECONDS));
+                assertNull(writer.tryWrite(id,"Alice",hash)); assertFalse(result.isDone());
+                synchronized(identity) { assertThrows(IllegalStateException.class,() -> writer.tryWrite(id,"Alice",hash)); }
+                proceed.countDown(); result.get(5,TimeUnit.SECONDS);
+                writer.shutdownAndAwait(5,TimeUnit.SECONDS);
+                assertNull(writer.tryWrite(id,"Alice",hash));
+                assertEquals(id,journal.snapshot().get("alice").accountId());
+            } finally { proceed.countDown(); writer.shutdownAndAwait(5,TimeUnit.SECONDS); }
+        }
+        assertFalse(Files.readString(root.resolve("website-credentials.log")).contains("separate-website-password"));
+        try (var journal=ExperimentalWebsiteCredentialJournal.openExisting(root)) {
+            assertTrue(WebsitePasswordHasher.verify("separate-website-password",journal.snapshot().get("alice").hash()));
+        }
+    }
+    @Test void failedWriteClosesAdmissionAndDoesNotClaimSuccess() throws Exception {
+        var identity=new Object(); UUID id=UUID.randomUUID();
+        String hash=WebsitePasswordHasher.hash("separate-website-password");
+        try (var journal=ExperimentalWebsiteCredentialJournal.createNew(root)) {
+            var writer=new ExperimentalWebsiteCredentialWriter(identity,journal);
+            try {
+                Files.delete(root.resolve("website-credentials.log"));
+                var result=writer.tryWrite(id,"Alice",hash); assertNotNull(result);
+                assertThrows(ExecutionException.class,() -> result.get(5,TimeUnit.SECONDS));
+                assertNull(writer.tryWrite(id,"Alice",hash));
+            } finally { writer.shutdownAndAwait(5,TimeUnit.SECONDS); }
+        }
+    }
+    @Test void shutdownTimeoutDoesNotPretendTheWorkerStopped() throws Exception {
+        var identity=new Object(); var inWorker=new CountDownLatch(1); var proceed=new CountDownLatch(1);
+        UUID id=UUID.randomUUID(); String hash=WebsitePasswordHasher.hash("separate-website-password");
+        try (var journal=ExperimentalWebsiteCredentialJournal.createNew(root)) {
+            var writer=new ExperimentalWebsiteCredentialWriter(identity,journal,() -> { inWorker.countDown(); await(proceed); });
+            try {
+                var result=writer.tryWrite(id,"Alice",hash); assertNotNull(result); await(inWorker);
+                assertThrows(java.io.IOException.class,() -> writer.shutdownAndAwait(0,TimeUnit.MILLISECONDS));
+                assertNull(writer.tryWrite(id,"Alice",hash));
+                synchronized(identity) { assertThrows(IllegalStateException.class,() -> writer.shutdownAndAwait(0,TimeUnit.MILLISECONDS)); }
+                proceed.countDown(); result.get(5,TimeUnit.SECONDS);
+            } finally { proceed.countDown(); writer.shutdownAndAwait(5,TimeUnit.SECONDS); }
+        }
+    }
+}
