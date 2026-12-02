@@ -1,0 +1,26 @@
+name: Publish standalone site design preview
+on:
+  push:
+    branches: ['arena/a18c6cc7-chrdk-f-register']
+    paths: ['.github/workflows/site-design-preview-1.yml']
+permissions:
+  contents: write
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Verify the source design commit
+        run: |
+          test "$(git rev-parse HEAD:web/src/main/resources/site)" = "$(git rev-parse 816787b33862bc2a237e982b54bc279f6a06e593:web/src/main/resources/site)"
+      - name: Build offline HTML
+        run: python3 web/tools/build_offline_design.py --output build/CHRDK-site-preview.html
+      - name: Upload and publish the existing draft only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release view site-design-preview-1 --json isDraft,isPrerelease,targetCommitish,assets --jq '.isDraft and .isPrerelease and .targetCommitish == "816787b33862bc2a237e982b54bc279f6a06e593" and (.assets|length)==0' | grep -Fx true
+          gh release upload site-design-preview-1 build/CHRDK-site-preview.html
+          gh release view site-design-preview-1 --json assets --jq '[.assets[].name] == ["CHRDK-site-preview.html"]' | grep -Fx true
+          gh release edit site-design-preview-1 --draft=false
