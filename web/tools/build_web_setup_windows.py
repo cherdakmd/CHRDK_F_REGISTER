@@ -8,30 +8,32 @@ import zipfile
 from pathlib import Path
 
 WEB=Path(__file__).resolve().parents[1]
-URL='https://files.pythonhosted.org/packages/ca/14/4baef08289d39b90bf31229b194b517c46e4b50dc5037ce54fa23db5fbb6/jdk4py-25.0.5.1-py3-none-win_amd64.whl'
-EXPECTED='faeb2e188e003a67c0b91a17a00f95ae0cf0e2f0803892d1e44c410eca0a08db'
+URL='https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jre_x64_windows_hotspot_25.0.5.1_2.zip'
+EXPECTED='3260a1b9899f30ac80d737daafc053042c525249f52d066101fbf81d78d73f25'
 
 def build(output):
     classes=WEB/'build/classes/java/webSetup'
     if not all((classes/f'ru/cherdakmd/chrdkweb/setup/{name}.class').is_file() for name in ('WebCredentialSetup','ConsoleCredentialSetup')):
         raise RuntimeError('Compile the setup tool before packaging')
-    wheel=WEB/'build/web-setup-windows-runtime.whl'; wheel.parent.mkdir(parents=True,exist_ok=True)
+    wheel=WEB/'build/web-setup-windows-runtime.zip'; wheel.parent.mkdir(parents=True,exist_ok=True)
     with urllib.request.urlopen(URL,timeout=90) as src, wheel.open('wb') as dest: shutil.copyfileobj(src,dest)
     if hashlib.sha256(wheel.read_bytes()).hexdigest()!=EXPECTED: raise RuntimeError('Unexpected runtime digest')
     files={}
     with zipfile.ZipFile(wheel) as archive:
+        roots=set()
         for name in archive.namelist():
-            prefix='jdk4py/java-runtime/'
-            if name.startswith(prefix) and not name.endswith('/'):
-                relative=Path(name.removeprefix(prefix))
-                if relative.is_absolute() or '..' in relative.parts or '\\' in name: raise RuntimeError('Invalid runtime path')
-                files['runtime/'+relative.as_posix()]=archive.read(name)
-            elif name.endswith('.dist-info/licenses/LICENSE'):
-                files['licenses/jdk4py-LICENSE']=archive.read(name)
+            if '\\' in name or name.startswith('/') or '..' in name.split('/'):
+                raise RuntimeError('Invalid runtime path')
+            root,separator,relative=name.partition('/')
+            if not separator or not root: raise RuntimeError('Invalid runtime root')
+            roots.add(root)
+            if relative and not name.endswith('/'):
+                files['runtime/'+relative]=archive.read(name)
+        if len(roots)!=1 or archive.testzip() is not None: raise RuntimeError('Invalid runtime archive')
     for file in classes.rglob('*.class'):
         if file.is_symlink(): raise RuntimeError('Unexpected symlink in classes')
         files['classes/'+file.relative_to(classes).as_posix()]=file.read_bytes()
-    if not {'runtime/bin/java.exe','runtime/bin/keytool.exe','licenses/jdk4py-LICENSE'}.issubset(files):
+    if not {'runtime/bin/java.exe','runtime/bin/java.dll','runtime/bin/keytool.exe','runtime/bin/server/jvm.dll','runtime/lib/modules','runtime/release'}.issubset(files) or not any(name.startswith('runtime/legal/') for name in files):
         raise RuntimeError('Runtime is incomplete')
     files['START.bat']=(b'@echo off\r\n'
         b'chcp 65001 >nul\r\n'
@@ -43,7 +45,8 @@ def build(output):
         'Распакуйте весь архив и запустите START.bat. В консольном окне нажмите Enter для домена web-api.chrdk.space.\r\n'
         'Программа создаст новую папку CHRDK-keys-... рядом с собой и покажет точный путь.\r\n'
         'Дождитесь надписи ГОТОВО. При ошибке частичные файлы использовать нельзя.\r\n'
-        'Ключи секретны: не публикуйте их и не отправляйте в чат. Программа не устанавливает сайт.\r\n').encode('utf-8-sig')
+        'Ключи секретны: не публикуйте их и не отправляйте в чат. Программа не устанавливает сайт.\r\n'
+        'В комплект включён Eclipse Temurin 25; его лицензии находятся в runtime/legal.\r\n').encode('utf-8-sig')
     if any(name.endswith(('.p12','.pem','.key')) or 'web-tls-password' in name for name in files):
         raise RuntimeError('Credential material must never be packaged')
     output.parent.mkdir(parents=True,exist_ok=True)
