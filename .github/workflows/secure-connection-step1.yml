@@ -41,23 +41,42 @@ jobs:
           REQUIRE_PHP: '1'
         run: |
           set -euo pipefail
-          python3 -m unittest discover -s web/tests/python -p 'test_secure_connection_package.py' -v
-          python3 -m unittest discover -s web/tests/python -p 'test_reg_https.py' -v
-          ./gradlew -p web --no-daemon --no-configuration-cache clean test jar webSetupClasses \
-            --tests 'ru.cherdakmd.chrdkweb.setup.WebCredentialSetupTest' \
-            --tests 'ru.cherdakmd.chrdkweb.GeneratedCredentialIntegrationTest' \
-            --tests 'ru.cherdakmd.chrdkweb.PublicReadOnlyProxyTest' \
-            --tests 'ru.cherdakmd.chrdkweb.ProxyCertificateFileTest' \
-            --tests 'ru.cherdakmd.chrdkweb.SecureTransportTest' \
-            --tests 'ru.cherdakmd.chrdkweb.TlsPasswordFileTest'
+          mkdir -p build
+          {
+            python3 -m unittest discover -s web/tests/python -p 'test_secure_connection_package.py' -v
+            python3 -m unittest discover -s web/tests/python -p 'test_reg_https.py' -v
+            ./gradlew -p web --no-daemon --no-configuration-cache clean test jar webSetupClasses \
+              --tests 'ru.cherdakmd.chrdkweb.setup.WebCredentialSetupTest' \
+              --tests 'ru.cherdakmd.chrdkweb.GeneratedCredentialIntegrationTest' \
+              --tests 'ru.cherdakmd.chrdkweb.PublicReadOnlyProxyTest' \
+              --tests 'ru.cherdakmd.chrdkweb.ProxyCertificateFileTest' \
+              --tests 'ru.cherdakmd.chrdkweb.SecureTransportTest' \
+              --tests 'ru.cherdakmd.chrdkweb.TlsPasswordFileTest'
+            python3 - <<'PY'
+            import xml.etree.ElementTree as ET
+            from pathlib import Path
+            for name in ('setup.WebCredentialSetupTest','GeneratedCredentialIntegrationTest','PublicReadOnlyProxyTest','ProxyCertificateFileTest','SecureTransportTest','TlsPasswordFileTest'):
+                path=Path('web/build/test-results/test')/f'TEST-ru.cherdakmd.chrdkweb.{name}.xml'
+                root=ET.parse(path).getroot()
+                if int(root.get('tests',0))<1 or any(int(root.get(k,0)) for k in ('failures','errors','skipped')):
+                    raise SystemExit(f'Missing, skipped or failed tests: {name}')
+            PY
+          } 2>&1 | tee build/secure-tests.log
+      - name: Show secure package test diagnostics
+        if: failure()
+        run: |
           python3 - <<'PY'
-          import xml.etree.ElementTree as ET
           from pathlib import Path
-          for name in ('setup.WebCredentialSetupTest','GeneratedCredentialIntegrationTest','PublicReadOnlyProxyTest','ProxyCertificateFileTest','SecureTransportTest','TlsPasswordFileTest'):
-              path=Path('web/build/test-results/test')/f'TEST-ru.cherdakmd.chrdkweb.{name}.xml'
-              root=ET.parse(path).getroot()
-              if int(root.get('tests',0))<1 or any(int(root.get(k,0)) for k in ('failures','errors','skipped')):
-                  raise SystemExit(f'Missing, skipped or failed tests: {name}')
+          import xml.etree.ElementTree as ET
+          log=Path('build/secure-tests.log')
+          if log.exists():
+              text=log.read_text(errors='replace')[-12000:].replace('%','%25').replace('\r','%0D').replace('\n','%0A')
+              print(f'::error title=Secure package test output::{text}')
+          for p in Path('web/build/test-results/test').glob('TEST-*.xml'):
+              for case in ET.parse(p).getroot().findall('testcase'):
+                  for failure in case.findall('failure') + case.findall('error'):
+                      text=(failure.text or failure.get('message','failure'))[:4000].replace('%','%25').replace('\r','%0D').replace('\n','%0A')
+                      print(f'::error title={case.get("classname")}.{case.get("name")}::{text}')
           PY
       - name: Build and verify the non-secret package
         run: |
