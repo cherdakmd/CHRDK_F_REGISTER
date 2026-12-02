@@ -93,4 +93,89 @@ class LoginOnlyCoreProxyIntegrationTest {
             }
         }
     }
+
+    @Test void totpRequiredAndReplayRejectedThroughPhpAfterRestart() throws Exception {
+        Path serverKey=root.resolve("server.p12"); var keys=keys(serverKey);
+        var trust=KeyStore.getInstance(KeyStore.getDefaultType()); trust.load(null,null);
+        trust.setCertificateEntry("test",(X509Certificate)keys.getCertificate("test"));
+        String keytool=Path.of(System.getProperty("java.home"),"bin","keytool").toString();
+        command(keytool,"-exportcert","-rfc","-alias","test","-keystore",serverKey.toString(),"-storepass",new String(PASS),"-file",root.resolve("server-ca.pem").toString());
+        command("openssl","req","-x509","-newkey","rsa:2048","-nodes","-keyout","proxy.key","-out","proxy.pem","-days","1","-subj","/CN=Disposable Proxy","-addext","extendedKeyUsage=clientAuth");
+        Files.setPosixFilePermissions(root.resolve("proxy.key"),PosixFilePermissions.fromString("rw-------"));
+        X509Certificate proxy;
+        try (var input=Files.newInputStream(root.resolve("proxy.pem"))) {
+            proxy=(X509Certificate)CertificateFactory.getInstance("X.509").generateCertificate(input);
+        }
+        UUID gameId=UUID.randomUUID(); String usedCode=null,oldCookie=null;
+        for (boolean reopen:new boolean[]{false,true}) {
+            try (var core=new LocalCoreFixture(root,gameId,reopen,true);
+                 var runtime=new LoginOnlyWebRuntime(core.gateway(),"https://chrdk.space")) {
+                var listener=SecureTransport.bindProxyTest(InetAddress.getLoopbackAddress(),0,serverKey,PASS,HOST,trust,proxy);
+                try (var server=new ReadOnlyHttpServer(listener,target -> null,runtime.login,runtime.session,proxy,8000,5000)) {
+                    server.start();
+                    String source=Files.readString(Path.of("web/reg-hosting/api-login-only.php"));
+                    source=source.replace("const PRIVATE_BRIDGE_ENABLED = false;","const PRIVATE_BRIDGE_ENABLED = true;")
+                            .replace("declare(strict_types=1);","declare(strict_types=1);\n$_SERVER['HTTPS']='on'; // synthetic frontend")
+                            .replace("const UPSTREAM = 'https://web-api.chrdk.space:18566';","const UPSTREAM = 'https://"+HOST+":"+server.port()+"';")
+                            .replace("    CURLOPT_POST => true,","    CURLOPT_CAINFO => '"+root.resolve("server-ca.pem")+"',\n    CURLOPT_RESOLVE => ['"+HOST+":"+server.port()+":127.0.0.1'],\n    CURLOPT_NOPROXY => '*',\n    CURLOPT_POST => true,");
+                    Path front=root.resolve(reopen ? "front-restart" : "front-first");
+                    Files.createDirectory(front); Files.writeString(front.resolve("private.php"),source);
+                    int phpPort; try (var port=new ServerSocket(0,1,InetAddress.getLoopbackAddress())) { phpPort=port.getLocalPort(); }
+                    var builder=new ProcessBuilder("php","-S","127.0.0.1:"+phpPort,"-t",front.toString()).redirectErrorStream(true);
+                    builder.environment().put("CHRDK_WEB_PROXY_CERT",root.resolve("proxy.pem").toString());
+                    builder.environment().put("CHRDK_WEB_PROXY_KEY",root.resolve("proxy.key").toString());
+                    builder.redirectOutput(root.resolve(reopen ? "php-restart.log" : "php-first.log").toFile());
+                    Process php=builder.start();
+                    try {
+                        boolean ready=false;
+                        for (int i=0;i<100 && php.isAlive();i++) {
+                            try (var probe=new Socket(InetAddress.getLoopbackAddress(),phpPort)) { ready=true; break; }
+                            catch (java.io.IOException notReady) { Thread.sleep(50); }
+                        }
+                        assertTrue(ready,"PHP did not start");
+                        if (!reopen) {
+                            String missing=post(phpPort,"login",login("secret",""),null,null);
+                            assertTrue(missing.startsWith("HTTP/1.1 403"));
+                            assertFalse(missing.toLowerCase(java.util.Locale.ROOT).contains("set-cookie:"));
+                            // Choose a value outside a wide range of nearby synthetic TOTP steps,
+                            // avoiding a random collision and tolerating a step boundary.
+                            long now=System.currentTimeMillis();
+                            var nearby=new java.util.HashSet<String>();
+                            for (int i=-12;i<=12;i++) nearby.add(LocalCoreFixture.code(now+i*30_000L));
+                            String invalid="000000";
+                            while (nearby.contains(invalid)) invalid=String.format(java.util.Locale.ROOT,"%06d",Integer.parseInt(invalid)+1);
+                            String wrong=post(phpPort,"login",login("secret",invalid),null,null);
+                            assertTrue(wrong.startsWith("HTTP/1.1 403"));
+                            assertFalse(wrong.toLowerCase(java.util.Locale.ROOT).contains("set-cookie:"));
+                            usedCode=LocalCoreFixture.code(System.currentTimeMillis());
+                            String accepted=post(phpPort,"login",login("secret",usedCode),null,null);
+                            assertTrue(accepted.startsWith("HTTP/1.1 200"),accepted);
+                            oldCookie=cookieFrom(accepted);
+                            assertTrue(post(phpPort,"session","{}",oldCookie,null).contains("Alice"));
+                            String replay=post(phpPort,"login",login("secret",usedCode),null,null);
+                            assertTrue(replay.startsWith("HTTP/1.1 403"));
+                            assertFalse(replay.toLowerCase(java.util.Locale.ROOT).contains("set-cookie:"));
+                        } else {
+                            assertTrue(post(phpPort,"session","{}",oldCookie,null).startsWith("HTTP/1.1 403"));
+                            // Replay must be rejected while still in Core's configured time window;
+                            // an expired code alone would not prove replay protection persisted.
+                            assertTrue(ru.cherdakmd.chrdkregister.TotpService.verifyCode(SECRET,usedCode,System.currentTimeMillis(),1),
+                                    "Fixture was too slow to test replay within the valid window");
+                            Path journal=root.resolve("local-web-state/attempts/web-attempts.log");
+                            long before;
+                            try (var lines=Files.lines(journal)) { before=lines.count(); }
+                            String replay=post(phpPort,"login",login("secret",usedCode),null,null);
+                            long after;
+                            try (var lines=Files.lines(journal)) { after=lines.count(); }
+                            assertEquals(before+1,after,"The restart attempt must reach Core, not be denied by its attempt budget");
+                            assertTrue(ru.cherdakmd.chrdkregister.TotpService.verifyCode(SECRET,usedCode,System.currentTimeMillis(),1),
+                                    "Code expired during the replay attempt");
+                            assertTrue(replay.startsWith("HTTP/1.1 403"));
+                            assertFalse(replay.toLowerCase(java.util.Locale.ROOT).contains("set-cookie:"));
+                        }
+                    } finally { php.destroy(); if (!php.waitFor(5,TimeUnit.SECONDS)) php.destroyForcibly(); }
+                }
+            }
+        }
+    }
 }

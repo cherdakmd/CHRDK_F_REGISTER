@@ -69,7 +69,7 @@ jobs:
           if int(proxy.get('tests','0')) < 1 or any(int(proxy.get(k,'0')) for k in ('failures','errors','skipped')):
               raise SystemExit('Invalid PHP/mTLS/Core integration report')
           identity=ET.parse(Path('build/test-results/webCoreIntegrationTest/TEST-ru.cherdakmd.chrdkweb.LoginOnlyCoreProxyIntegrationTest.xml')).getroot()
-          if int(identity.get('tests','0')) < 1 or any(int(identity.get(k,'0')) for k in ('failures','errors','skipped')):
+          if int(identity.get('tests','0')) < 2 or any(int(identity.get(k,'0')) for k in ('failures','errors','skipped')):
               raise SystemExit('Invalid login-only PHP/mTLS/Core integration report')
           migrated=ET.parse(Path('build/test-results/webCoreIntegrationTest/TEST-ru.cherdakmd.chrdkregister.OfflineWebIdentityMigrationIntegrationTest.xml')).getroot()
           if int(migrated.get('tests','0')) < 1 or any(int(migrated.get(k,'0')) for k in ('failures','errors','skipped')):
