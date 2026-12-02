@@ -72,7 +72,7 @@ jobs:
           if int(identity.get('tests','0')) < 2 or any(int(identity.get(k,'0')) for k in ('failures','errors','skipped')):
               raise SystemExit('Invalid login-only PHP/mTLS/Core integration report')
           website=ET.parse(Path('build/test-results/webCoreIntegrationTest/TEST-ru.cherdakmd.chrdkweb.WebsitePasswordSessionIntegrationTest.xml')).getroot()
-          if int(website.get('tests','0')) < 5 or any(int(website.get(k,'0')) for k in ('failures','errors','skipped')):
+          if int(website.get('tests','0')) < 8 or any(int(website.get(k,'0')) for k in ('failures','errors','skipped')):
               raise SystemExit('Invalid isolated website password session report')
           siteproxy=ET.parse(Path('build/test-results/webCoreIntegrationTest/TEST-ru.cherdakmd.chrdkweb.WebsitePasswordProxyIntegrationTest.xml')).getroot()
           if int(siteproxy.get('tests','0')) < 1 or any(int(siteproxy.get(k,'0')) for k in ('failures','errors','skipped')):

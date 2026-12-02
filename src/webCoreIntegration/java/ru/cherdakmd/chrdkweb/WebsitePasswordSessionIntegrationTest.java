@@ -90,6 +90,50 @@ class WebsitePasswordSessionIntegrationTest {
             assertEquals(200,login(runtime,"changed","").status());
         }
     }
+    @Test void differentUsernamesCannotBypassSourceBudgetAcrossRestart() throws Exception {
+        UUID gameId=UUID.randomUUID();
+        InetAddress source=InetAddress.getByName("192.0.2.1"), other=InetAddress.getByName("192.0.2.2");
+        try (var core=new WebsitePasswordCoreTestGateway(root,gameId,false,NOW)) {
+            for (int i=0;i<20;i++)
+                assertNull(core.login("Unknown"+i,"wrong",null,source,e -> Boolean.TRUE));
+            assertNull(core.login("Alice","secret",null,source,e -> Boolean.TRUE));
+            assertEquals(Boolean.TRUE,core.login("Alice","secret",null,other,e -> Boolean.TRUE));
+            assertTrue(core.gameAttemptsAbsent("192.0.2.1")); assertTrue(core.gamePasswordValid("secret"));
+            assertTrue(core.gameTotpEnabled()); assertEquals(0,core.gameSessionCount());
+        }
+        try (var core=new WebsitePasswordCoreTestGateway(root,gameId,true,NOW+1)) {
+            assertNull(core.login("Alice","secret",null,source,e -> Boolean.TRUE));
+            core.advanceClock(600_000);
+            assertEquals(Boolean.TRUE,core.login("Alice","secret",null,source,e -> Boolean.TRUE));
+        }
+    }
+    @Test void accountBudgetCannotBeBypassedWithNewAddressesOrNameCase() throws Exception {
+        UUID gameId=UUID.randomUUID(); InetAddress fresh=InetAddress.getByName("198.51.100.200");
+        try (var core=new WebsitePasswordCoreTestGateway(root,gameId,false,NOW)) {
+            for (int i=1;i<=5;i++) {
+                InetAddress address=InetAddress.getByName("198.51.100."+i);
+                assertNull(core.login(i%2==0 ? "ALICE" : "alice","wrong",null,address,e -> Boolean.TRUE));
+            }
+            assertNull(core.login("Alice","secret",null,fresh,e -> Boolean.TRUE));
+            assertTrue(core.gameAttemptsAbsent("198.51.100.1")); assertTrue(core.gamePasswordValid("secret"));
+            assertTrue(core.consumeSyntheticGameCode(NOW)); assertFalse(core.consumeSyntheticGameCode(NOW));
+        }
+        try (var core=new WebsitePasswordCoreTestGateway(root,gameId,true,NOW+1)) {
+            assertNull(core.login("Alice","secret",null,fresh,e -> Boolean.TRUE));
+            core.advanceClock(600_000);
+            assertEquals(Boolean.TRUE,core.login("Alice","secret",null,fresh,e -> Boolean.TRUE));
+        }
+    }
+    @Test void websiteFailsClosedIfAttemptJournalBecomesUnavailable() throws Exception {
+        try (var core=new WebsitePasswordCoreTestGateway(root,UUID.randomUUID(),false,NOW);
+             var runtime=new LoginOnlyWebRuntime(core,ORIGIN)) {
+            var logged=login(runtime,"secret",""); assertEquals(200,logged.status()); String cookie=cookie(logged);
+            core.disableAttemptJournalForTest();
+            assertEquals(403,runtime.session.post(false,session(cookie,null)).status());
+            var denied=login(runtime,"secret",""); assertEquals(403,denied.status()); assertNull(denied.setCookie());
+            assertTrue(core.gamePasswordValid("secret")); assertTrue(core.gameTotpEnabled());
+        }
+    }
     @Test void missingAttemptJournalDoesNotReinitializeOnRestart() throws Exception {
         UUID gameId=UUID.randomUUID();
         try (var core=new WebsitePasswordCoreTestGateway(root,gameId,false,NOW);

@@ -102,7 +102,13 @@ public final class WebsitePasswordCoreTestGateway implements CoreWebGateway, Aut
     public boolean consumeSyntheticGameCode(long now) { return store.verifyTotp("Alice",TotpService.generateCode(GAME_SECRET,now),now,0); }
     public boolean gameTotpEnabled() { return store.isTotpEnabled("Alice"); }
     public int gameSessionCount() { return store.sessionCount("Alice"); }
+    public boolean gamePasswordValid(String password) { return store.verifyPassword("Alice",password); }
+    public boolean gameAttemptsAbsent(String peer) {
+        return store.getAttempt("Alice",RegistrationStore.AttemptKind.ACCOUNT).isEmpty()
+                && store.getAttempt(peer,RegistrationStore.AttemptKind.IP).isEmpty();
+    }
     public void advanceClock(long millis) { if (millis<0) throw new IllegalArgumentException(); clock.addAndGet(millis); }
+    public void disableAttemptJournalForTest() throws IOException { attempts.close(); }
     @Override public void close() throws IOException {
         synchronized (store) { closed=true; store.flushBlocking(); }
         IOException failure=null;

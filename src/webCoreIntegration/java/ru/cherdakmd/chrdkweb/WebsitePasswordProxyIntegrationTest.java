@@ -31,16 +31,18 @@ class WebsitePasswordProxyIntegrationTest {
     }
     private static String request(int port,String method,String route,String body,String cookie,String csrf) throws Exception {
         byte[] bytes=body.getBytes(StandardCharsets.UTF_8);
-        String raw=method+" /private.php"+(route==null ? "" : "?route="+route)+" HTTP/1.1\r\nHost: chrdk.space\r\nOrigin: https://chrdk.space\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: "+bytes.length+"\r\n"+
+        String raw=method+" /private.php"+(route==null ? "" : "?route="+route)+" HTTP/1.1\r\nHost: chrdk.space\r\nOrigin: https://chrdk.space\r\nContent-Type: application/json\r\nConnection: close\r\nX-Chrdk-Client-IP: 203.0.113.100\r\nX-Forwarded-For: 203.0.113.100\r\nContent-Length: "+bytes.length+"\r\n"+
                 (cookie==null ? "" : "Cookie: "+cookie+"\r\n")+(csrf==null ? "" : "X-CSRF-Token: "+csrf+"\r\n")+"\r\n"+body;
         try (var socket=new Socket(InetAddress.getLoopbackAddress(),port)) {
             socket.setSoTimeout(10000); socket.getOutputStream().write(raw.getBytes(StandardCharsets.UTF_8));
             return new String(socket.getInputStream().readAllBytes(),StandardCharsets.UTF_8);
         }
     }
-    private static String login(String pass,String code) {
-        return "{\"name\":\"Alice\",\"password\":\""+pass+"\",\"totp\":\""+code+"\",\"remember\":false}";
+    private static String login(String pass,String code) { return loginAs("Alice",pass,code); }
+    private static String loginAs(String name,String pass,String code) {
+        return "{\"name\":\""+name+"\",\"password\":\""+pass+"\",\"totp\":\""+code+"\",\"remember\":false}";
     }
+    private static String body(String response) { return response.substring(response.indexOf("\r\n\r\n")+4); }
     private static String cookie(String response) {
         return response.lines().filter(line -> line.toLowerCase(java.util.Locale.ROOT).startsWith("set-cookie:"))
                 .findFirst().orElseThrow().substring(11).trim().split(";",2)[0];
@@ -91,7 +93,12 @@ class WebsitePasswordProxyIntegrationTest {
                         } catch (java.io.IOException notReady) { Thread.sleep(50); }
                     }
                     assertTrue(ready,"PHP did not start");
-                    assertTrue(request(phpPort,"POST","login",login("wrong",""),null,null).startsWith("HTTP/1.1 403"));
+                    String unknown=request(phpPort,"POST","login",loginAs("Unknown","wrong",""),null,null);
+                    String wrong=request(phpPort,"POST","login",login("wrong",""),null,null);
+                    assertTrue(unknown.startsWith("HTTP/1.1 403")); assertTrue(wrong.startsWith("HTTP/1.1 403"));
+                    assertEquals("{\"ok\":false}",body(unknown)); assertEquals(body(unknown),body(wrong));
+                    assertFalse(unknown.toLowerCase(java.util.Locale.ROOT).contains("set-cookie:"));
+                    assertFalse(wrong.toLowerCase(java.util.Locale.ROOT).contains("set-cookie:"));
                     assertTrue(request(phpPort,"POST","login",login("secret","123456"),null,null).startsWith("HTTP/1.1 403"));
                     String first=request(phpPort,"POST","login",login("secret",""),null,null);
                     assertTrue(first.startsWith("HTTP/1.1 200"),first); String old=cookie(first),oldCsrf=csrf(first);
@@ -105,6 +112,21 @@ class WebsitePasswordProxyIntegrationTest {
                     assertTrue(next.startsWith("HTTP/1.1 200"),next); String fresh=cookie(next),freshCsrf=csrf(next);
                     assertTrue(request(phpPort,"POST","logout","{}",fresh,freshCsrf).startsWith("HTTP/1.1 200"));
                     assertTrue(request(phpPort,"POST","session","{}",fresh,null).startsWith("HTTP/1.1 403"));
+                    // Five admitted attempts for Alice include failures and successes.
+                    String limited=request(phpPort,"POST","login",login("changed",""),null,null);
+                    assertTrue(limited.startsWith("HTTP/1.1 403")); assertEquals("{\"ok\":false}",body(limited));
+                    assertFalse(limited.toLowerCase(java.util.Locale.ROOT).contains("set-cookie:"));
+                    // Verify the persisted budget uses PHP's socket peer, not either spoofed header.
+                    String journal=Files.readString(root.resolve("attempts/web-attempts.log"));
+                    assertEquals(6L,journal.lines().count(),"Only five admitted attempts reach the durable test journal");
+                    String realPeer=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                            .digest("peer|7f000001".getBytes(StandardCharsets.US_ASCII)));
+                    String spoofedPeer=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                            .digest("peer|cb007164".getBytes(StandardCharsets.US_ASCII)));
+                    assertTrue(journal.contains(realPeer)); assertFalse(journal.contains(spoofedPeer));
+                    assertFalse(journal.contains("Alice")); assertFalse(journal.contains("changed"));
+                    assertTrue(core.gameAttemptsAbsent("127.0.0.1"),"Test-only site budget must not modify game attempts");
+                    assertTrue(core.gamePasswordValid("changed"),"Site throttling did not change the synthetic game password");
                     assertTrue(core.gameTotpEnabled()); assertEquals(0,core.gameSessionCount());
                     assertTrue(core.consumeSyntheticGameCode(NOW),"Website must not consume game TOTP");
                     assertFalse(core.consumeSyntheticGameCode(NOW),"Game replay protection remains in effect");
