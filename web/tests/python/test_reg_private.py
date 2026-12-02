@@ -69,6 +69,10 @@ class PrivateBridgeTest(unittest.TestCase):
         cmd('req','-newkey','rsa:2048','-nodes','-keyout','client.key','-out','client.csr','-subj','/CN=Test Proxy')
         (root/'client-ext.cnf').write_text('basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=clientAuth\n')
         cmd('x509','-req','-in','client.csr','-CA','ca.pem','-CAkey','ca.key','-CAcreateserial','-days','1','-out','client.pem','-extfile','client-ext.cnf')
+        # Certificate with no public CA, as created by the offline setup utility.
+        cmd('req','-x509','-newkey','rsa:2048','-nodes','-keyout','leaf-server.key','-out','leaf-server.pem','-days','1',
+            '-subj','/CN=127.0.0.1','-addext','subjectAltName=IP:127.0.0.1',
+            '-addext','basicConstraints=critical,CA:FALSE','-addext','extendedKeyUsage=serverAuth')
         os.chmod(root/'client.key',0o600)
         front=root/'front'; front.mkdir()
         cls.backend=QuietServer(('127.0.0.1',0),Upstream); cls.backend.seen=[]; cls.backend.mode='ok'
@@ -76,6 +80,11 @@ class PrivateBridgeTest(unittest.TestCase):
         ctx.load_verify_locations(root/'ca.pem'); ctx.verify_mode=ssl.CERT_REQUIRED
         cls.backend.socket=ctx.wrap_socket(cls.backend.socket,server_side=True)
         cls.thread=threading.Thread(target=cls.backend.serve_forever,daemon=True); cls.thread.start()
+        cls.leafBackend=QuietServer(('127.0.0.1',0),Upstream); cls.leafBackend.seen=[]; cls.leafBackend.mode='ok'
+        leaf_ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); leaf_ctx.load_cert_chain(root/'leaf-server.pem',root/'leaf-server.key')
+        leaf_ctx.load_verify_locations(root/'ca.pem'); leaf_ctx.verify_mode=ssl.CERT_REQUIRED
+        cls.leafBackend.socket=leaf_ctx.wrap_socket(cls.leafBackend.socket,server_side=True)
+        cls.leafThread=threading.Thread(target=cls.leafBackend.serve_forever,daemon=True); cls.leafThread.start()
         source=SOURCE.read_text(); port=cls.backend.server_port
         assert 'const PRIVATE_BRIDGE_ENABLED = false;' in source
         assert 'CURLOPT_SSL_VERIFYPEER => true' in source and 'CURLOPT_SSL_VERIFYHOST => 2' in source and 'CURLOPT_PROTOCOLS => CURLPROTO_HTTPS' in source
@@ -103,6 +112,9 @@ class PrivateBridgeTest(unittest.TestCase):
         # Real cURL trust must come from the fixed CA file, not a test-injected option.
         default_ca=(front/'fallback.php').read_text().replace(f"    CURLOPT_CAINFO => '{root / 'ca.pem'}',\n",'')
         (front/'default-ca.php').write_text(default_ca)
+        leaf=default_ca.replace(f"https://127.0.0.1:{port}",f"https://127.0.0.1:{cls.leafBackend.server_port}")
+        (front/'leaf-ca.php').write_text(leaf)
+        cls.leafCertificate=root/'leaf-server.pem'
         # An explicitly empty setting and a web-accessible key never fall back.
         (front/'missing-key.php').write_text((front/'trusted.php').read_text().replace("getenv($environment)","''"))
         (front/'inside-key.php').write_text((front/'trusted.php').read_text().replace("getenv($environment)","__DIR__ . '/exposed.key'"))
@@ -119,7 +131,8 @@ class PrivateBridgeTest(unittest.TestCase):
         else: raise RuntimeError('PHP server did not start')
     @classmethod
     def tearDownClass(cls):
-        cls.proc.terminate(); cls.proc.wait(timeout=5); cls.backend.shutdown(); cls.backend.server_close(); cls.thread.join(timeout=5); cls.temp.cleanup()
+        cls.proc.terminate(); cls.proc.wait(timeout=5); cls.backend.shutdown(); cls.backend.server_close(); cls.thread.join(timeout=5)
+        cls.leafBackend.shutdown(); cls.leafBackend.server_close(); cls.leafThread.join(timeout=5); cls.temp.cleanup()
     def setUp(self): self.backend.seen.clear(); self.backend.mode='ok'
     def request(self, variant='trusted', route='login', body=b'{"name":"Alice","password":"FAKE","totp":"","remember":false}', headers=None, method='POST'):
         incoming={'Host':'chrdk.space','Origin':'https://chrdk.space','Content-Type':'application/json'}
@@ -162,6 +175,17 @@ class PrivateBridgeTest(unittest.TestCase):
             ca.write_bytes((self.private/'proxy-client.pem').read_bytes())
             self.assertEqual(self.request('default-ca')[0],503)
             self.assertEqual(len(self.backend.seen),1)
+        finally: ca.unlink(missing_ok=True)
+
+    def test_generated_style_self_signed_server_certificate_can_be_pinned(self):
+        ca=self.private/'web-server-ca.pem'; self.leafBackend.seen.clear()
+        try:
+            shutil.copyfile(self.leafCertificate,ca)
+            self.assertEqual(self.request('leaf-ca')[0],200)
+            self.assertEqual(len(self.leafBackend.seen),1)
+            shutil.copyfile(self.ca,ca)
+            self.assertEqual(self.request('leaf-ca')[0],503)
+            self.assertEqual(len(self.leafBackend.seen),1)
         finally: ca.unlink(missing_ok=True)
 
     def test_forum_sends_only_session_cookie_and_csrf(self):
