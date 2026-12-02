@@ -41,6 +41,12 @@ class WebCredentialSetupTest {
         assertThrows(Exception.class,()->WebCredentialSetup.generate(root,"web-api.chrdk.space"));
         assertArrayEquals(before,Files.readAllBytes(server.resolve("web-tls.p12")));
     }
+    @Test void worksInUnicodeFolderWithSpaces() throws Exception {
+        Path parent=Files.createDirectory(root.resolve("Папка Чердак с пробелами"));
+        Path out=WebCredentialSetup.generate(parent,"web-api.chrdk.space");
+        assertTrue(Files.isRegularFile(out.resolve("server/web-tls.p12")));
+        assertTrue(Files.isRegularFile(out.resolve("website-private/proxy-client.key")));
+    }
     @Test void rejectsAmbiguousHostBeforeCreatingAnything() throws Exception {
         for(String host:new String[]{"https://example.test","a.test:1234","127.0.0.1","example.test/evil","Example.test","example.test.","example test"})
             assertThrows(IllegalArgumentException.class,()->WebCredentialSetup.generate(root,host),host);

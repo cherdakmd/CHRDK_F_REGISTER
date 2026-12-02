@@ -1,0 +1,33 @@
+name: Windows web credential setup checks
+on:
+  push:
+    branches: ['arena/**']
+    paths: ['web/tools/ru/cherdakmd/chrdkweb/setup/**', 'web/src/test/java/ru/cherdakmd/chrdkweb/setup/**', 'web/tools/build_web_setup_windows.py', 'web/build.gradle', '.github/workflows/web-setup-windows-check.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Run credential tests on Windows
+        run: ./gradlew.bat --no-daemon --no-configuration-cache -p web test --tests 'ru.cherdakmd.chrdkweb.setup.WebCredentialSetupTest'
+      - name: Verify all credential tests ran
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          result=ET.parse(Path('web/build/test-results/test/TEST-ru.cherdakmd.chrdkweb.setup.WebCredentialSetupTest.xml')).getroot()
+          if int(result.get('tests',0)) < 3 or any(int(result.get(k,0)) for k in ('skipped','failures','errors')):
+              raise SystemExit('Windows credential tests missing or failed')
+          PY
+      - name: Build and verify setup utility package
+        run: python web/tools/build_web_setup_windows.py --output web/build/CHRDK-web-setup-Windows-x64.zip
