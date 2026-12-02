@@ -15,12 +15,22 @@
     <nav aria-label="Основная навигация"><a href="#top">Главная</a><a href="#forum">Форум</a><a href="#local-chat">Игровой чат</a><a href="#account">Личный кабинет</a><a href="#feedback">Обратная связь</a></nav>
   </header>
   <main id="top">
-    <div class="warning" role="status"><strong>Отдельный стенд разработки, вход отключён.</strong> Не вводите игровые пароли или личные данные. Страница не подключена к рабочему сайту.</div>
+    <div class="warning" role="status"><strong>Отдельный стенд разработки, вход отключён.</strong> Не вводите настоящие коды, пароли или личные данные. Страница не подключена к рабочему сайту.</div>
     <section class="intro"><span class="kicker">MINECRAFT · СООБЩЕСТВО</span><h1>Твой мир.<br><em>Твои люди.</em></h1><p>Строй, исследуй и находи своих на Чердаке.</p><a href="#forum" class="button">Открыть форум ↓</a></section>
     <section id="account" class="panel"><span class="kicker">АККАУНТ ИГРОКА</span><h2>Вход на форум</h2>
-      <p>Когда вход будет готов, понадобятся игровой ник, пароль и код, если включён TOTP.</p>
+      <p>Игровой пароль и игровой TOTP на сайте не нужны. Один раз подтвердите аккаунт кодом из игры и задайте отдельный пароль сайта.</p>
+      <details id="binding-panel"><summary>Первая привязка аккаунта</summary>
+        <p id="binding-status" class="status" role="status" aria-live="polite">Привязка отключена на стенде разработки.</p>
+        <form id="binding-form" method="post" action="" autocomplete="off"><fieldset id="binding-fields" disabled>
+          <label for="binding-name">Игровой ник</label><input id="binding-name" autocomplete="username" maxlength="16" required pattern="[A-Za-z0-9_]{1,16}">
+          <label for="binding-code">Одноразовый код из игры</label><input id="binding-code" type="password" autocomplete="off" maxlength="32" required>
+          <label for="binding-password">Новый пароль сайта</label><input id="binding-password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required>
+          <label for="binding-confirm">Повторите пароль сайта</label><input id="binding-confirm" type="password" autocomplete="new-password" minlength="12" maxlength="128" required>
+          <button type="submit">Привязать аккаунт</button>
+        </fieldset></form>
+      </details>
       <p id="account-status" class="status" role="status" aria-live="polite">Вход отключён на стенде разработки.</p>
-      <form id="login-form" method="post" action="" autocomplete="on"><fieldset id="login-fields" disabled><label for="login-name">Игровой ник</label><input id="login-name" name="username" autocomplete="username" maxlength="16" required pattern="[A-Za-z0-9_]{1,16}"><label for="login-password">Игровой пароль</label><input id="login-password" name="password" type="password" autocomplete="current-password" maxlength="1024" required><label for="login-totp">Код TOTP, если включён</label><input id="login-totp" name="totp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}"><label class="check"><input id="remember" type="checkbox"> Запомнить меня</label><button type="submit">Войти</button></fieldset></form>
+      <form id="login-form" method="post" action="" autocomplete="on"><fieldset id="login-fields" disabled><label for="login-name">Игровой ник</label><input id="login-name" name="username" autocomplete="username" maxlength="16" required pattern="[A-Za-z0-9_]{1,16}"><label for="login-password">Пароль сайта</label><input id="login-password" name="password" type="password" autocomplete="current-password" minlength="12" maxlength="128" required><label class="check"><input id="remember" type="checkbox"> Запомнить меня</label><button type="submit">Войти</button></fieldset></form>
       <div id="signed-in" hidden><p>Вы вошли как <strong id="player-name"></strong>.</p><button id="logout" type="button">Выйти</button></div>
       <button id="restore" type="button" disabled>Восстановить сессию</button>
     </section>

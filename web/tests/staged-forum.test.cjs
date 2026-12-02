@@ -26,7 +26,7 @@ function backend() {
   if(url.startsWith('/api-https.php?')) return response({topics:data,totalTopics:data.length,totalMatches:data.length,page:1,pages:1});
   const payload=JSON.parse(options.body);
   if(url==='/api-private.php?route=login') {
-   assert.equal(payload.name,'Alice'); assert.equal(payload.password,'fake-password'); assert.equal(payload.totp,'123456');
+   assert.equal(payload.name,'Alice'); assert.equal(payload.password,'fake-password'); assert.equal(payload.totp,'');
    authenticated=true; return response({ok:true,csrf:CSRF});
   }
   if(url==='/api-private.php?route=session') return authenticated ? response({ok:true,name:'Alice',csrf:CSRF}) : response({ok:false},false);
@@ -57,9 +57,9 @@ test('mocked login, creation, reply and logout follow fixed same-origin API cont
  assert.equal(d.querySelector('.topic h3').textContent,'<img src=x onerror=alert(1)>');
  assert.equal(d.querySelector('.topic img'),null); assert.equal(d.querySelector('.topic script'),null);
  assert.equal(d.querySelector('.reply p').textContent,'<b>text</b>');
- d.querySelector('#login-name').value='Alice'; d.querySelector('#login-password').value='fake-password'; d.querySelector('#login-totp').value='123456';
+ d.querySelector('#login-name').value='Alice'; d.querySelector('#login-password').value='fake-password';
  submit(dom,d.querySelector('#login-form'));
- assert.equal(d.querySelector('#login-password').value,''); assert.equal(d.querySelector('#login-totp').value,'');
+ assert.equal(d.querySelector('#login-password').value,''); assert.equal(d.querySelector('#login-totp'),null);
  await waitFor(()=>!d.querySelector('#signed-in').hidden && !d.querySelector('#topic-fields').disabled);
  assert.equal(d.querySelector('#player-name').textContent,'Alice');
  assert.equal(d.querySelector('#composer').hidden,false);
@@ -107,7 +107,7 @@ test('in-flight submission cannot be sent twice and ambiguous failure keeps the 
   return api.send(url,options);
  };
  dom.window.CHRDKPrivateForumStage.start(send); await waitFor(()=>d.querySelector('.topic'));
- d.querySelector('#login-name').value='Alice'; d.querySelector('#login-password').value='fake-password'; d.querySelector('#login-totp').value='123456';
+ d.querySelector('#login-name').value='Alice'; d.querySelector('#login-password').value='fake-password';
  submit(dom,d.querySelector('#login-form')); await waitFor(()=>!d.querySelector('#topic-fields').disabled);
  d.querySelector('#title').value='Черновик'; d.querySelector('#body').value='Содержание';
  submit(dom,d.querySelector('#topic-form')); submit(dom,d.querySelector('#topic-form'));
@@ -121,7 +121,7 @@ test('rate limited publication keeps the draft and gives a clear retry message',
  const send=(url,options)=>url==='/api-private.php?route=forum'
    ? Promise.resolve({ok:false,status:429,json:async()=>({ok:false})}) : api.send(url,options);
  dom.window.CHRDKPrivateForumStage.start(send); await waitFor(()=>d.querySelector('.topic'));
- d.querySelector('#login-name').value='Alice'; d.querySelector('#login-password').value='fake-password'; d.querySelector('#login-totp').value='123456';
+ d.querySelector('#login-name').value='Alice'; d.querySelector('#login-password').value='fake-password';
  submit(dom,d.querySelector('#login-form')); await waitFor(()=>!d.querySelector('#topic-fields').disabled);
  d.querySelector('#title').value='Черновик'; d.querySelector('#body').value='Содержание';
  submit(dom,d.querySelector('#topic-form'));
@@ -140,7 +140,7 @@ test('failed session bootstrap after login attempts logout with login CSRF',asyn
   throw Error('unexpected');
  };
  dom.window.CHRDKPrivateForumStage.start(send);
- d.querySelector('#login-name').value='Alice'; d.querySelector('#login-password').value='fake'; submit(dom,d.querySelector('#login-form'));
+ d.querySelector('#login-name').value='Alice'; d.querySelector('#login-password').value='synthetic-site-password'; submit(dom,d.querySelector('#login-form'));
  await waitFor(()=>d.querySelector('#account-status').textContent.includes('Вход отменён'));
  const logout=calls.find(c=>c.url.endsWith('route=logout'));
  assert.equal(logout.options.headers['X-CSRF-Token'],CSRF); assert.equal(logout.options.body,'{}');
@@ -150,7 +150,7 @@ test('unconfirmed cancellation is not reported as successful logout',async()=>{
  const dom=create(), d=dom.window.document;
  const send=async url=>url.startsWith('/api-https.php?') ? response({topics:[],page:1,pages:1}) : url.endsWith('route=login') ? response({ok:true,csrf:CSRF}) : response({ok:false},false);
  dom.window.CHRDKPrivateForumStage.start(send);
- d.querySelector('#login-name').value='Alice'; d.querySelector('#login-password').value='fake'; submit(dom,d.querySelector('#login-form'));
+ d.querySelector('#login-name').value='Alice'; d.querySelector('#login-password').value='synthetic-site-password'; submit(dom,d.querySelector('#login-form'));
  await waitFor(()=>d.querySelector('#account-status').textContent.includes('Не удалось проверить или отменить'));
  assert.equal(d.querySelector('#composer').hidden,true); dom.window.close();
 });
@@ -206,4 +206,71 @@ test('isolated forum adopts approved sidebar layout without opening login', () =
  assert.equal(d.querySelector('#login-fields').disabled,true);
  assert.match(d.querySelector('#local-chat').textContent,/ещё не готово/);
  dom.window.close();
+});
+
+test('one page connects one-time binding to site login and authenticated forum using a fake transport',async()=>{
+ const dom=create(),d=dom.window.document,api=backend(),calls=[];
+ const send=async (url,options)=>{
+  calls.push({url,options});
+  if(url.endsWith('route=bind')) return response({ok:true});
+  return api.send(url,options);
+ };
+ assert.equal(dom.window.CHRDKPrivateForumStage.start(send),true);
+ assert.equal(d.querySelector('#login-totp'),null);
+ assert.equal(d.querySelector('#binding-fields').disabled,false);
+ d.querySelector('#binding-name').value='Alice'; d.querySelector('#binding-code').value='B'.repeat(32);
+ d.querySelector('#binding-password').value='fake-password'; d.querySelector('#binding-confirm').value='fake-password';
+ submit(dom,d.querySelector('#binding-form'));
+ assert.equal(d.querySelector('#binding-code').value,''); assert.equal(d.querySelector('#binding-password').value,'');
+ assert.equal(d.querySelector('#binding-confirm').value,'');
+ await waitFor(()=>d.querySelector('#binding-status').textContent.includes('Аккаунт привязан'));
+ assert.equal(d.querySelector('#login-name').value,'Alice');
+ const binding=calls.find(c=>c.url.endsWith('route=bind'));
+ assert.deepEqual(JSON.parse(binding.options.body),{name:'Alice',code:'B'.repeat(32),password:'fake-password'});
+ assert.equal(binding.options.headers['X-CSRF-Token'],undefined);
+ assert.equal(d.querySelector('#composer').hidden,true); // Binding is not a login.
+ d.querySelector('#login-password').value='fake-password'; submit(dom,d.querySelector('#login-form'));
+ await waitFor(()=>!d.querySelector('#topic-fields').disabled);
+ assert.equal(d.querySelector('#binding-fields').disabled,true);
+ d.querySelector('#title').value='Новая идея'; d.querySelector('#body').value='Тестовая публикация';
+ submit(dom,d.querySelector('#topic-form'));
+ await waitFor(()=>d.querySelector('#forum-status').textContent==='Тема опубликована.');
+ const write=calls.find(c=>c.url.endsWith('route=forum'));
+ assert.equal(write.options.headers['X-CSRF-Token'],CSRF);
+ assert.deepEqual(JSON.parse(write.options.body),{action:'create',category:'DISCUSSION',title:'Новая идея',body:'Тестовая публикация'});
+ assert.equal(dom.window.localStorage.length,0); assert.equal(dom.window.sessionStorage.length,0);
+ dom.window.close();
+});
+
+test('invalid and ambiguous binding clears secrets, never duplicates or reports success',async()=>{
+ const dom=create(),d=dom.window.document; let release,bindCalls=0;
+ const send=(url)=>{
+  if(url.startsWith('/api-https.php?')) return Promise.resolve(response({topics:[],page:1,pages:1}));
+  if(url.endsWith('route=bind')) { bindCalls++; return new Promise(resolve=>{release=resolve;}); }
+  throw Error('unexpected route');
+ };
+ dom.window.CHRDKPrivateForumStage.start(send);
+ d.querySelector('#binding-name').value='Alice'; d.querySelector('#binding-code').value='C'.repeat(32);
+ d.querySelector('#binding-password').value='fake-password'; d.querySelector('#binding-confirm').value='not-the-same';
+ submit(dom,d.querySelector('#binding-form')); assert.equal(bindCalls,0); assert.equal(d.querySelector('#binding-password').value,'');
+ d.querySelector('#binding-code').value='C'.repeat(32); d.querySelector('#binding-password').value='fake-password'; d.querySelector('#binding-confirm').value='fake-password';
+ submit(dom,d.querySelector('#binding-form')); submit(dom,d.querySelector('#binding-form'));
+ assert.equal(bindCalls,1); assert.equal(d.querySelector('#binding-fields').disabled,true);
+ release(response({ok:false},false));
+ await waitFor(()=>d.querySelector('#binding-status').textContent.includes('Не удалось подтвердить'));
+ assert.match(d.querySelector('#binding-status').textContent,/Попробуйте войти/);
+ assert.equal(d.querySelector('#binding-fields').disabled,false); assert.equal(d.querySelector('#composer').hidden,true);
+ assert.doesNotMatch(d.body.textContent,/fake-password|CCCCCCCCCCCC/); dom.window.close();
+});
+
+test('binding and login forms do not navigate even when staging is not activated',()=>{
+ for(const url of ['https://staging.invalid/','https://chrdk.space/']) {
+  const dom=create(url),d=dom.window.document;
+  for(const id of ['#binding-form','#login-form']) {
+   const event=new dom.window.Event('submit',{bubbles:true,cancelable:true});
+   assert.equal(d.querySelector(id).dispatchEvent(event),false);
+  }
+  assert.equal(d.querySelector('#binding-fields').disabled,true); assert.equal(d.querySelector('#login-fields').disabled,true);
+  dom.window.close();
+ }
 });

@@ -3,6 +3,8 @@
 // The test harness injects a fake transport on staging.invalid; there is deliberately
 // no production activation switch and no default network transport.
 (() => {
+  // Even accidental enabling cannot submit a form via normal browser navigation.
+  document.querySelectorAll('form').forEach(form => form.addEventListener('submit', event => event.preventDefault()));
   let started = false;
   const categories = Object.freeze({DISCUSSION:'Обсуждения', QUESTIONS:'Вопросы', IDEAS:'Идеи', BUILDS:'Постройки', COMPLAINTS:'Жалобы'});
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -19,6 +21,7 @@
     let user = null, busy = false, currentPage = 1, pages = 1, requestId = 0;
     function controls() {
       loginFields.disabled = busy || !!user;
+      el('binding-fields').disabled = busy || !!user;
       signed.hidden = !user; composer.hidden = !user; feedback.hidden = !user;
       el('feedback-fields').disabled = busy || !user; el('feedback-refresh').disabled = busy || !user;
       feedbackList.querySelectorAll('button, textarea, select').forEach(node => { node.disabled = busy || !user; });
@@ -34,7 +37,7 @@
       return response.json();
     }
     async function post(route, data, csrf) {
-      const endpoints = {login:'/api-private.php?route=login',session:'/api-private.php?route=session',logout:'/api-private.php?route=logout',forum:'/api-private.php?route=forum',feedback:'/api-private.php?route=feedback'};
+      const endpoints = {bind:'/api-private.php?route=bind',login:'/api-private.php?route=login',session:'/api-private.php?route=session',logout:'/api-private.php?route=logout',forum:'/api-private.php?route=forum',feedback:'/api-private.php?route=feedback'};
       if (!Object.hasOwn(endpoints,route)) throw new Error('invalid route');
       const headers = {'Accept':'application/json','Content-Type':'application/json'};
       if (csrf) headers['X-CSRF-Token'] = csrf;
@@ -52,19 +55,40 @@
       busy = true; controls();
       try { await work(); } finally { busy = false; controls(); }
     }
+    el('binding-form').addEventListener('submit', event => {
+      event.preventDefault();
+      if (busy || user) return;
+      const name=el('binding-name').value, code=el('binding-code').value;
+      const password=el('binding-password').value, confirm=el('binding-confirm').value;
+      el('binding-code').value=''; el('binding-password').value=''; el('binding-confirm').value='';
+      if (!/^[A-Za-z0-9_]{1,16}$/.test(name) || !/^[A-Za-z0-9_-]{32}$/.test(code)
+          || password.length<12 || password.length>128 || password!==confirm) {
+        el('binding-status').textContent='Проверьте ник, код и совпадение паролей сайта.'; return;
+      }
+      void operation(async () => {
+        el('binding-status').textContent='Проверяем привязку…';
+        try {
+          await post('bind',{name,code,password},null);
+          el('login-name').value=name;
+          el('binding-status').textContent='Аккаунт привязан. Теперь войдите с паролем сайта.';
+        } catch {
+          el('binding-status').textContent='Не удалось подтвердить привязку. Попробуйте войти; если не получится, получите новый код.';
+        }
+      });
+    });
     login.addEventListener('submit', event => {
       event.preventDefault();
       if (busy || user) return;
-      const name=el('login-name').value, password=el('login-password').value, totp=el('login-totp').value, remember=el('remember').checked;
-      el('login-password').value=''; el('login-totp').value='';
-      if (!/^[A-Za-z0-9_]{1,16}$/.test(name) || !password || password.length>1024 || !(totp==='' || /^[0-9]{6}$/.test(totp))) {
-        accountStatus.textContent='Проверьте ник, пароль и код.'; return;
+      const name=el('login-name').value, password=el('login-password').value, remember=el('remember').checked;
+      el('login-password').value='';
+      if (!/^[A-Za-z0-9_]{1,16}$/.test(name) || password.length<12 || password.length>128) {
+        accountStatus.textContent='Проверьте ник и пароль сайта.'; return;
       }
       void operation(async () => {
         accountStatus.textContent='Проверяем вход…';
         let issuedCsrf = null;
         try {
-          const data=await post('login',{name,password,totp,remember},null);
+          const data=await post('login',{name,password,totp:'',remember},null);
           if (typeof data.csrf !== 'string' || !token.test(data.csrf)) throw new Error('invalid response');
           issuedCsrf=data.csrf;
           await restore();
