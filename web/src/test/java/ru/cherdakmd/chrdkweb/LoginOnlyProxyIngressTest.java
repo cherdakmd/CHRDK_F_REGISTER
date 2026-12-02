@@ -43,6 +43,40 @@ class LoginOnlyProxyIngressTest {
     private static String json(String response,String field) {
         return JsonParser.parseString(response.substring(response.indexOf("\r\n\r\n")+4)).getAsJsonObject().get(field).getAsString();
     }
+    @Test void bindingRouteRequiresOptInAndPinnedProxyWithoutIssuingCookie() throws Exception {
+        var keyPath=dir.resolve("server-bind.p12"); var serverKeys=SecureTransportTest.makeKeys(keyPath);
+        var proxyKeys=SecureTransportTest.makeKeys(dir.resolve("proxy-bind.p12"));
+        var otherKeys=SecureTransportTest.makeKeys(dir.resolve("other-bind.p12"));
+        var trust=SecureTransportTest.trust((X509Certificate)serverKeys.getCertificate("test"));
+        var proxy=(X509Certificate)proxyKeys.getCertificate("test");
+        var listener=SecureTransport.bindProxyTest(InetAddress.getLoopbackAddress(),0,keyPath,SecureTransportTest.PASS,"site.example.test",trust,proxy);
+        var policy=new WebOriginPolicy("https://site.example.test");
+        var consumed=new java.util.concurrent.atomic.AtomicBoolean(); var peer=new java.util.concurrent.atomic.AtomicReference<InetAddress>();
+        try(var sessions=new WebSessions(10,4); var admission=new LoginAdmission(2,100,5,20,100,Duration.ofMinutes(10));
+            var bindAdmission=new LoginAdmission(2,100,5,20,100,Duration.ofMinutes(10));
+            var server=new ReadOnlyHttpServer(listener,path -> null,
+                    new WebLoginApi(policy,admission,(name,password,totp,client,ttl) -> null,Duration.ofHours(1),Duration.ofHours(1)),
+                    new WebSessionApi(policy,sessions,p -> true),
+                    new SeparateWebsiteBindingApi(policy,bindAdmission,(name,code,password,client) -> {
+                        peer.set(client);
+                        return name.equals("Alice") && code.equals("A".repeat(32)) && password.equals("synthetic-site-password")
+                                && consumed.compareAndSet(false,true);
+                    }),proxy,5000,3000)) {
+            server.start(); int port=server.port(); var good=client(trust,proxyKeys);
+            String body="{\"name\":\"Alice\",\"code\":\""+"A".repeat(32)+"\",\"password\":\"synthetic-site-password\"}";
+            assertThrows(Exception.class,() -> request(client(trust,null),port,"POST","/api/auth/bind","",body));
+            assertThrows(Exception.class,() -> request(client(trust,otherKeys),port,"POST","/api/auth/bind","",body));
+            assertFalse(consumed.get());
+            var bound=request(good,port,"POST","/api/auth/bind","",body);
+            assertTrue(bound.startsWith("HTTP/1.1 200"),bound);
+            assertFalse(bound.toLowerCase(java.util.Locale.ROOT).contains("set-cookie:"));
+            assertFalse(bound.contains("synthetic-site-password"));
+            assertEquals("203.0.113.8",peer.get().getHostAddress());
+            assertTrue(request(good,port,"POST","/api/auth/bind","",body).startsWith("HTTP/1.1 403"));
+            assertTrue(request(good,port,"POST","/api/forum/actions","","{}").startsWith("HTTP/1.1 405"));
+            assertTrue(request(good,port,"POST","/api/feedback/actions","","{}").startsWith("HTTP/1.1 405"));
+        }
+    }
     @Test void loginSessionAndLogoutWorkWithoutEnablingAnyForumOrFeedbackWrite() throws Exception {
         var keyPath=dir.resolve("server.p12"); var serverKeys=SecureTransportTest.makeKeys(keyPath);
         var proxyKeys=SecureTransportTest.makeKeys(dir.resolve("proxy.p12"));
@@ -66,6 +100,7 @@ class LoginOnlyProxyIngressTest {
             String cookie=header(login,"Set-Cookie").split(";",2)[0], csrf=json(login,"csrf");
             String who=request(good,port,"POST","/api/auth/session","Cookie: "+cookie+"\r\n","{}");
             assertTrue(who.startsWith("HTTP/1.1 200"),who); assertEquals("Alice",json(who,"name"));
+            assertTrue(request(good,port,"POST","/api/auth/bind","","{}").startsWith("HTTP/1.1 405"));
             assertTrue(request(good,port,"POST","/api/forum/actions","Cookie: "+cookie+"\r\nX-CSRF-Token: "+csrf+"\r\n","{}").startsWith("HTTP/1.1 405"));
             assertTrue(request(good,port,"POST","/api/feedback/actions","Cookie: "+cookie+"\r\nX-CSRF-Token: "+csrf+"\r\n","{}").startsWith("HTTP/1.1 405"));
             assertTrue(request(good,port,"POST","/api/auth/logout","Cookie: "+cookie+"\r\n","{}").startsWith("HTTP/1.1 403"));

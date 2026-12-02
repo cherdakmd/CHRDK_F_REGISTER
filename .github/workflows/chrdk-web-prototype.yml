@@ -58,6 +58,8 @@ jobs:
               root = ET.parse(path).getroot()
               if int(root.get('tests', 0)) < 1 or any(int(root.get(key, 0)) for key in ('skipped','failures','errors')):
                   raise SystemExit(f'Missing/failed tests: {path}')
+          bind_ingress=ET.parse(Path('web/build/test-results/test/TEST-ru.cherdakmd.chrdkweb.LoginOnlyProxyIngressTest.xml')).getroot()
+          if int(bind_ingress.get('tests',0)) < 2: raise SystemExit('Missing binding ingress test')
           setup=ET.parse(Path('web/build/test-results/test/TEST-ru.cherdakmd.chrdkweb.setup.WebCredentialSetupTest.xml')).getroot()
           if int(setup.get('tests',0)) < 2 or any(int(setup.get(key,0)) for key in ('skipped','failures','errors')):
               raise SystemExit('Missing/failed web setup credential tests')

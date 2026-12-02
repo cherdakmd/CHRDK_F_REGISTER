@@ -6,8 +6,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-/** Synthetic binding adapter only; not wired to an HTTP listener or included in a plugin. */
+/** Opt-in adapter only; no production Core gate or WebPlugin registration exists. */
 final class SeparateWebsiteBindingApi {
+    static final int MAX_BODY=4096;
     private final WebOriginPolicy origin;
     private final LoginAdmission admission;
     private final BindingGate gate;
@@ -21,7 +22,7 @@ final class SeparateWebsiteBindingApi {
     }
     Result post(Request request) {
         if (request==null || !origin.permits(request.secureTransport(),request.origins())) return denied();
-        if (!"application/json".equalsIgnoreCase(request.contentType()) || request.body()==null || request.body().length>4096)
+        if (!"application/json".equalsIgnoreCase(request.contentType()) || request.body()==null || request.body().length>MAX_BODY)
             return bad();
         Map<String,Object> fields;
         try { fields=ForumActionApi.parse(request.body()); } catch (Exception invalid) { return bad(); }

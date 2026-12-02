@@ -39,6 +39,7 @@ final class ReadOnlyHttpServer implements AutoCloseable {
     private final Function<String, Response> router;
     private final ForumActionApi forumActions;
     private final WebLoginApi loginApi;
+    private final SeparateWebsiteBindingApi bindingApi;
     private final WebSessionApi sessionApi;
     private final FeedbackActionApi feedbackApi;
     private final byte[] proxyPin;
@@ -102,6 +103,24 @@ final class ReadOnlyHttpServer implements AutoCloseable {
         this(listener,router,null,java.util.Objects.requireNonNull(loginApi),java.util.Objects.requireNonNull(sessionApi),null,
                 lifetimeMillis,idleTimeoutMillis,java.util.Objects.requireNonNull(proxyCertificate).getEncoded());
     }
+    /** Experimental bind/login ingress; never installed by WebPlugin. Requires pinned mTLS. */
+    ReadOnlyHttpServer(javax.net.ssl.SSLServerSocket listener, Function<String, Response> router,
+                       WebLoginApi loginApi,WebSessionApi sessionApi,SeparateWebsiteBindingApi bindingApi,
+                       java.security.cert.X509Certificate proxyCertificate,long lifetimeMillis,int idleTimeoutMillis)
+            throws java.security.cert.CertificateEncodingException {
+        this(listener,router,null,java.util.Objects.requireNonNull(loginApi),java.util.Objects.requireNonNull(sessionApi),null,
+                lifetimeMillis,idleTimeoutMillis,java.util.Objects.requireNonNull(proxyCertificate).getEncoded(),
+                java.util.Objects.requireNonNull(bindingApi));
+    }
+    /** Experimental bind and forum ingress; never installed by WebPlugin. Requires pinned mTLS. */
+    ReadOnlyHttpServer(javax.net.ssl.SSLServerSocket listener, Function<String, Response> router,
+                       ForumActionApi forumActions,WebLoginApi loginApi,WebSessionApi sessionApi,SeparateWebsiteBindingApi bindingApi,
+                       java.security.cert.X509Certificate proxyCertificate,long lifetimeMillis,int idleTimeoutMillis)
+            throws java.security.cert.CertificateEncodingException {
+        this(listener,router,java.util.Objects.requireNonNull(forumActions),java.util.Objects.requireNonNull(loginApi),
+                java.util.Objects.requireNonNull(sessionApi),null,lifetimeMillis,idleTimeoutMillis,
+                java.util.Objects.requireNonNull(proxyCertificate).getEncoded(),java.util.Objects.requireNonNull(bindingApi));
+    }
     /** Isolated mTLS proxy experiment. The socket must require a pinned client certificate. */
     ReadOnlyHttpServer(javax.net.ssl.SSLServerSocket listener, Function<String, Response> router,
                        ForumActionApi forumActions,WebLoginApi loginApi,WebSessionApi sessionApi,FeedbackActionApi feedbackApi,
@@ -114,6 +133,13 @@ final class ReadOnlyHttpServer implements AutoCloseable {
         this(boundListener,router,forumActions,loginApi,sessionApi,feedbackApi,lifetimeMillis,idleTimeoutMillis,null);
     }
     private ReadOnlyHttpServer(ServerSocket boundListener, Function<String, Response> router, ForumActionApi forumActions, WebLoginApi loginApi, WebSessionApi sessionApi, FeedbackActionApi feedbackApi, long lifetimeMillis, int idleTimeoutMillis,byte[] proxyPin) {
+        this(boundListener,router,forumActions,loginApi,sessionApi,feedbackApi,lifetimeMillis,idleTimeoutMillis,proxyPin,null);
+    }
+    private ReadOnlyHttpServer(ServerSocket boundListener, Function<String, Response> router, ForumActionApi forumActions, WebLoginApi loginApi, WebSessionApi sessionApi, FeedbackActionApi feedbackApi, long lifetimeMillis, int idleTimeoutMillis,byte[] proxyPin, SeparateWebsiteBindingApi bindingApi) {
+        if (bindingApi!=null && proxyPin==null) {
+            if (boundListener!=null) try { boundListener.close(); } catch (IOException ignored) { }
+            throw new IllegalArgumentException("Binding requires pinned mutual TLS");
+        }
         if (proxyPin!=null && (!(boundListener instanceof javax.net.ssl.SSLServerSocket tls) || !tls.getNeedClientAuth())) {
             if (boundListener!=null) try { boundListener.close(); } catch (IOException ignored) { }
             throw new IllegalArgumentException("Proxy requires mutual TLS");
@@ -131,6 +157,7 @@ final class ReadOnlyHttpServer implements AutoCloseable {
         this.router=router;
         this.forumActions=forumActions;
         this.loginApi=loginApi;
+        this.bindingApi=bindingApi;
         this.sessionApi=sessionApi;
         this.feedbackApi=feedbackApi;
         this.proxyPin=proxyPin==null ? null : proxyPin.clone();
@@ -180,10 +207,11 @@ final class ReadOnlyHttpServer implements AutoCloseable {
             if (request.length!=3 || !request[2].equals("HTTP/1.1") && !request[2].equals("HTTP/1.0") || !request[1].startsWith("/") || request[1].startsWith("//") || request[1].indexOf('#')>=0 || request[1].length()>2048) { write(socket,error(400,"Bad request")); return; }
             boolean forumPost=request[0].equals("POST") && forumActions!=null && request[1].equals("/api/forum/actions");
             boolean loginPost=request[0].equals("POST") && loginApi!=null && request[1].equals("/api/auth/login");
+            boolean bindingPost=request[0].equals("POST") && bindingApi!=null && request[1].equals("/api/auth/bind");
             boolean sessionPost=request[0].equals("POST") && sessionApi!=null
                     && (request[1].equals("/api/auth/session") || request[1].equals("/api/auth/logout"));
             boolean feedbackPost=request[0].equals("POST") && feedbackApi!=null && request[1].equals("/api/feedback/actions");
-            boolean post=forumPost || loginPost || sessionPost || feedbackPost;
+            boolean post=forumPost || loginPost || bindingPost || sessionPost || feedbackPost;
             if (!request[0].equals("GET") && !post) { write(socket,error(405,"Method not allowed")); return; }
             if (post && (!(socket instanceof javax.net.ssl.SSLSocket) || !request[2].equals("HTTP/1.1"))) { write(socket,error(403,"Forbidden")); return; }
             Map<String,String> headers=new java.util.HashMap<>();
@@ -214,7 +242,7 @@ final class ReadOnlyHttpServer implements AutoCloseable {
             // One canonical length, no chunking/compression; read only within the configured deadline.
             if (length == null || !length.matches("[1-9][0-9]{0,4}")) { write(socket,error(400,"Bad request")); return; }
             int size=Integer.parseInt(length);
-            if (size>(loginPost ? WebLoginApi.MAX_BODY : sessionPost ? WebSessionApi.MAX_BODY : ForumActionApi.MAX_BODY)) { write(socket,error(400,"Bad request")); return; }
+            if (size>(loginPost ? WebLoginApi.MAX_BODY : bindingPost ? SeparateWebsiteBindingApi.MAX_BODY : sessionPost ? WebSessionApi.MAX_BODY : ForumActionApi.MAX_BODY)) { write(socket,error(400,"Bad request")); return; }
             byte[] body=socket.getInputStream().readNBytes(size);
             if (body.length!=size) { write(socket,error(400,"Bad request")); return; }
             try {
@@ -223,7 +251,10 @@ final class ReadOnlyHttpServer implements AutoCloseable {
                 if (proxyPin!=null && !limits.allowProxyClient(peer.getHostAddress())) {
                     write(socket,new Response(429,"application/json; charset=utf-8","{\"ok\":false}".getBytes(StandardCharsets.UTF_8))); return;
                 }
-                if (loginPost) {
+                if (bindingPost) {
+                    var result=bindingApi.post(new SeparateWebsiteBindingApi.Request(true,headerValues(headers,"origin"),headers.get("content-type"),body,peer));
+                    write(socket,new Response(result.status(),"application/json; charset=utf-8",result.json().getBytes(StandardCharsets.UTF_8)));
+                } else if (loginPost) {
                     var result=loginApi.post(new WebLoginApi.Request(true,headerValues(headers,"origin"),headers.get("content-type"),body,peer));
                     write(socket,new Response(result.status(),"application/json; charset=utf-8",result.json().getBytes(StandardCharsets.UTF_8),result.setCookie()));
                 } else if (sessionPost) {
