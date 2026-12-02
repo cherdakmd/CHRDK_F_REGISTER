@@ -74,10 +74,28 @@ def exercise(port,server_cert,client_cert,client_key):
                 raise RuntimeError('Public proxy unexpectedly served a website')
             if not raw(context,b'POST /api/auth/login HTTP/1.1\r\n'+headers).startswith(b'HTTP/1.1 405'):
                 raise RuntimeError('Public proxy unexpectedly enabled login')
+            if not raw(context,b'GET /api/news HTTP/1.1\r\nHost: site.example.test\r\n\r\n').startswith(b'HTTP/1.1 403'):
+                raise RuntimeError('Proxy accepted a request without the authenticated visitor address')
+            try:
+                with socket.create_connection((address,port),timeout=5) as sock:
+                    with context.wrap_socket(sock,server_hostname='wrong.example.test'):
+                        raise RuntimeError('Incorrect server hostname was accepted')
+            except ssl.SSLCertVerificationError:
+                pass
+            other_cert=front/'foreign.pem'; other_key=front/'foreign.key'
+            subprocess.run(['openssl','req','-x509','-newkey','rsa:2048','-nodes',
+                            '-keyout',str(other_key),'-out',str(other_cert),'-days','1',
+                            '-subj','/CN=Foreign Synthetic Proxy','-addext','extendedKeyUsage=clientAuth'],
+                           check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            foreign=ssl.create_default_context(cafile=str(server_cert)); foreign.load_cert_chain(str(other_cert),str(other_key))
+            try:
+                result=raw(foreign,b'GET /api/news HTTP/1.1\r\n'+headers)
+                if result.startswith(b'HTTP/'): raise RuntimeError('Foreign client certificate was accepted')
+            except (ssl.SSLError,ConnectionError,OSError): pass
             refused=False
             try:
                 no_client=ssl.create_default_context(cafile=str(server_cert))
-                refused=not raw(no_client,b'GET /api/news HTTP/1.1\r\n'+headers).startswith(b'HTTP/1.1 200')
+                refused=not raw(no_client,b'GET /api/news HTTP/1.1\r\n'+headers).startswith(b'HTTP/')
             except (ssl.SSLError,ConnectionError,OSError): refused=True
             if not refused: raise RuntimeError('Connection without the pinned proxy certificate was accepted')
             refused=False
