@@ -65,6 +65,28 @@ class LocalCoreWebRuntimeIntegrationTest {
             }
         }
     }
+    @Test void localForumRefusesMissingModerationStorageWithoutBlockingLogin() throws Exception {
+        Path key=root.resolve("missing-moderation.p12"); var keys=keys(key); var trust=KeyStore.getInstance(KeyStore.getDefaultType());
+        trust.load(null,null); trust.setCertificateEntry("test",(X509Certificate)keys.getCertificate("test"));
+        var tm=TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()); tm.init(trust);
+        var client=SSLContext.getInstance("TLS"); client.init(null,tm.getTrustManagers(),null);
+        try (var core=new LocalCoreFixture(root,UUID.randomUUID(),false);
+             var store=new CommunityStore(root.resolve("community"));
+             var runtime=new LocalWebRuntime(core.gateway(),store,ORIGIN)) {
+            core.ban(false);
+            var listener=SecureTransport.bind(InetAddress.getLoopbackAddress(),0,key,PASS,HOST,trust);
+            try (var server=new ReadOnlyHttpServer(listener,target -> null,runtime.forum,runtime.login,runtime.session,runtime.feedback,8000,5000)) {
+                server.start(); int port=server.port();
+                var response=signIn(client,port,"secret"); assertTrue(response.startsWith("HTTP/1.1 200"));
+                Cookie session=cookie(response);
+                java.nio.file.Files.delete(root.resolve("moderation/moderation.json"));
+                String topic="{\"action\":\"create\",\"category\":\"IDEAS\",\"title\":\"Missing state\",\"body\":\"Hello\"}";
+                assertTrue(send(client,port,raw("/api/forum/actions",topic,session)).startsWith("HTTP/1.1 403"));
+                assertFalse(store.publicJson().contains("Missing state"));
+            }
+        }
+    }
+
     @Test void totpReplayIsRejectedAfterRestartByTheInstalledAdapter() throws Exception {
         Path key=root.resolve("totp.p12"); var keys=keys(key); var trust=KeyStore.getInstance(KeyStore.getDefaultType());
         trust.load(null,null); trust.setCertificateEntry("test",(X509Certificate)keys.getCertificate("test"));
