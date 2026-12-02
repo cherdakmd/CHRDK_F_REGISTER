@@ -40,7 +40,7 @@ jobs:
               raise SystemExit(f'Expected one Core JAR, found {len(jars)}')
           with ZipFile(jars[0]) as jar:
               names=jar.namelist()
-              forbidden=('ExperimentalGameLinkCodeCommand', 'GameBoundSeparateWebsiteTestGateway', 'ExperimentalWebsiteCredentialJournal', 'ExperimentalWebsiteCredentialWriter', 'ExperimentalWebsiteCredentialCrash', 'ExperimentalWebsiteCoreWriteIntegrationTest', 'ExperimentalSeparateWebsiteCredentials', 'SeparateWebsitePasswordTestGateway', 'WebsitePasswordCoreTestGateway', 'WebCoreTestBridge', 'WebCoreIntegrationTest', 'GlobalChatTestBridge', 'GlobalChatIntegrationTest', 'ru/cherdakmd/chrdkweb/')
+              forbidden=('ExperimentalGameLinkCodeCommand', 'GameBoundSeparateWebsiteTestGateway', 'ExperimentalWebsiteCredentialJournal', 'ExperimentalWebsiteCredentialWriter', 'ExperimentalWebsiteCredentialCrash', 'ExperimentalWebsiteRecovery', 'ExperimentalWebsiteCoreWriteIntegrationTest', 'ExperimentalSeparateWebsiteCredentials', 'SeparateWebsitePasswordTestGateway', 'WebsitePasswordCoreTestGateway', 'WebCoreTestBridge', 'WebCoreIntegrationTest', 'GlobalChatTestBridge', 'GlobalChatIntegrationTest', 'ru/cherdakmd/chrdkweb/')
               if any(any(part in name for part in forbidden) for name in names):
                   raise SystemExit('Test harness or web classes found in Core JAR')
               if 'ru/cherdakmd/chrdkregister/RegistrationStore.class' not in names:
@@ -87,7 +87,7 @@ jobs:
           if int(game_binding.get('tests','0')) < 1 or any(int(game_binding.get(k,'0')) for k in ('failures','errors','skipped')):
               raise SystemExit('Invalid separate website game binding integration report')
           credential_journal=ET.parse(Path('build/test-results/webCoreIntegrationTest/TEST-ru.cherdakmd.chrdkregister.ExperimentalWebsiteCredentialJournalTest.xml')).getroot()
-          if int(credential_journal.get('tests','0')) < 10 or any(int(credential_journal.get(k,'0')) for k in ('failures','errors','skipped')):
+          if int(credential_journal.get('tests','0')) < 11 or any(int(credential_journal.get(k,'0')) for k in ('failures','errors','skipped')):
               raise SystemExit('Invalid separate website credential journal report')
           writer=ET.parse(Path('build/test-results/webCoreIntegrationTest/TEST-ru.cherdakmd.chrdkregister.ExperimentalWebsiteCredentialWriterTest.xml')).getroot()
           if int(writer.get('tests','0')) < 7 or any(int(writer.get(k,'0')) for k in ('failures','errors','skipped')):
@@ -95,6 +95,9 @@ jobs:
           crash=ET.parse(Path('build/test-results/webCoreIntegrationTest/TEST-ru.cherdakmd.chrdkregister.ExperimentalWebsiteCredentialCrashIntegrationTest.xml')).getroot()
           if int(crash.get('tests','0')) < 2 or any(int(crash.get(k,'0')) for k in ('failures','errors','skipped')):
               raise SystemExit('Invalid experimental credential crash report')
+          recovery=ET.parse(Path('build/test-results/webCoreIntegrationTest/TEST-ru.cherdakmd.chrdkregister.ExperimentalWebsiteRecoveryIntegrationTest.xml')).getroot()
+          if int(recovery.get('tests','0')) < 5 or any(int(recovery.get(k,'0')) for k in ('failures','errors','skipped')):
+              raise SystemExit('Invalid experimental credential recovery report')
           core_write=ET.parse(Path('build/test-results/webCoreIntegrationTest/TEST-ru.cherdakmd.chrdkregister.ExperimentalWebsiteCoreWriteIntegrationTest.xml')).getroot()
           if int(core_write.get('tests','0')) < 4 or any(int(core_write.get(k,'0')) for k in ('failures','errors','skipped')):
               raise SystemExit('Invalid experimental Core credential writer report')
@@ -105,7 +108,7 @@ jobs:
           if int(binding_api.get('tests','0')) < 2 or any(int(binding_api.get(k,'0')) for k in ('failures','errors','skipped')):
               raise SystemExit('Invalid separate website binding API report')
           game_forum=ET.parse(Path('build/test-results/webCoreIntegrationTest/TEST-ru.cherdakmd.chrdkweb.GameBoundWebsiteForumIntegrationTest.xml')).getroot()
-          if int(game_forum.get('tests','0')) < 1 or any(int(game_forum.get(k,'0')) for k in ('failures','errors','skipped')):
+          if int(game_forum.get('tests','0')) < 2 or any(int(game_forum.get(k,'0')) for k in ('failures','errors','skipped')):
               raise SystemExit('Invalid game-bound website forum report')
           separate_forum=ET.parse(Path('build/test-results/webCoreIntegrationTest/TEST-ru.cherdakmd.chrdkweb.SeparateWebsiteForumIntegrationTest.xml')).getroot()
           if int(separate_forum.get('tests','0')) < 2 or any(int(separate_forum.get(k,'0')) for k in ('failures','errors','skipped')):

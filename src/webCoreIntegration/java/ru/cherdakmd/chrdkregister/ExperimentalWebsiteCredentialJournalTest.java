@@ -141,4 +141,16 @@ class ExperimentalWebsiteCredentialJournalTest {
         assertThrows(java.io.IOException.class,() -> ExperimentalWebsiteCredentialJournal.openExisting(root));
     }
 
+    @Test void unexpectedRecoveryMarkerPoisonsRunningJournalAndBlocksOpen() throws Exception {
+        Path marker=root.resolve("website-recovery.pending");
+        try (var journal=ExperimentalWebsiteCredentialJournal.createNew(root)) {
+            journal.put(UUID.randomUUID(),"Alice",WebsitePasswordHasher.hash("separate-website-password"));
+            Files.writeString(marker,"unexpected");
+            assertThrows(java.io.IOException.class,journal::snapshot);
+            assertThrows(java.io.IOException.class,() -> ExperimentalWebsiteCredentialJournal.openExisting(root));
+            Files.delete(marker);
+            assertThrows(java.io.IOException.class,journal::snapshot);
+        }
+    }
+
 }

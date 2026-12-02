@@ -28,11 +28,12 @@ final class ExperimentalWebsiteCredentialJournal implements AutoCloseable {
     private static final String HEADER="CHRDK-WEBSITE-CREDENTIALS-TEST-2\n";
     private static final int MAX_BYTES=4*1024*1024;
     private static final byte[] PENDING="CHRDK-WEBSITE-WRITE-TEST-1\n".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] RECOVER="CHRDK-WEBSITE-REVOKE-ALL-TEST-1\n".getBytes(StandardCharsets.US_ASCII);
     private static final String HASH_FORMAT="website_pbkdf2_sha256\\$600000\\$[A-Za-z0-9_-]{22}\\$[A-Za-z0-9_-]{43}";
     record Entry(UUID accountId,String name,String hash) {
         @Override public String toString() { return "WebsiteCredentialEntry[redacted]"; }
     }
-    private final Path file,pendingFile;
+    private final Path file,pendingFile,recoveryFile;
     private final Object fileKey;
     private final FileChannel channel;
     private final FileLock lock;
@@ -54,8 +55,10 @@ final class ExperimentalWebsiteCredentialJournal implements AutoCloseable {
         if (!Files.isDirectory(dir,LinkOption.NOFOLLOW_LINKS)) throw new IOException("Credential directory unavailable");
         restrict(dir,true);
         file=dir.resolve("website-credentials.log"); pendingFile=dir.resolve("website-write.pending");
+        recoveryFile=dir.resolve("website-recovery.pending");
         FileChannel opened=null; FileLock acquired=null;
         try {
+            requireAbsent(recoveryFile);
             if (create) {
                 try { Files.createFile(file,PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------"))); }
                 catch (UnsupportedOperationException ignored) { Files.createFile(file); }
@@ -70,7 +73,7 @@ final class ExperimentalWebsiteCredentialJournal implements AutoCloseable {
             restrict(file,false);
             try { acquired=opened.tryLock(); } catch (OverlappingFileLockException e) { throw new IOException("Credential journal already open",e); }
             if (acquired==null) throw new IOException("Credential journal already open");
-            requireNoPendingMarker();
+            requireAbsent(recoveryFile); requireNoPendingMarker();
             if (create) {
                 writeFully(opened,ByteBuffer.wrap(HEADER.getBytes(StandardCharsets.US_ASCII)));
                 opened.force(true);
@@ -130,12 +133,13 @@ final class ExperimentalWebsiteCredentialJournal implements AutoCloseable {
             throw new IOException("Cannot finish test credential write",error);
         }
     }
-    private void requireNoPendingMarker() throws IOException {
+    private static void requireAbsent(Path path) throws IOException {
         try {
-            Files.readAttributes(pendingFile,java.nio.file.attribute.BasicFileAttributes.class,LinkOption.NOFOLLOW_LINKS);
-            throw new IOException("Unfinished test credential write requires review");
+            Files.readAttributes(path,java.nio.file.attribute.BasicFileAttributes.class,LinkOption.NOFOLLOW_LINKS);
+            throw new IOException("Unfinished test credential operation requires review");
         } catch (java.nio.file.NoSuchFileException absent) { /* only a proven absent path permits open */ }
     }
+    private void requireNoPendingMarker() throws IOException { requireAbsent(pendingFile); }
     private void verifyPendingMarker() throws IOException {
         var attrs=Files.readAttributes(pendingFile,java.nio.file.attribute.BasicFileAttributes.class,LinkOption.NOFOLLOW_LINKS);
         if (!attrs.isRegularFile() || pendingKey==null || !pendingKey.equals(attrs.fileKey()) || attrs.size()!=PENDING.length)
@@ -200,12 +204,86 @@ final class ExperimentalWebsiteCredentialJournal implements AutoCloseable {
             var attrs=Files.readAttributes(file,java.nio.file.attribute.BasicFileAttributes.class,LinkOption.NOFOLLOW_LINKS);
             if (!attrs.isRegularFile() || !fileKey.equals(attrs.fileKey()) || attrs.size()!=expectedSize || channel.size()!=expectedSize)
                 throw new IOException("Credential journal changed");
+            requireAbsent(recoveryFile);
             if (pending) verifyPendingMarker(); else requireNoPendingMarker();
         } catch (IOException | RuntimeException failure) {
             poisoned=true;
             if (failure instanceof IOException e) throw e;
             throw new IOException("Credential journal unavailable",failure);
         }
+    }
+    /**
+     * DESTRUCTIVE, test-only rehearsal: revoke ALL site credentials after an
+     * interrupted write or explicitly selected rollback. Only while every test
+     * service is stopped. No game, forum, backup or real server is touched.
+     * An interrupted reset remains guarded and can be repeated. Not a production
+     * recovery protocol: external rollback, marker loss and panel lifecycle are
+     * not protected. Never call this with real account data.
+     */
+    static void revokeAllForRecoveryTest(Path directory,java.util.function.Consumer<String> hook) throws IOException {
+        java.util.Objects.requireNonNull(hook);
+        Path dir=directory.toAbsolutePath().normalize();
+        if (!Files.isDirectory(dir,LinkOption.NOFOLLOW_LINKS)) throw new IOException("Test directory unavailable");
+        Path file=dir.resolve("website-credentials.log"), pending=dir.resolve("website-write.pending");
+        Path recovery=dir.resolve("website-recovery.pending");
+        var attrs=Files.readAttributes(file,java.nio.file.attribute.BasicFileAttributes.class,LinkOption.NOFOLLOW_LINKS);
+        if (!attrs.isRegularFile() || attrs.fileKey()==null) throw new IOException("Test journal identity unavailable");
+        try (var channel=FileChannel.open(file,StandardOpenOption.READ,StandardOpenOption.WRITE,LinkOption.NOFOLLOW_LINKS)) {
+            FileLock acquired;
+            try { acquired=channel.tryLock(); } catch (OverlappingFileLockException e) { throw new IOException("Test journal is in use",e); }
+            if (acquired==null) throw new IOException("Test journal is in use");
+            try (acquired) {
+                requireSameFile(file,attrs.fileKey());
+                boolean existing=existsNoFollow(recovery);
+                if (existsNoFollow(pending) && !Files.isRegularFile(pending,LinkOption.NOFOLLOW_LINKS))
+                    throw new IOException("Invalid pending test write");
+                if (existing) verifyRecoveryMarker(recovery);
+                else {
+                    // A fresh reset only accepts an existing test journal header.
+                    ByteBuffer header=ByteBuffer.allocate(HEADER.length()); channel.position(0);
+                    while (header.hasRemaining()) if (channel.read(header)<=0) throw new IOException("Invalid test journal header");
+                    if (!java.util.Arrays.equals(header.array(),HEADER.getBytes(StandardCharsets.US_ASCII)))
+                        throw new IOException("Invalid test journal header");
+                    try { Files.createFile(recovery,PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------"))); }
+                    catch (UnsupportedOperationException ignored) { Files.createFile(recovery); }
+                    try (var marker=FileChannel.open(recovery,StandardOpenOption.WRITE,LinkOption.NOFOLLOW_LINKS)) {
+                        writeFully(marker,ByteBuffer.wrap(RECOVER)); marker.force(true);
+                    }
+                    forceDirectory(dir); verifyRecoveryMarker(recovery);
+                }
+                hook.accept("guarded");
+                requireSameFile(file,attrs.fileKey()); verifyRecoveryMarker(recovery);
+                channel.truncate(0); hook.accept("truncated");
+                channel.position(0); writeFully(channel,ByteBuffer.wrap(HEADER.getBytes(StandardCharsets.US_ASCII)));
+                hook.accept("header-written"); channel.force(true); hook.accept("journal-forced");
+                requireSameFile(file,attrs.fileKey()); verifyRecoveryMarker(recovery);
+                if (existsNoFollow(pending)) {
+                    if (!Files.isRegularFile(pending,LinkOption.NOFOLLOW_LINKS)) throw new IOException("Invalid pending test write");
+                    Files.delete(pending); forceDirectory(dir);
+                }
+                hook.accept("write-marker-removed");
+                requireSameFile(file,attrs.fileKey()); verifyRecoveryMarker(recovery);
+                Files.delete(recovery); forceDirectory(dir); hook.accept("complete");
+            }
+        }
+    }
+    private static boolean existsNoFollow(Path path) throws IOException {
+        try { Files.readAttributes(path,java.nio.file.attribute.BasicFileAttributes.class,LinkOption.NOFOLLOW_LINKS); return true; }
+        catch (java.nio.file.NoSuchFileException absent) { return false; }
+    }
+    private static void requireSameFile(Path file,Object key) throws IOException {
+        var attrs=Files.readAttributes(file,java.nio.file.attribute.BasicFileAttributes.class,LinkOption.NOFOLLOW_LINKS);
+        if (!attrs.isRegularFile() || !key.equals(attrs.fileKey())) throw new IOException("Test journal changed");
+    }
+    private static void verifyRecoveryMarker(Path marker) throws IOException {
+        var attrs=Files.readAttributes(marker,java.nio.file.attribute.BasicFileAttributes.class,LinkOption.NOFOLLOW_LINKS);
+        if (!attrs.isRegularFile() || attrs.size()!=RECOVER.length) throw new IOException("Invalid test recovery marker");
+        try (var input=Files.newInputStream(marker,LinkOption.NOFOLLOW_LINKS)) {
+            if (!java.util.Arrays.equals(input.readNBytes(RECOVER.length+1),RECOVER)) throw new IOException("Invalid test recovery marker");
+        }
+    }
+    private static void forceDirectory(Path dir) throws IOException {
+        try (var parent=FileChannel.open(dir,StandardOpenOption.READ)) { parent.force(true); }
     }
     private static void writeFully(FileChannel channel,ByteBuffer bytes) throws IOException {
         while (bytes.hasRemaining()) if (channel.write(bytes)<=0) throw new IOException("Incomplete credential write");

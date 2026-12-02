@@ -49,4 +49,35 @@ class GameBoundWebsiteForumIntegrationTest {
             assertTrue(restored.publicJson().contains("Ответ после перезапуска"));
         }
     }
+    @Test void syntheticRecoveryRevokesSiteLoginsButPreservesGameAndForumForRebinding() throws Exception {
+        UUID gameId=UUID.randomUUID(); String topic,create="{\"action\":\"create\",\"category\":\"IDEAS\",\"title\":\"Тема до сбоя\",\"body\":\"Текст\"}";
+        WebLoginApi.Result oldSession;
+        try (var core=new GameBoundSeparateWebsiteTestGateway(root,gameId,false); var forum=new CommunityStore(root.resolve("forum"));
+             var runtime=new LocalWebRuntime(core,forum,ORIGIN)) {
+            assertTrue(core.simulateGameBinding("synthetic-old-website-password"));
+            oldSession=login(runtime,"synthetic-old-website-password"); assertEquals(200,oldSession.status());
+            var result=runtime.forum.post(request(oldSession,create)); assertEquals(200,result.status());
+            topic=JsonParser.parseString(result.json()).getAsJsonObject().get("id").getAsString();
+            assertThrows(java.io.IOException.class,() -> GameBoundSeparateWebsiteTestGateway.revokeAllForSyntheticRecovery(root));
+        }
+        GameBoundSeparateWebsiteTestGateway.revokeAllForSyntheticRecovery(root);
+        try (var core=new GameBoundSeparateWebsiteTestGateway(root,gameId,true); var forum=new CommunityStore(root.resolve("forum"));
+             var runtime=new LocalWebRuntime(core,forum,ORIGIN)) {
+            assertTrue(forum.publicJson().contains("Тема до сбоя"));
+            assertEquals(403,login(runtime,"synthetic-old-website-password").status());
+            String reply="{\"action\":\"reply\",\"topicId\":\""+topic+"\",\"body\":\"После новой привязки\"}";
+            assertEquals(403,runtime.forum.post(request(oldSession,reply)).status());
+            assertTrue(core.simulateGameBinding("synthetic-new-website-password"));
+            var logged=login(runtime,"synthetic-new-website-password"); assertEquals(200,logged.status());
+            assertEquals(200,runtime.forum.post(request(logged,reply)).status());
+            assertEquals(403,login(runtime,"synthetic-old-website-password").status());
+        }
+        try (var core=new GameBoundSeparateWebsiteTestGateway(root,gameId,true); var forum=new CommunityStore(root.resolve("forum"));
+             var runtime=new LocalWebRuntime(core,forum,ORIGIN)) {
+            assertTrue(forum.publicJson().contains("После новой привязки"));
+            assertEquals(403,login(runtime,"synthetic-old-website-password").status());
+            assertEquals(200,login(runtime,"synthetic-new-website-password").status());
+        }
+    }
+
 }

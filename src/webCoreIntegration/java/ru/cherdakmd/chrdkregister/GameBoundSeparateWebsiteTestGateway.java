@@ -63,6 +63,10 @@ public final class GameBoundSeparateWebsiteTestGateway implements CoreWebGateway
     }
     public boolean simulateGameBinding(String sitePassword) { return site.bind(simulateGameCode(),"Alice",sitePassword); }
     public boolean bindFromSite(String name,String code,String password) { return site.bind(code,name,password); }
+    /** Disposable fixtures only; callers must close Core and site first. */
+    public static void revokeAllForSyntheticRecovery(Path root) throws java.io.IOException {
+        ExperimentalWebsiteCredentialJournal.revokeAllForRecoveryTest(root.resolve("website"),phase -> { });
+    }
     public void resetGameAccount() { if (!store.resetPassword("Alice")) throw new AssertionError(); }
     public void setForumBanned(boolean banned) { synchronized (store) { forumBanned=banned; } }
     @Override public <T> T login(String name,String password,String totp,InetAddress peer,Function<Evidence,T> issue) {
