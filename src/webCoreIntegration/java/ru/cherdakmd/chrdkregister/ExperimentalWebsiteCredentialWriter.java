@@ -20,17 +20,20 @@ final class ExperimentalWebsiteCredentialWriter {
     private final Object identityMonitor;
     private final ExperimentalWebsiteCredentialJournal journal;
     private final ExecutorService worker;
-    private final Runnable beforeWrite;
+    private final Runnable beforeWrite,afterWrite;
     private State state=State.READY;
 
     ExperimentalWebsiteCredentialWriter(Object identityMonitor,ExperimentalWebsiteCredentialJournal journal) {
-        this(identityMonitor,journal,() -> { });
+        this(identityMonitor,journal,() -> { },() -> { });
     }
     // Isolated test hook; runs on the worker outside the Core monitor.
     ExperimentalWebsiteCredentialWriter(Object identityMonitor,ExperimentalWebsiteCredentialJournal journal,Runnable beforeWrite) {
+        this(identityMonitor,journal,beforeWrite,() -> { });
+    }
+    ExperimentalWebsiteCredentialWriter(Object identityMonitor,ExperimentalWebsiteCredentialJournal journal,Runnable beforeWrite,Runnable afterWrite) {
         this.identityMonitor=Objects.requireNonNull(identityMonitor);
         this.journal=Objects.requireNonNull(journal);
-        this.beforeWrite=Objects.requireNonNull(beforeWrite);
+        this.beforeWrite=Objects.requireNonNull(beforeWrite); this.afterWrite=Objects.requireNonNull(afterWrite);
         worker=Executors.newSingleThreadExecutor(task -> {
             Thread thread=new Thread(task,"synthetic-website-credential-writer");
             thread.setDaemon(true); return thread;
@@ -42,7 +45,7 @@ final class ExperimentalWebsiteCredentialWriter {
      * the test journal accepted and forced the record, not that Core authorized it.
      * Never call while holding the identity monitor or from the game thread.
      */
-    CompletableFuture<Void> tryWrite(UUID accountId,String name,String hash) {
+    java.util.concurrent.CompletionStage<Void> tryWrite(UUID accountId,String name,String hash) {
         if (Thread.holdsLock(identityMonitor)) throw new IllegalStateException("Core monitor must not be held");
         var result=new CompletableFuture<Void>();
         synchronized (this) {
@@ -52,8 +55,11 @@ final class ExperimentalWebsiteCredentialWriter {
                 worker.execute(() -> {
                     try {
                         if (Thread.holdsLock(identityMonitor)) throw new IllegalStateException("Core monitor held by writer");
+                        journal.beginPendingWrite();
                         beforeWrite.run();
-                        journal.put(accountId,name,hash);
+                        journal.putPending(accountId,name,hash);
+                        afterWrite.run();
+                        journal.finishPendingWrite();
                         synchronized (this) { if (state==State.WRITING) state=State.READY; }
                         result.complete(null);
                     } catch (Throwable failure) {
@@ -65,7 +71,7 @@ final class ExperimentalWebsiteCredentialWriter {
                 state=State.BROKEN; result.completeExceptionally(unavailable);
             }
         }
-        return result;
+        return result.minimalCompletionStage();
     }
 
     /**

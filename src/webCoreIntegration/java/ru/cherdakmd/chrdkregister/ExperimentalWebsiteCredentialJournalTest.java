@@ -68,4 +68,18 @@ class ExperimentalWebsiteCredentialJournalTest {
             assertThrows(java.io.IOException.class,journal::snapshot);
         }
     }
+    @Test void unexpectedPendingMarkerAlwaysBlocksReopenWithoutRepair() throws Exception {
+        try (var ignored=ExperimentalWebsiteCredentialJournal.createNew(root)) { }
+        Path marker=root.resolve("website-write.pending");
+        Files.writeString(marker,"invalid");
+        assertThrows(java.io.IOException.class,() -> ExperimentalWebsiteCredentialJournal.openExisting(root));
+        assertEquals("invalid",Files.readString(marker)); Files.delete(marker);
+        Files.createDirectory(marker);
+        assertThrows(java.io.IOException.class,() -> ExperimentalWebsiteCredentialJournal.openExisting(root));
+        assertTrue(Files.isDirectory(marker)); Files.delete(marker);
+        Files.createSymbolicLink(marker,root.resolve("missing-target"));
+        assertThrows(java.io.IOException.class,() -> ExperimentalWebsiteCredentialJournal.openExisting(root));
+        assertTrue(Files.isSymbolicLink(marker));
+    }
+
 }

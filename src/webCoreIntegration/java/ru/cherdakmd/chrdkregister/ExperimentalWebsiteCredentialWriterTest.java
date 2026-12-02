@@ -28,12 +28,16 @@ class ExperimentalWebsiteCredentialWriterTest {
                 var result=writer.tryWrite(id,"Alice",hash); assertNotNull(result); await(inWorker);
                 var game=pool.submit(() -> { synchronized(identity) { return true; } });
                 assertTrue(game.get(5,TimeUnit.SECONDS));
-                assertNull(writer.tryWrite(id,"Alice",hash)); assertFalse(result.isDone());
+                assertNull(writer.tryWrite(id,"Alice",hash)); assertFalse(result.toCompletableFuture().isDone());
+                var forged=result.toCompletableFuture(); forged.complete(null);
+                assertFalse(result.toCompletableFuture().isDone()); // callers cannot complete the writer's result
+                assertTrue(Files.exists(root.resolve("website-write.pending")));
                 synchronized(identity) { assertThrows(IllegalStateException.class,() -> writer.tryWrite(id,"Alice",hash)); }
-                proceed.countDown(); result.get(5,TimeUnit.SECONDS);
+                proceed.countDown(); result.toCompletableFuture().get(5,TimeUnit.SECONDS);
                 writer.shutdownAndAwait(5,TimeUnit.SECONDS);
                 assertNull(writer.tryWrite(id,"Alice",hash));
                 assertEquals(id,journal.snapshot().get("alice").accountId());
+                assertFalse(Files.exists(root.resolve("website-write.pending")));
             } finally { proceed.countDown(); writer.shutdownAndAwait(5,TimeUnit.SECONDS); }
         }
         assertFalse(Files.readString(root.resolve("website-credentials.log")).contains("separate-website-password"));
@@ -49,7 +53,7 @@ class ExperimentalWebsiteCredentialWriterTest {
             try {
                 Files.delete(root.resolve("website-credentials.log"));
                 var result=writer.tryWrite(id,"Alice",hash); assertNotNull(result);
-                assertThrows(ExecutionException.class,() -> result.get(5,TimeUnit.SECONDS));
+                assertThrows(ExecutionException.class,() -> result.toCompletableFuture().get(5,TimeUnit.SECONDS));
                 assertNull(writer.tryWrite(id,"Alice",hash));
             } finally { writer.shutdownAndAwait(5,TimeUnit.SECONDS); }
         }
@@ -64,8 +68,27 @@ class ExperimentalWebsiteCredentialWriterTest {
                 assertThrows(java.io.IOException.class,() -> writer.shutdownAndAwait(0,TimeUnit.MILLISECONDS));
                 assertNull(writer.tryWrite(id,"Alice",hash));
                 synchronized(identity) { assertThrows(IllegalStateException.class,() -> writer.shutdownAndAwait(0,TimeUnit.MILLISECONDS)); }
-                proceed.countDown(); result.get(5,TimeUnit.SECONDS);
+                proceed.countDown(); result.toCompletableFuture().get(5,TimeUnit.SECONDS);
             } finally { proceed.countDown(); writer.shutdownAndAwait(5,TimeUnit.SECONDS); }
         }
     }
+    @Test void interruptedWritesRemainBlockedOnReopenBeforeAndAfterJournalAppend() throws Exception {
+        String hash=WebsitePasswordHasher.hash("separate-website-password");
+        for (boolean afterAppend:new boolean[]{false,true}) {
+            Path dir=root.resolve(afterAppend ? "after" : "before");
+            try (var journal=ExperimentalWebsiteCredentialJournal.createNew(dir)) {
+                Runnable stop=() -> { throw new IllegalStateException("synthetic crash"); };
+                var writer=new ExperimentalWebsiteCredentialWriter(new Object(),journal,afterAppend ? () -> { } : stop,afterAppend ? stop : () -> { });
+                try {
+                    var result=writer.tryWrite(UUID.randomUUID(),"Alice",hash); assertNotNull(result);
+                    assertThrows(ExecutionException.class,() -> result.toCompletableFuture().get(5,TimeUnit.SECONDS));
+                    assertNull(writer.tryWrite(UUID.randomUUID(),"Bob",hash));
+                    assertTrue(Files.exists(dir.resolve("website-write.pending")));
+                } finally { writer.shutdownAndAwait(5,TimeUnit.SECONDS); }
+            }
+            assertThrows(java.io.IOException.class,() -> ExperimentalWebsiteCredentialJournal.openExisting(dir));
+            assertTrue(Files.exists(dir.resolve("website-write.pending"))); // no automatic repair
+        }
+    }
+
 }

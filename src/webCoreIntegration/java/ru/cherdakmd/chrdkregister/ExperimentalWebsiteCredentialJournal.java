@@ -31,13 +31,13 @@ final class ExperimentalWebsiteCredentialJournal implements AutoCloseable {
     record Entry(UUID accountId,String name,String hash) {
         @Override public String toString() { return "WebsiteCredentialEntry[redacted]"; }
     }
-    private final Path file;
+    private final Path file,pendingFile;
     private final FileChannel channel;
     private final FileLock lock;
     private final Map<String,Entry> entries=new HashMap<>();
     private long sequence,expectedSize;
     private String previous="0".repeat(64);
-    private boolean closed,poisoned;
+    private boolean closed,poisoned,pending;
 
     static ExperimentalWebsiteCredentialJournal createNew(Path directory) throws IOException {
         return new ExperimentalWebsiteCredentialJournal(directory,true);
@@ -50,7 +50,7 @@ final class ExperimentalWebsiteCredentialJournal implements AutoCloseable {
         if (create) Files.createDirectories(dir);
         if (!Files.isDirectory(dir,LinkOption.NOFOLLOW_LINKS)) throw new IOException("Credential directory unavailable");
         restrict(dir,true);
-        file=dir.resolve("website-credentials.log");
+        file=dir.resolve("website-credentials.log"); pendingFile=dir.resolve("website-write.pending");
         FileChannel opened=null; FileLock acquired=null;
         try {
             if (create) {
@@ -62,6 +62,7 @@ final class ExperimentalWebsiteCredentialJournal implements AutoCloseable {
             restrict(file,false);
             try { acquired=opened.tryLock(); } catch (OverlappingFileLockException e) { throw new IOException("Credential journal already open",e); }
             if (acquired==null) throw new IOException("Credential journal already open");
+            requireNoPendingMarker();
             if (create) {
                 writeFully(opened,ByteBuffer.wrap(HEADER.getBytes(StandardCharsets.US_ASCII)));
                 opened.force(true);
@@ -74,10 +75,59 @@ final class ExperimentalWebsiteCredentialJournal implements AutoCloseable {
             throw failure;
         }
     }
-    synchronized Map<String,Entry> snapshot() throws IOException { ensureUsable(); return Map.copyOf(entries); }
+    synchronized Map<String,Entry> snapshot() throws IOException {
+        ensureUsable(); if (pending) throw new IOException("Credential write in progress");
+        return Map.copyOf(entries);
+    }
     /** Force hashed credential before reporting success. Run off the game thread. */
     synchronized void put(UUID accountId,String name,String hash) throws IOException {
-        ensureUsable(); Entry entry=validated(accountId,name,hash);
+        ensureUsable(); if (pending) throw new IOException("Credential write in progress");
+        putInternal(accountId,name,hash);
+    }
+    /** Test-only durable intent. An incomplete write prevents subsequent open. */
+    synchronized void beginPendingWrite() throws IOException {
+        ensureUsable();
+        if (pending) throw new IOException("Credential write in progress");
+        try {
+            requireNoPendingMarker();
+            try { Files.createFile(pendingFile,PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------"))); }
+            catch (UnsupportedOperationException ignored) { Files.createFile(pendingFile); }
+            try (var marker=FileChannel.open(pendingFile,StandardOpenOption.WRITE,LinkOption.NOFOLLOW_LINKS)) {
+                writeFully(marker,ByteBuffer.wrap("CHRDK-WEBSITE-WRITE-TEST-1\n".getBytes(StandardCharsets.US_ASCII)));
+                marker.force(true);
+            }
+            try (var directory=FileChannel.open(pendingFile.getParent(),StandardOpenOption.READ)) { directory.force(true); }
+            pending=true;
+        } catch (IOException | RuntimeException error) {
+            poisoned=true;
+            if (error instanceof IOException e) throw e;
+            throw new IOException("Cannot begin test credential write",error);
+        }
+    }
+    synchronized void putPending(UUID accountId,String name,String hash) throws IOException {
+        ensureUsable(); if (!pending) throw new IOException("No credential write reserved");
+        putInternal(accountId,name,hash);
+    }
+    synchronized void finishPendingWrite() throws IOException {
+        ensureUsable(); if (!pending) throw new IOException("No credential write reserved");
+        try {
+            Files.delete(pendingFile);
+            try (var directory=FileChannel.open(pendingFile.getParent(),StandardOpenOption.READ)) { directory.force(true); }
+            pending=false;
+        } catch (IOException | RuntimeException error) {
+            poisoned=true;
+            if (error instanceof IOException e) throw e;
+            throw new IOException("Cannot finish test credential write",error);
+        }
+    }
+    private void requireNoPendingMarker() throws IOException {
+        try {
+            Files.readAttributes(pendingFile,java.nio.file.attribute.BasicFileAttributes.class,LinkOption.NOFOLLOW_LINKS);
+            throw new IOException("Unfinished test credential write requires review");
+        } catch (java.nio.file.NoSuchFileException absent) { /* only a proven absent path permits open */ }
+    }
+    private void putInternal(UUID accountId,String name,String hash) throws IOException {
+        Entry entry=validated(accountId,name,hash);
         Entry old=entries.get(entry.name());
         if (old!=null && !old.accountId().equals(accountId)) throw new IOException("Name already bound");
         String body=(sequence+1)+"|"+accountId+"|"+entry.name()+"|"+hash+"|"+previous;
