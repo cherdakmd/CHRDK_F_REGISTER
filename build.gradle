@@ -72,6 +72,7 @@ sourceSets {
         java {
             srcDirs = ['web/src/main/java', 'src/webCoreIntegration/java']
             include 'ru/cherdakmd/chrdkweb/WebSessions.java'
+            include 'ru/cherdakmd/chrdkweb/MigrationStartGuard.java'
             include 'ru/cherdakmd/chrdkweb/WebLoginApi.java'
             include 'ru/cherdakmd/chrdkweb/WebSessionApi.java'
             include 'ru/cherdakmd/chrdkweb/LoginAdmission.java'

@@ -48,14 +48,15 @@ public final class GameBoundSeparateWebsiteTestGateway implements CoreWebGateway
                 p.accountId(),p.playerName(),p.revision(),p.epoch()));
     }
     /** Simulates only game handler completion; never registers a real command. */
-    public String simulateGameCode() {
+    public String simulateGameCode() { return simulateGameCode("synthetic-game-password"); }
+    public String simulateGameCode(String gamePassword) {
         var player=mock(Player.class); when(player.getName()).thenReturn("Alice");
         when(player.getUniqueId()).thenReturn(gameId); when(player.isOnline()).thenReturn(true);
         var access=mock(AccessManager.class); when(access.getStage(player)).thenReturn(AccessManager.PlayerStage.AUTHENTICATED);
         var game=new ExperimentalGameBindings(store,new ExperimentalProfileBindings());
         var bridge=new ExperimentalGameWebsiteBinding(store,access,game); game.join(player);
         synchronized (store) {
-            if (!store.verifyPassword("Alice","synthetic-game-password")) return null;
+            if (!store.verifyPassword("Alice",gamePassword)) return null;
             game.passwordVerified(player);
         }
         game.completed(player); var p=bridge.principalFor(player);
@@ -66,6 +67,26 @@ public final class GameBoundSeparateWebsiteTestGateway implements CoreWebGateway
     /** Disposable fixtures only; callers must close Core and site first. */
     public static void revokeAllForSyntheticRecovery(Path root) throws java.io.IOException {
         ExperimentalWebsiteCredentialJournal.revokeAllForRecoveryTest(root.resolve("website"),phase -> { });
+    }
+    /** Exercise the actual Core startup marker check, on disposable paths only. */
+    public static void requireSyntheticCoreGuardClear(Path root) throws java.io.IOException {
+        MigrationStartGuard.requireClear(root.resolve("plugins/CHRDK_Core"));
+    }
+    public void simulateGamePasswordChange() {
+        if (!store.changePassword("Alice","synthetic-game-password","synthetic-changed-game-password")) throw new AssertionError();
+    }
+    public boolean syntheticOriginalGamePasswordValid() { return store.verifyPassword("Alice","synthetic-game-password"); }
+    public void freezeSyntheticGameAccount() {
+        if (!store.setLoginFrozen("Alice",true,1_800_000_000_000L)) throw new AssertionError();
+        store.clearSessions("Alice");
+    }
+    public boolean syntheticGameAccountFrozen() { return store.isLoginFrozen("Alice"); }
+    /** Simulated trusted offline operator: NOT an identity verification process. No TOTP in this fixture. */
+    public void simulateVerifiedOfflineGameRekey() {
+        if (!store.isLoginFrozen("Alice") || store.isTotpEnabled("Alice")
+                || !store.changePassword("Alice","synthetic-game-password","synthetic-recovered-game-password")) throw new AssertionError();
+        store.clearSessions("Alice");
+        if (!store.setLoginFrozen("Alice",false,1_800_000_000_000L)) throw new AssertionError();
     }
     public void resetGameAccount() { if (!store.resetPassword("Alice")) throw new AssertionError(); }
     public void setForumBanned(boolean banned) { synchronized (store) { forumBanned=banned; } }
