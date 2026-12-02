@@ -1,0 +1,32 @@
+name: Publish minimal standalone site preview
+on:
+  push:
+    branches: ['arena/a18c6cc7-chrdk-f-register']
+    paths: ['.github/workflows/site-design-preview-2.yml']
+permissions:
+  contents: write
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Verify the source design commit
+        run: |
+          test "$(git rev-parse HEAD:web/src/main/resources/site)" = "$(git rev-parse fbe3f2cea0efc923969f25f08d720cb3875f5269:web/src/main/resources/site)"
+      - name: Build offline HTML
+        run: python3 web/tools/build_offline_design.py --output build/CHRDK-site-minimal.html
+      - name: Publish separate preview without replacing existing releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view site-design-preview-2 >/dev/null 2>&1; then echo 'Release already exists' >&2; exit 1; fi
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/site-design-preview-2" >/dev/null 2>&1; then echo 'Tag already exists' >&2; exit 1; fi
+          gh release create site-design-preview-2 --target fbe3f2cea0efc923969f25f08d720cb3875f5269 --draft --prerelease \
+            --title 'CHRDK — минималистичный предпросмотр сайта' \
+            --notes 'Автономный предпросмотр дизайна для браузера Windows. Форум демонстрационный, игровой чат и авторизация не подключены. Рабочий сайт не изменён.' \
+            build/CHRDK-site-minimal.html
+          gh release view site-design-preview-2 --json isDraft,isPrerelease,assets --jq '.isDraft and .isPrerelease and ([.assets[].name] == ["CHRDK-site-minimal.html"])' | grep -Fx true
+          gh release edit site-design-preview-2 --draft=false
