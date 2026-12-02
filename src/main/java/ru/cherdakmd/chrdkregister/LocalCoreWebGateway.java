@@ -132,6 +132,28 @@ final class LocalCoreWebGateway implements CoreWebGateway, AutoCloseable {
         return moderationStore.experimentalHealthValid(role.health,moderation)
                 && role.moderator==moderation.isModerator(principal.playerName());
     }
+    private final class LocalForumEvidence implements ForumEvidence {
+        private final Principal principal;
+        private final ModerationStore.ExperimentalHealth health;
+        private final ModerationLedger.ExperimentalWebBanClear ban;
+        private LocalForumEvidence(Principal principal, ModerationStore.ExperimentalHealth health,
+                                   ModerationLedger.ExperimentalWebBanClear ban) {
+            this.principal=principal; this.health=health; this.ban=ban;
+        }
+        @Override public String toString() { return "LocalForumEvidence[redacted]"; }
+    }
+    @Override public ForumEvidence forumPermission(Principal principal) {
+        if (!roleFenceHeld() || principal==null) return null;
+        var health=moderationStore.experimentalHealth(moderation);
+        var ban=moderation.experimentalWebBanClear(principal.playerName());
+        return health==null || ban==null ? null : new LocalForumEvidence(principal,health,ban);
+    }
+    @Override public boolean forumPermissionValid(ForumEvidence evidence, Principal principal) {
+        if (!roleFenceHeld() || !(evidence instanceof LocalCoreWebGateway.LocalForumEvidence permit)
+                || !permit.principal.equals(principal)) return false;
+        return moderationStore.experimentalHealthValid(permit.health,moderation)
+                && moderation.experimentalWebBanClearValid(permit.ban,principal.playerName());
+    }
     @Override public <T> T underCoreFence(Callable<T> operation) throws Exception {
         Objects.requireNonNull(operation);
         synchronized (store) { return closed ? null : operation.call(); }

@@ -30,6 +30,12 @@ public interface CoreWebGateway {
      * needed before exposing this beyond an isolated test environment.
      */
     <T> T underCoreFence(Callable<T> operation) throws Exception;
+    /** Opaque local ban snapshot; this is not a complete production ban decision. */
+    interface ForumEvidence { }
+    /** Called only inside underRoleFence for an authenticated principal. */
+    ForumEvidence forumPermission(Principal principal);
+    /** Revalidates the exact snapshot inside underRoleFence, before a local test commit. */
+    boolean forumPermissionValid(ForumEvidence evidence, Principal principal);
     /** Like underCoreFence, also serializing with moderator role changes. */
     <T> T underRoleFence(Callable<T> operation) throws Exception;
 }

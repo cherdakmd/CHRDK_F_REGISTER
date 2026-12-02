@@ -26,15 +26,25 @@ final class LocalWebRuntime implements AutoCloseable {
             }),Duration.ofHours(1),Duration.ofDays(1));
         session=new WebSessionApi(policy,sessions,p -> true); // Session entry checks its Core evidence.
         forum=new ForumActionApi(store,policy,(token,csrf,operation) -> {
-            var principal=authorize(core,token,csrf);
-            if (principal==null) return null;
+            var current=core.underRoleFence(() -> {
+                synchronized (sessions) {
+                    var principal=authorizeInsideFence(token,csrf);
+                    if (principal==null) return null;
+                    var permission=core.forumPermission(corePrincipal(principal));
+                    return permission==null ? null : new ForumPrincipal(principal,permission);
+                }
+            });
+            if (current==null) return null;
+            var principal=current.principal();
             var identity=new CommunityStore.Identity(principal.accountId(),principal.playerName());
             // Validation, serialization and file force happen outside Core's monitor.
             try (var draft=store.stageOperation(() -> operation.apply(identity))) {
                 stagedHook.run();
-                return core.underCoreFence(() -> {
+                return core.underRoleFence(() -> {
                     synchronized (sessions) {
-                        return principal.equals(authorizeInsideFence(token,csrf)) ? draft.commit() : null;
+                        var latest=authorizeInsideFence(token,csrf);
+                        return principal.equals(latest) && core.forumPermissionValid(current.permission(),corePrincipal(latest))
+                                ? draft.commit() : null;
                     }
                 });
             }
@@ -62,14 +72,10 @@ final class LocalWebRuntime implements AutoCloseable {
             }
         });
     }
+    private record ForumPrincipal(WebSessions.Principal principal,CoreWebGateway.ForumEvidence permission) { }
     private record ModerationPrincipal(WebSessions.Principal principal,CoreWebGateway.RoleEvidence role) { }
     private static CoreWebGateway.Principal corePrincipal(WebSessions.Principal p) {
         return new CoreWebGateway.Principal(p.accountId(),p.playerName(),p.securityRevision(),p.coreEpoch());
-    }
-    private WebSessions.Principal authorize(CoreWebGateway core,String token,String csrf) throws Exception {
-        return core.underCoreFence(() -> {
-            synchronized (sessions) { return authorizeInsideFence(token,csrf); }
-        });
     }
     // Caller holds both Core and session monitors in that order.
     private WebSessions.Principal authorizeInsideFence(String token,String csrf) {

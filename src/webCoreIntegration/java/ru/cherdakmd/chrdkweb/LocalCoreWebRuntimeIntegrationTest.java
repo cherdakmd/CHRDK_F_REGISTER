@@ -35,7 +35,11 @@ class LocalCoreWebRuntimeIntegrationTest {
                 assertTrue(signIn(client,port,"wrong").startsWith("HTTP/1.1 403"));
                 String response=signIn(client,port,"secret"); assertTrue(response.startsWith("HTTP/1.1 200")); old=cookie(response);
                 String topic="{\"action\":\"create\",\"category\":\"IDEAS\",\"title\":\"Working post\",\"body\":\"Hello\"}";
+                assertTrue(send(client,port,raw("/api/forum/actions",topic,old)).startsWith("HTTP/1.1 403"));
+                assertFalse(store.publicJson().contains("Working post"));
+                core.ban(false);
                 assertTrue(send(client,port,raw("/api/forum/actions",topic,old)).startsWith("HTTP/1.1 200"));
+                core.ban(true);
                 assertTrue(store.publicJson().contains("Working post"));
                 String appeal="{\"action\":\"create\",\"body\":\"Private appeal\"}";
                 assertTrue(send(client,port,raw("/api/feedback/actions",appeal,old)).startsWith("HTTP/1.1 200"));
@@ -97,6 +101,7 @@ class LocalCoreWebRuntimeIntegrationTest {
                  catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new IllegalStateException(e); }
              });
              var pool=java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            core.ban(false);
             var listener=SecureTransport.bind(InetAddress.getLoopbackAddress(),0,key,PASS,HOST,trust);
             try (var server=new ReadOnlyHttpServer(listener,target -> null,runtime.forum,runtime.login,runtime.session,runtime.feedback,8000,5000)) {
                 server.start(); int port=server.port();
@@ -114,6 +119,40 @@ class LocalCoreWebRuntimeIntegrationTest {
             } finally { resume.countDown(); }
         }
         try (var store=new CommunityStore(root.resolve("community"))) { assertFalse(store.publicJson().contains("Revoked draft")); }
+    }
+
+    @Test void banAndUnbanDuringStagingRevokeTheOldForumPermit() throws Exception {
+        Path key=root.resolve("ban-race.p12"); var keys=keys(key); var trust=KeyStore.getInstance(KeyStore.getDefaultType());
+        trust.load(null,null); trust.setCertificateEntry("test",(X509Certificate)keys.getCertificate("test"));
+        var tm=TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()); tm.init(trust);
+        var client=SSLContext.getInstance("TLS"); client.init(null,tm.getTrustManagers(),null);
+        var staged=new java.util.concurrent.CountDownLatch(1); var resume=new java.util.concurrent.CountDownLatch(1);
+        try (var core=new LocalCoreFixture(root,UUID.randomUUID(),false);
+             var store=new CommunityStore(root.resolve("community"));
+             var runtime=new LocalWebRuntime(core.gateway(),store,ORIGIN,() -> {
+                 staged.countDown();
+                 try { if (!resume.await(10,java.util.concurrent.TimeUnit.SECONDS)) throw new IllegalStateException("Test timed out"); }
+                 catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new IllegalStateException(e); }
+             });
+             var pool=java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            core.ban(false);
+            var listener=SecureTransport.bind(InetAddress.getLoopbackAddress(),0,key,PASS,HOST,trust);
+            try (var server=new ReadOnlyHttpServer(listener,target -> null,runtime.forum,runtime.login,runtime.session,runtime.feedback,8000,5000)) {
+                server.start(); int port=server.port();
+                String response=signIn(client,port,"secret"); assertTrue(response.startsWith("HTTP/1.1 200")); Cookie cookie=cookie(response);
+                var request=pool.submit(() -> send(client,port,raw("/api/forum/actions",
+                        "{\"action\":\"create\",\"category\":\"IDEAS\",\"title\":\"Ban revoked draft\",\"body\":\"Secret\"}",cookie)));
+                try {
+                    assertTrue(staged.await(5,java.util.concurrent.TimeUnit.SECONDS));
+                    assertFalse(store.publicJson().contains("Ban revoked draft"));
+                    // A ban followed by an unban must not resurrect an in-flight authorization.
+                    pool.submit(() -> { core.ban(true); core.ban(false); }).get(5,java.util.concurrent.TimeUnit.SECONDS);
+                } finally { resume.countDown(); }
+                assertTrue(request.get(5,java.util.concurrent.TimeUnit.SECONDS).startsWith("HTTP/1.1 403"));
+                assertFalse(store.publicJson().contains("Ban revoked draft"));
+            } finally { resume.countDown(); }
+        }
+        try (var store=new CommunityStore(root.resolve("community"))) { assertFalse(store.publicJson().contains("Ban revoked draft")); }
     }
 
     @Test void logoutWhilePrivateAppealIsStagedPreventsItsPublication() throws Exception {

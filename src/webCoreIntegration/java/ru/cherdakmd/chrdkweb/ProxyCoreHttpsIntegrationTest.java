@@ -75,7 +75,10 @@ class ProxyCoreHttpsIntegrationTest {
                     assertTrue(response.startsWith("HTTP/1.1 200"),response);
                     String cookie=response.lines().filter(line -> line.toLowerCase().startsWith("set-cookie:")).findFirst().orElseThrow().substring(11).trim().split(";",2)[0];
                     String csrf=JsonParser.parseString(response.substring(response.indexOf("\r\n\r\n")+4)).getAsJsonObject().get("csrf").getAsString();
+                    assertTrue(post(phpPort,"forum","{\"action\":\"create\",\"category\":\"IDEAS\",\"title\":\"Proxy topic\",\"body\":\"Synthetic\"}",cookie,csrf).startsWith("HTTP/1.1 403"));
+                    core.ban(false);
                     assertTrue(post(phpPort,"forum","{\"action\":\"create\",\"category\":\"IDEAS\",\"title\":\"Proxy topic\",\"body\":\"Synthetic\"}",cookie,csrf).startsWith("HTTP/1.1 200"));
+                    core.ban(true);
                     assertTrue(post(phpPort,"feedback","{\"action\":\"create\",\"body\":\"Proxy private appeal\"}",cookie,csrf).startsWith("HTTP/1.1 200"));
                     assertTrue(post(phpPort,"feedback","{\"action\":\"list\"}",cookie,csrf).contains("Proxy private appeal"));
                     assertTrue(store.publicJson().contains("Proxy topic"));

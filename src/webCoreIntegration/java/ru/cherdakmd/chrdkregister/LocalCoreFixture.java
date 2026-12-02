@@ -35,6 +35,13 @@ public final class LocalCoreFixture implements AutoCloseable {
     }
     public CoreWebGateway gateway() { return gateway; }
     public boolean banned() { return bans.isBanned("Alice"); }
+    public void ban(boolean enabled) {
+        synchronized (moderation) {
+            if (enabled) bans.ban("Alice","synthetic game ban","Admin",System.currentTimeMillis());
+            else bans.unban("Alice","Admin",System.currentTimeMillis());
+            if (!moderation.save(bans)) throw new AssertionError("Could not save ban fixture");
+        }
+    }
     public void moderator(boolean enabled) {
         synchronized (moderation) {
             if (enabled) bans.addModerator("Alice","Admin",System.currentTimeMillis());
