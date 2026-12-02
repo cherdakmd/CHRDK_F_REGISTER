@@ -37,8 +37,11 @@ class Upstream(BaseHTTPRequestHandler):
         if self.path=='/api/auth/login': payload['csrf']=CSRF
         if self.path=='/api/auth/session': payload.update({'csrf':CSRF,'name':'Alice'})
         if self.server.mode=='failure': status=403; payload={'ok':False}
+        if self.server.mode=='diagnostic': status=403; payload={'ok':False,'detail':'FAKE-SECRET-DIAGNOSTIC'}
         if self.server.mode=='rate-limit': status=429; payload={'ok':False}
         data=json.dumps(payload).encode()
+        if self.server.mode=='duplicate-json' and self.path=='/api/auth/login':
+            data=('{"ok":true,"ok":true,"csrf":"'+CSRF+'","csrf":"'+CSRF+'"}').encode()
         self.send_response(status); self.send_header('Content-Type','application/json')
         if self.path=='/api/auth/login' and status==200:
             cookie=COOKIE+'; Path=/; Secure; HttpOnly; SameSite=Strict'
@@ -302,6 +305,26 @@ class PrivateBridgeTest(unittest.TestCase):
         self.backend.mode='rate-limit'
         status,headers,body=self.request(route='forum',body=b'{"action":"notifications"}',headers={'Cookie':COOKIE,'X-CSRF-Token':CSRF})
         self.assertEqual(status,429); self.assertEqual(json.loads(body),{'ok':False}); self.assertNotIn('Set-Cookie',headers)
+    def test_upstream_diagnostics_do_not_reach_browser_on_failure(self):
+        self.backend.mode='diagnostic'
+        for variant in ('trusted','login-only'):
+            for route in ('login','session','logout'):
+                status,headers,body=self.request(variant,route=route,body=b'{}',headers={'Cookie':COOKIE,'X-CSRF-Token':CSRF})
+                self.assertEqual(status,403); self.assertEqual(body,b'{"ok":false}')
+                self.assertNotIn('Set-Cookie',headers); self.assertNotIn(b'FAKE-SECRET',body)
+        for route in ('forum','feedback'):
+            status,headers,body=self.request('trusted',route=route,body=b'{}',headers={'Cookie':COOKIE,'X-CSRF-Token':CSRF})
+            self.assertEqual(status,403); self.assertEqual(body,b'{"ok":false}')
+            self.assertNotIn('Set-Cookie',headers)
+
+    def test_identity_success_json_is_normalized_before_forwarding(self):
+        self.backend.mode='duplicate-json'
+        for variant in ('trusted','login-only'):
+            status,headers,body=self.request(variant)
+            self.assertEqual(status,200); self.assertEqual(json.loads(body),{'ok':True,'csrf':CSRF})
+            self.assertEqual(body.count(b'"ok"'),1); self.assertEqual(body.count(b'"csrf"'),1)
+            self.assertIn('Set-Cookie',headers)
+
     def test_login_failure_preserves_status_without_cookie(self):
         self.backend.mode='failure'
         status,headers,body=self.request(); self.assertEqual(status,403); self.assertEqual(json.loads(body),{'ok':False}); self.assertNotIn('Set-Cookie',headers)
@@ -316,5 +339,7 @@ class LoginOnlySourceTest(unittest.TestCase):
         self.assertEqual(login,source.replace(removed,''))
         self.assertIn('const PRIVATE_BRIDGE_ENABLED = false;',login)
         self.assertNotIn('route=forum',login); self.assertNotIn('route=feedback',login)
+        self.assertIn("if ($status !== 200) {", login)
+        self.assertIn("? json_encode($data, JSON_UNESCAPED_SLASHES) : $response;", login)
 
 if __name__=='__main__': unittest.main()

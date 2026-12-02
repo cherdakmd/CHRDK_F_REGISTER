@@ -2,7 +2,7 @@ name: Web shared-hosting read-only checks
 on:
   push:
     branches: ['arena/**']
-    paths: ['web/reg-hosting/**', 'web/tools/build_reg_hosting.py', 'web/tools/build_reg_frontend_update.py', 'web/tools/build_reg_https_probe.py', 'web/tools/build_reg_https_frontend.py', 'web/src/main/resources/site/**', 'web/tests/python/test_reg_hosting.py', 'web/tests/python/test_reg_https.py', 'web/tests/python/test_reg_private.py', '.github/workflows/web-reg-hosting-check.yml']
+    paths: ['web/reg-hosting/**', 'web/tools/build_reg_hosting.py', 'web/tools/build_reg_frontend_update.py', 'web/tools/build_reg_https_probe.py', 'web/tools/build_reg_https_frontend.py', 'web/src/main/resources/site/**', 'web/tests/python/test_reg_hosting.py', 'web/tests/python/test_reg_https.py', 'web/tests/python/test_reg_private.py', 'web/tests/python/test_reg_response_contract.py', '.github/workflows/web-reg-hosting-check.yml']
   workflow_dispatch:
 permissions:
   contents: read

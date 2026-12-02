@@ -165,6 +165,14 @@ if ($ok === false || $tooLarge || $badHeaders || !in_array($status, [200, 400, 4
 $data = json_decode($response, true, 64);
 if (!is_array($data) || json_last_error() !== JSON_ERROR_NONE || !isset($data['ok']) || !is_bool($data['ok'])
     || ($status === 200) !== $data['ok']) reject(503);
+// Do not pass error details or reflected credentials back to a browser, even
+// if the trusted upstream accidentally emits extra fields or duplicate keys.
+if ($status !== 200) {
+    if ($cookies) reject(503);
+    http_response_code($status);
+    echo '{"ok":false}';
+    exit;
+}
 if ($route === 'route=login' && $status === 200) {
     if (count($cookies) !== 1 || !allowed_set_cookie($cookies[0]) || count($data) !== 2
         || !isset($data['csrf']) || !is_string($data['csrf']) || !token_ok($data['csrf'])) reject(503);
@@ -179,4 +187,8 @@ if ($route === 'route=session' && $status === 200) {
         || !is_string($data['name']) || !preg_match('/^[A-Za-z0-9_]{1,16}$/D', $data['name'])) reject(503);
 }
 http_response_code($status);
-echo $response;
+// Identity endpoints have strictly validated primitive fields; re-encode them
+// so duplicate JSON keys and ignored upstream formatting are never reflected.
+// Forum/feedback successful responses retain their own validated contracts.
+echo in_array($route, ['route=login', 'route=session', 'route=logout'], true)
+    ? json_encode($data, JSON_UNESCAPED_SLASHES) : $response;
