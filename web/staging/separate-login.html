@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Чердак — тест отдельного пароля сайта</title>
+  <link rel="stylesheet" href="forum.css">
+  <script defer src="separate-login.js"></script>
+</head>
+<body>
+<main>
+  <div class="warning" role="status"><strong>Изолированный стенд разработки.</strong> Вводите только вымышленные коды и пароли. Эта страница не подключена к рабочему сайту.</div>
+  <section class="panel" aria-labelledby="binding-title">
+    <span class="kicker">ПЕРВЫЙ ВХОД</span><h1 id="binding-title">Привязать аккаунт</h1>
+    <p>В игре получите одноразовый код привязки, затем придумайте отдельный пароль для сайта. Никому не передавайте код. Игровой пароль на сайте не нужен.</p>
+    <p id="binding-status" class="status" role="status" aria-live="polite">Привязка отключена на стенде разработки.</p>
+    <form id="binding-form" method="post" action="" autocomplete="off">
+      <fieldset id="binding-fields" disabled>
+        <label for="binding-name">Игровой ник</label><input id="binding-name" autocomplete="username" maxlength="16" required pattern="[A-Za-z0-9_]{1,16}">
+        <label for="binding-code">Одноразовый код из игры</label><input id="binding-code" type="password" autocomplete="off" maxlength="32" required>
+        <label for="binding-password">Новый пароль сайта</label><input id="binding-password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required>
+        <label for="binding-confirm">Повторите пароль сайта</label><input id="binding-confirm" type="password" autocomplete="new-password" minlength="12" maxlength="128" required>
+        <button type="submit">Привязать аккаунт</button>
+      </fieldset>
+    </form>
+  </section>
+  <section class="panel" aria-labelledby="login-title">
+    <span class="kicker">АККАУНТ ИГРОКА</span><h2 id="login-title">Вход на сайт</h2>
+    <p>После привязки входите по нику и паролю сайта, не заходя в игру.</p>
+    <p id="login-status" class="status" role="status" aria-live="polite">Вход отключён на стенде разработки.</p>
+    <form id="login-form" method="post" action="">
+      <fieldset id="login-fields" disabled>
+        <label for="login-name">Игровой ник</label><input id="login-name" autocomplete="username" maxlength="16" required pattern="[A-Za-z0-9_]{1,16}">
+        <label for="login-password">Пароль сайта</label><input id="login-password" type="password" autocomplete="current-password" minlength="12" maxlength="128" required>
+        <label class="check"><input id="remember" type="checkbox"> Запомнить меня</label>
+        <button type="submit">Войти</button>
+      </fieldset>
+    </form>
+  </section>
+</main>
+</body>
+</html>
