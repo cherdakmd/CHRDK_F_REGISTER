@@ -44,3 +44,20 @@ body{background:radial-gradient(ellipse at 80% 32%,#20352a 0,transparent 30%),#1
 @media(max-width:950px){.header{gap:15px}.navigation{gap:14px}.hero-content{padding-top:90px}}
 @media(max-width:680px){.header{height:auto;min-height:72px;padding:15px 5% 0}.navigation a{height:43px}.hero{height:560px;min-height:0}.hero-image{object-position:62% center}.hero-overlay{background:linear-gradient(90deg,#0a1611ef,#0a1611b5 65%,#0a161168),linear-gradient(0deg,#101a15,transparent 35%)}.hero-content{padding:80px 6% 0}.hero h1{font-size:clamp(42px,10vw,55px)}.world-strip{justify-content:flex-start;gap:28px}.world-strip span:nth-child(n+4){display:none}.content-wrap{padding:0 5%}.section{padding:65px 0}.forum-filters{gap:14px;padding:16px}.forum-filters>div{flex-basis:100%}.section-heading{align-items:flex-start}.section-heading .outline-link{white-space:normal}.hero-actions .button{min-height:48px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+
+/* A quieter, simpler direction: fewer ornaments and a restrained palette. */
+:root{--bg:#111915;--surface:#19231d;--cream:#f0f2e9;--muted:#a4b0a3;--line:#334139}
+body{background:#111915}
+.header{height:72px;background:#111915;border-color:#2d3a31}
+.brand{font-size:16px;letter-spacing:.12em}.brand-mark{width:34px;height:34px;box-shadow:none;background:#24372a;border-color:#506a52}.brand small{letter-spacing:.12em}
+.navigation a{height:72px;border-bottom:0}.navigation a.active,.navigation a:hover{color:#d3e6ae}.nav-button{padding:10px 14px}
+.preview-note{background:#1d2b21;color:#c3d0bc;letter-spacing:.04em}.preview-dot{box-shadow:none}
+.hero{height:570px;min-height:0}.hero-image{animation:world-drift 50s ease-in-out infinite alternate}.hero-overlay{background:linear-gradient(90deg,#101a15f5 0%,#101a15cf 35%,#101a1540 72%),linear-gradient(0deg,#111915,transparent 25%)}
+.hero-content{padding-top:105px;max-width:740px}.hero h1{font-size:clamp(47px,5.1vw,70px);line-height:1.1;margin:22px 0 18px;text-shadow:none}.hero h1 em{color:#bed79c}.hero-content p{max-width:380px}.eyebrow{letter-spacing:.13em}.eyebrow span{width:16px}
+.hero-actions{margin-top:26px}.button{min-height:48px;padding:13px 18px}.button:hover{transform:translateY(-2px)}.button-primary,.button-primary:hover{box-shadow:none}.button-primary{background:#bed69c}.button-primary:hover{background:#d4e6b9}.copy-status{font-family:inherit;letter-spacing:.03em}
+.fireflies i{width:3px;height:3px;box-shadow:0 0 8px 2px #dbeb8d5c;opacity:.25}
+.content-wrap{max-width:1260px}.section{padding:74px 0}.section-heading{margin-bottom:27px}.intro h2,.section h2{font-size:clamp(30px,3vw,42px)}.section-kicker{font-size:10px;letter-spacing:.14em;color:#a8bd9c}
+.news-card,.empty-news,.forum-card,.topic-card,.small-panel{background:#19231d;border-color:#344339;box-shadow:none}.news-card:hover,.forum-card:hover,.small-panel:hover{transform:none;background:#1c2920;border-color:#516a50}.forum-icon,.empty-icon,.panel-icon{background:transparent;box-shadow:none;border-color:#50644e}.forum-card{padding:17px}.community{gap:9%}.coming-soon{border:0;padding:0;color:#9caf98}
+.forum-filters{background:transparent;border:0;padding:0}.forum-filters label{font-weight:600}#forum-search,#forum-category,#forum-sort{background:#17221a;border-color:#405346}.account-panel{background:#19231d;border-color:#344339}.outline-link:hover{background:#202e23}
+@media(max-width:950px){.navigation a{height:72px}}
+@media(max-width:680px){.header{height:auto}.navigation a{height:43px}.hero{height:510px}.hero-content{padding:85px 6% 0}.hero h1{font-size:clamp(43px,10vw,56px)}.hero-overlay{background:linear-gradient(90deg,#101a15f2,#101a15bd 68%,#101a1578),linear-gradient(0deg,#111915,transparent 30%)}.section{padding:58px 0}.forum-filters{padding:0}.forum-filters>div{flex-basis:100%}}
