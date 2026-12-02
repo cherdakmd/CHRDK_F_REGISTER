@@ -58,6 +58,9 @@ jobs:
               root = ET.parse(path).getroot()
               if int(root.get('tests', 0)) < 1 or any(int(root.get(key, 0)) for key in ('skipped','failures','errors')):
                   raise SystemExit(f'Missing/failed tests: {path}')
+          setup=ET.parse(Path('web/build/test-results/test/TEST-ru.cherdakmd.chrdkweb.setup.WebCredentialSetupTest.xml')).getroot()
+          if int(setup.get('tests',0)) < 2 or any(int(setup.get(key,0)) for key in ('skipped','failures','errors')):
+              raise SystemExit('Missing/failed web setup credential tests')
           preview=ET.parse(Path('web/build/test-results/forumPreviewTest/TEST-ru.cherdakmd.chrdkweb.ForumDevServerTest.xml')).getroot()
           if int(preview.get('tests',0)) < 1 or any(int(preview.get(key,0)) for key in ('skipped','failures','errors')):
               raise SystemExit('Missing/failed forum preview tests')
@@ -67,7 +70,7 @@ jobs:
               required={'plugin.yml','config.yml','site/index.html','site/style.css','site/app.js','site/hero.png','ru/cherdakmd/chrdkweb/WebPlugin.class','ru/cherdakmd/chrdkweb/CommunityStore.class'}
               if not required.issubset(names): raise SystemExit('Missing JAR entries: '+str(required-names))
               if any(n.startswith(('org/bukkit/', 'com/google/gson/')) for n in names): raise SystemExit('Unexpected bundled API stubs or Gson')
-              if any('ForumDevServer' in name for name in names): raise SystemExit('Fictional preview server leaked into plugin JAR')
+              if any('ForumDevServer' in name or 'WebCredentialSetup' in name for name in names): raise SystemExit('Auxiliary setup or preview tool leaked into plugin JAR')
               if any(name.startswith('staging/') or name in {'site/forum.html','site/forum.js','site/forum.css'} for name in names): raise SystemExit('Disabled staging UI leaked into plugin JAR')
               config=z.read('config.yml').decode()
               if not re.search(r'(?m)^enabled: false$', config) or not re.search(r'(?m)^public-read-only: false$', config) or not re.search(r'(?m)^tls:\n  enabled: false$', config) or "host: '127.0.0.1'" not in config: raise SystemExit('Unsafe default configuration')
