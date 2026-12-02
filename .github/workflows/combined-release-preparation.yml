@@ -152,10 +152,12 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          ./gradlew -p web --no-daemon --no-configuration-cache clean jar
+          ./gradlew -p web --no-daemon --no-configuration-cache clean jar webSetupClasses
+          mkdir -p build/web-setup-smoke-classes
+          javac -encoding UTF-8 -cp web/build/classes/java/webSetup -d build/web-setup-smoke-classes .github/scripts/WebSetupSyntheticFixture.java
           python3 .github/scripts/local_core_web_smoke.py \
             --server-jar build/purpur-26.3-2647.jar --core-jar "build/libs/chrdk-core-${CANDIDATE_VERSION}.jar" \
-            --web-jar web/build/libs/chrdk-web-0.3.4-dev.jar --logs build/local-core-web-smoke --accept-eula --browser 2>&1 | tee build/local-core-web-smoke-run.log
+            --web-jar web/build/libs/chrdk-web-0.3.4-dev.jar --logs build/local-core-web-smoke --accept-eula --browser --generated-proxy-credentials 2>&1 | tee build/local-core-web-smoke-run.log
       - name: Exercise Core and Web on the owner's Purpur build using synthetic data
         shell: bash
         run: |
@@ -167,7 +169,7 @@ jobs:
           sha256sum build/purpur-26.3-2658.jar
           python3 .github/scripts/local_core_web_smoke.py \
             --server-jar build/purpur-26.3-2658.jar --core-jar "build/libs/chrdk-core-${CANDIDATE_VERSION}.jar" \
-            --web-jar web/build/libs/chrdk-web-0.3.4-dev.jar --logs build/local-core-web-smoke-2658 --accept-eula --browser 2>&1 | tee build/local-core-web-smoke-2658-run.log
+            --web-jar web/build/libs/chrdk-web-0.3.4-dev.jar --logs build/local-core-web-smoke-2658 --accept-eula --browser --generated-proxy-credentials 2>&1 | tee build/local-core-web-smoke-2658-run.log
       - name: Rehearse historical synthetic snapshot migration on disposable Purpur
         shell: bash
         env:
@@ -182,7 +184,7 @@ jobs:
           test -n "$GSON"
           python3 .github/scripts/local_core_web_smoke.py \
             --server-jar build/purpur-26.3-2658.jar --core-jar "build/libs/chrdk-core-${CANDIDATE_VERSION}.jar" \
-            --web-jar web/build/libs/chrdk-web-0.3.4-dev.jar --logs build/legacy-migration-smoke --accept-eula \
+            --web-jar web/build/libs/chrdk-web-0.3.4-dev.jar --logs build/legacy-migration-smoke --accept-eula --generated-proxy-credentials \
             --legacy-core-jar build/legacy-core.jar --legacy-web-jar deliverables/chrdk-web-0.3.3-dev.jar \
             --gson-jar "$GSON" 2>&1 | tee build/legacy-migration-smoke-run.log
       - name: Surface synthetic server errors for diagnostics
