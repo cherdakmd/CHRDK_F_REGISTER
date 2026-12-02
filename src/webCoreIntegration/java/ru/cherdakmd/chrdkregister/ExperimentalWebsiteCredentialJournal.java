@@ -27,6 +27,7 @@ import java.util.UUID;
 final class ExperimentalWebsiteCredentialJournal implements AutoCloseable {
     private static final String HEADER="CHRDK-WEBSITE-CREDENTIALS-TEST-2\n";
     private static final int MAX_BYTES=4*1024*1024;
+    private static final byte[] PENDING="CHRDK-WEBSITE-WRITE-TEST-1\n".getBytes(StandardCharsets.US_ASCII);
     private static final String HASH_FORMAT="website_pbkdf2_sha256\\$600000\\$[A-Za-z0-9_-]{22}\\$[A-Za-z0-9_-]{43}";
     record Entry(UUID accountId,String name,String hash) {
         @Override public String toString() { return "WebsiteCredentialEntry[redacted]"; }
@@ -39,6 +40,7 @@ final class ExperimentalWebsiteCredentialJournal implements AutoCloseable {
     private long sequence,expectedSize;
     private String previous="0".repeat(64);
     private boolean closed,poisoned,pending;
+    private Object pendingKey;
 
     static ExperimentalWebsiteCredentialJournal createNew(Path directory) throws IOException {
         return new ExperimentalWebsiteCredentialJournal(directory,true);
@@ -98,12 +100,14 @@ final class ExperimentalWebsiteCredentialJournal implements AutoCloseable {
             requireNoPendingMarker();
             try { Files.createFile(pendingFile,PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------"))); }
             catch (UnsupportedOperationException ignored) { Files.createFile(pendingFile); }
+            var initial=Files.readAttributes(pendingFile,java.nio.file.attribute.BasicFileAttributes.class,LinkOption.NOFOLLOW_LINKS);
+            if (!initial.isRegularFile() || initial.fileKey()==null) throw new IOException("Pending marker identity unavailable");
             try (var marker=FileChannel.open(pendingFile,StandardOpenOption.WRITE,LinkOption.NOFOLLOW_LINKS)) {
-                writeFully(marker,ByteBuffer.wrap("CHRDK-WEBSITE-WRITE-TEST-1\n".getBytes(StandardCharsets.US_ASCII)));
-                marker.force(true);
+                writeFully(marker,ByteBuffer.wrap(PENDING)); marker.force(true);
             }
             try (var directory=FileChannel.open(pendingFile.getParent(),StandardOpenOption.READ)) { directory.force(true); }
-            pending=true;
+            pendingKey=initial.fileKey(); pending=true;
+            verifyPendingMarker();
         } catch (IOException | RuntimeException error) {
             poisoned=true;
             if (error instanceof IOException e) throw e;
@@ -119,7 +123,7 @@ final class ExperimentalWebsiteCredentialJournal implements AutoCloseable {
         try {
             Files.delete(pendingFile);
             try (var directory=FileChannel.open(pendingFile.getParent(),StandardOpenOption.READ)) { directory.force(true); }
-            pending=false;
+            pending=false; pendingKey=null;
         } catch (IOException | RuntimeException error) {
             poisoned=true;
             if (error instanceof IOException e) throw e;
@@ -131,6 +135,14 @@ final class ExperimentalWebsiteCredentialJournal implements AutoCloseable {
             Files.readAttributes(pendingFile,java.nio.file.attribute.BasicFileAttributes.class,LinkOption.NOFOLLOW_LINKS);
             throw new IOException("Unfinished test credential write requires review");
         } catch (java.nio.file.NoSuchFileException absent) { /* only a proven absent path permits open */ }
+    }
+    private void verifyPendingMarker() throws IOException {
+        var attrs=Files.readAttributes(pendingFile,java.nio.file.attribute.BasicFileAttributes.class,LinkOption.NOFOLLOW_LINKS);
+        if (!attrs.isRegularFile() || pendingKey==null || !pendingKey.equals(attrs.fileKey()) || attrs.size()!=PENDING.length)
+            throw new IOException("Pending marker changed");
+        try (var in=Files.newInputStream(pendingFile,LinkOption.NOFOLLOW_LINKS)) {
+            if (!java.util.Arrays.equals(in.readNBytes(PENDING.length+1),PENDING)) throw new IOException("Pending marker changed");
+        }
     }
     private void putInternal(UUID accountId,String name,String hash) throws IOException {
         Entry entry=validated(accountId,name,hash);
@@ -188,6 +200,7 @@ final class ExperimentalWebsiteCredentialJournal implements AutoCloseable {
             var attrs=Files.readAttributes(file,java.nio.file.attribute.BasicFileAttributes.class,LinkOption.NOFOLLOW_LINKS);
             if (!attrs.isRegularFile() || !fileKey.equals(attrs.fileKey()) || attrs.size()!=expectedSize || channel.size()!=expectedSize)
                 throw new IOException("Credential journal changed");
+            if (pending) verifyPendingMarker(); else requireNoPendingMarker();
         } catch (IOException | RuntimeException failure) {
             poisoned=true;
             if (failure instanceof IOException e) throw e;

@@ -132,4 +132,23 @@ class ExperimentalWebsiteCredentialWriterTest {
         }
     }
 
+    @Test void replacingMarkerDuringWriteCannotReportSuccess() throws Exception {
+        Object identity=new Object(); var appended=new CountDownLatch(1); var proceed=new CountDownLatch(1);
+        String hash=WebsitePasswordHasher.hash("separate-website-password");
+        Path marker=root.resolve("website-write.pending"), old=root.resolve("old-marker"), copy=root.resolve("new-marker");
+        try (var journal=ExperimentalWebsiteCredentialJournal.createNew(root)) {
+            var writer=new ExperimentalWebsiteCredentialWriter(identity,journal,() -> { },() -> { appended.countDown(); await(proceed); });
+            try {
+                var result=writer.tryWriteChecked(UUID.randomUUID(),"Alice",hash,() -> true);
+                assertNotNull(result); await(appended);
+                Files.write(copy,Files.readAllBytes(marker)); Files.move(marker,old); Files.move(copy,marker);
+                proceed.countDown();
+                assertThrows(ExecutionException.class,() -> result.toCompletableFuture().get(5,TimeUnit.SECONDS));
+                assertNull(writer.tryWrite(UUID.randomUUID(),"Bob",hash));
+                Files.delete(marker); Files.move(old,marker);
+            } finally { proceed.countDown(); writer.shutdownAndAwait(5,TimeUnit.SECONDS); }
+        }
+        assertThrows(java.io.IOException.class,() -> ExperimentalWebsiteCredentialJournal.openExisting(root));
+    }
+
 }

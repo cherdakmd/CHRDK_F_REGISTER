@@ -109,4 +109,36 @@ class ExperimentalWebsiteCredentialJournalTest {
         }
     }
 
+    @Test void unexpectedMarkerDuringUsePoisonsJournal() throws Exception {
+        Path marker=root.resolve("website-write.pending");
+        try (var journal=ExperimentalWebsiteCredentialJournal.createNew(root)) {
+            Files.writeString(marker,"unexpected");
+            assertThrows(java.io.IOException.class,journal::snapshot);
+            Files.delete(marker);
+            assertThrows(java.io.IOException.class,journal::snapshot); // never resumes automatically
+        }
+    }
+    @Test void substitutedPendingMarkerCannotCompleteTheWrite() throws Exception {
+        Path marker=root.resolve("website-write.pending"), old=root.resolve("old-marker"), copy=root.resolve("copy-marker");
+        try (var journal=ExperimentalWebsiteCredentialJournal.createNew(root)) {
+            journal.beginPendingWrite(); Files.write(copy,Files.readAllBytes(marker));
+            Files.move(marker,old); Files.move(copy,marker);
+            String hash=WebsitePasswordHasher.hash("separate-website-password");
+            assertThrows(java.io.IOException.class,() -> journal.putPending(UUID.randomUUID(),"Alice",hash));
+            Files.delete(marker); Files.move(old,marker);
+            assertThrows(java.io.IOException.class,journal::finishPendingWrite);
+        }
+        assertThrows(java.io.IOException.class,() -> ExperimentalWebsiteCredentialJournal.openExisting(root));
+        assertTrue(Files.exists(marker));
+    }
+    @Test void modifiedPendingMarkerCannotCompleteTheWrite() throws Exception {
+        Path marker=root.resolve("website-write.pending");
+        try (var journal=ExperimentalWebsiteCredentialJournal.createNew(root)) {
+            journal.beginPendingWrite(); byte[] contents=Files.readAllBytes(marker); contents[0]^=1;
+            Files.write(marker,contents); // same path and length, changed contents
+            assertThrows(java.io.IOException.class,journal::finishPendingWrite);
+        }
+        assertThrows(java.io.IOException.class,() -> ExperimentalWebsiteCredentialJournal.openExisting(root));
+    }
+
 }

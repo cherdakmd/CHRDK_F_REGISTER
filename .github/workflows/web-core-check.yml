@@ -84,10 +84,10 @@ jobs:
           if int(game_binding.get('tests','0')) < 1 or any(int(game_binding.get(k,'0')) for k in ('failures','errors','skipped')):
               raise SystemExit('Invalid separate website game binding integration report')
           credential_journal=ET.parse(Path('build/test-results/webCoreIntegrationTest/TEST-ru.cherdakmd.chrdkregister.ExperimentalWebsiteCredentialJournalTest.xml')).getroot()
-          if int(credential_journal.get('tests','0')) < 7 or any(int(credential_journal.get(k,'0')) for k in ('failures','errors','skipped')):
+          if int(credential_journal.get('tests','0')) < 10 or any(int(credential_journal.get(k,'0')) for k in ('failures','errors','skipped')):
               raise SystemExit('Invalid separate website credential journal report')
           writer=ET.parse(Path('build/test-results/webCoreIntegrationTest/TEST-ru.cherdakmd.chrdkregister.ExperimentalWebsiteCredentialWriterTest.xml')).getroot()
-          if int(writer.get('tests','0')) < 6 or any(int(writer.get(k,'0')) for k in ('failures','errors','skipped')):
+          if int(writer.get('tests','0')) < 7 or any(int(writer.get(k,'0')) for k in ('failures','errors','skipped')):
               raise SystemExit('Invalid experimental website credential writer report')
           crash=ET.parse(Path('build/test-results/webCoreIntegrationTest/TEST-ru.cherdakmd.chrdkregister.ExperimentalWebsiteCredentialCrashIntegrationTest.xml')).getroot()
           if int(crash.get('tests','0')) < 2 or any(int(crash.get(k,'0')) for k in ('failures','errors','skipped')):
