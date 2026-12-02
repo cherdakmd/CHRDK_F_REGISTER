@@ -44,7 +44,9 @@ def inspect(path: Path) -> dict:
             if not infos or len(infos) > MAX_ENTRIES:
                 raise ValueError('ZIP entry count out of range')
             for info in infos:
-                name = info.filename
+                # zipfile normalizes backslashes on Windows and truncates NULs;
+                # inspect the original central-directory name before normalization.
+                name = info.orig_filename
                 parts = name.rstrip('/').split('/')
                 if (not name or name.startswith('/') or '\\' in name or ':' in name
                         or any(part in ('', '.', '..') for part in parts)
