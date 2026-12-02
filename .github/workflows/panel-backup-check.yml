@@ -1,0 +1,24 @@
+name: Offline panel backup verifier
+on:
+  push:
+    branches: ['arena/**']
+    paths: ['tools/backup/verify_panel_zip.py', 'tools/backup/test_verify_panel_zip.py', '.github/workflows/panel-backup-check.yml']
+  pull_request:
+    paths: ['tools/backup/verify_panel_zip.py', 'tools/backup/test_verify_panel_zip.py', '.github/workflows/panel-backup-check.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ['3.11', '3.13']
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m unittest discover -s tools/backup -p 'test_verify_panel_zip.py' -v
