@@ -10,6 +10,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
       - name: Verify the source design commit
         run: |
           test "$(git rev-parse HEAD:web/src/main/resources/site)" = "$(git rev-parse 816787b33862bc2a237e982b54bc279f6a06e593:web/src/main/resources/site)"
