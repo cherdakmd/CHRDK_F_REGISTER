@@ -48,19 +48,21 @@ public final class GameBoundSeparateWebsiteTestGateway implements CoreWebGateway
                 p.accountId(),p.playerName(),p.revision(),p.epoch()));
     }
     /** Simulates only game handler completion; never registers a real command. */
-    public boolean simulateGameBinding(String sitePassword) {
+    public String simulateGameCode() {
         var player=mock(Player.class); when(player.getName()).thenReturn("Alice");
         when(player.getUniqueId()).thenReturn(gameId); when(player.isOnline()).thenReturn(true);
         var access=mock(AccessManager.class); when(access.getStage(player)).thenReturn(AccessManager.PlayerStage.AUTHENTICATED);
         var game=new ExperimentalGameBindings(store,new ExperimentalProfileBindings());
         var bridge=new ExperimentalGameWebsiteBinding(store,access,game); game.join(player);
         synchronized (store) {
-            if (!store.verifyPassword("Alice","synthetic-game-password")) return false;
+            if (!store.verifyPassword("Alice","synthetic-game-password")) return null;
             game.passwordVerified(player);
         }
         game.completed(player); var p=bridge.principalFor(player);
-        return p!=null && site.bind(site.issueForAuthenticatedGamePlayer(p),sitePassword);
+        return p==null ? null : site.issueForAuthenticatedGamePlayer(p);
     }
+    public boolean simulateGameBinding(String sitePassword) { return site.bind(simulateGameCode(),"Alice",sitePassword); }
+    public boolean bindFromSite(String name,String code,String password) { return site.bind(code,name,password); }
     public void resetGameAccount() { if (!store.resetPassword("Alice")) throw new AssertionError(); }
     public void setForumBanned(boolean banned) { synchronized (store) { forumBanned=banned; } }
     @Override public <T> T login(String name,String password,String totp,InetAddress peer,Function<Evidence,T> issue) {
