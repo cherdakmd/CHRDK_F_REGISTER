@@ -12,7 +12,8 @@ if (!executable) throw Error('Chromium not installed');
  try {
   const context=await browser.newContext({ignoreHTTPSErrors:true});
   const page=await context.newPage();
-  const errors=[]; page.on('pageerror',error => errors.push(error.message));
+  const errors=[], responses=[]; page.on('pageerror',error => errors.push(error.message));
+  page.on('response',response=>{ const u=new URL(response.url()); if (u.origin===origin) responses.push([u.pathname,response.status()]); });
   await page.goto(origin+'/local-test-forum',{waitUntil:'load',timeout:20000});
   assert.equal(await page.locator('.forum-side-menu').evaluate(el=>getComputedStyle(el).position),'sticky');
   assert.equal(await page.locator('.forum-side-chat').evaluate(el=>getComputedStyle(el).position),'sticky');
@@ -52,7 +53,8 @@ if (!executable) throw Error('Chromium not installed');
   await page.locator('#feedback-refresh').click();
   await page.locator('#feedback-list').getByText('Browser synthetic private appeal',{exact:true}).waitFor();
   await page.locator('#logout').click();
-  await page.getByText('Вы вышли.',{exact:true}).waitFor();
+  try { await page.getByText('Вы вышли.',{exact:true}).waitFor(); }
+  catch (error) { console.error('Synthetic account status:',await page.locator('#account-status').textContent(),'HTTP statuses:',responses.slice(-20)); throw error; }
   assert.equal((await context.cookies(origin)).some(cookie=>cookie.name==='__Host-chrdk_session'),false);
   assert.deepEqual(errors,[]);
   await context.close();
