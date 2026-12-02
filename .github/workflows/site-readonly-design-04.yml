@@ -1,0 +1,54 @@
+name: Package approved read-only site design
+on:
+  push:
+    branches: ['arena/a18c6cc7-chrdk-f-register']
+    paths: ['.github/workflows/site-readonly-design-04.yml']
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.1'
+          extensions: curl
+          coverage: none
+      - name: Test website and read-only hosting integration
+        run: |
+          npm ci --prefix web --ignore-scripts --no-audit --no-fund
+          npm test --prefix web
+          REQUIRE_PHP=1 python3 -m unittest discover -s web/tests/python -p 'test_reg_hosting.py' -v
+          REQUIRE_PHP=1 python3 -m unittest discover -s web/tests/python -p 'test_reg_https.py' -v
+      - name: Verify source and build static-only archive
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:web/src/main/resources/site)" = "$(git rev-parse 25e9ee0e1c73b7c811f01969b151ebb11326a7db:web/src/main/resources/site)"
+          test "$(git rev-parse HEAD:web/tools/build_site_redesign.py)" = "$(git rev-parse 25e9ee0e1c73b7c811f01969b151ebb11326a7db:web/tools/build_site_redesign.py)"
+          python3 web/tools/build_site_redesign.py --output build/CHRDK-site-read-only.zip
+          unzip -t build/CHRDK-site-read-only.zip
+          (cd build && sha256sum CHRDK-site-read-only.zip > SHA256SUMS.txt)
+      - name: Publish separate read-only prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view site-frontend-0.4-readonly >/dev/null 2>&1; then echo 'Release already exists' >&2; exit 1; fi
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/site-frontend-0.4-readonly" >/dev/null 2>&1; then echo 'Tag already exists' >&2; exit 1; fi
+          cat > build/release-notes.txt <<'EOF'
+          Это только утверждённое оформление для существующего сайта — не полный выпуск форума и чата.
+          Публикации, вход, отправка сообщений и источник игрового чата не подключены; форум работает только для чтения через существующий api-https.php. Игровой сервер архив не обновляет.
+
+          В архиве только index.html, app.js, style.css, hero.png. До любых изменений сохраните копию файлов сайта. Для установки через файловую панель загрузите четыре файла в ту же папку сайта, где они находятся сейчас. Не удаляйте и не заменяйте api-https.php, другие PHP-файлы, настройки, сертификаты или папки данных. Проверьте сайт и форум; при проблеме верните сохранённые четыре файла. Нельзя вводить игровые пароли или считать этот архив готовым форумом с авторизацией.
+          EOF
+          gh release create site-frontend-0.4-readonly --target 25e9ee0e1c73b7c811f01969b151ebb11326a7db --draft --prerelease \
+            --title 'CHRDK сайт — только оформление и чтение' --notes-file build/release-notes.txt \
+            build/CHRDK-site-read-only.zip build/SHA256SUMS.txt
+          gh release view site-frontend-0.4-readonly --json isDraft,isPrerelease,assets --jq '.isDraft and .isPrerelease and ([.assets[].name]|sort)==(["CHRDK-site-read-only.zip","SHA256SUMS.txt"]|sort)' | grep -Fx true
+          gh release edit site-frontend-0.4-readonly --draft=false
