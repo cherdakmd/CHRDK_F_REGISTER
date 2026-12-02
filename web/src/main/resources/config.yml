@@ -12,6 +12,10 @@ tls:
   hostname: ''
   # environment (default) or file; file uses owner-only web-tls-password.txt.
   password-source: 'environment'
+# Защищённый публичный канал к PHP: только новости/просмотр форума, без входа и записи.
+# Требует host: 0.0.0.0, public-read-only: true и TLS с закреплёнными ключами.
+proxy-read-only:
+  enabled: false
 news:
   # Только чтение публичных релизов GitHub; при отсутствии доступа новости не загрузятся.
   github-enabled: true

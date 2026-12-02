@@ -40,7 +40,7 @@ class GeneratedCredentialIntegrationTest {
             assertThrows(Exception.class,()->request(client(trust,website,false),service.port()));
         }
     }
-    private static SSLContext client(KeyStore trust,Path website,boolean withKey) throws Exception {
+    static SSLContext client(KeyStore trust,Path website,boolean withKey) throws Exception {
         var tm=TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()); tm.init(trust);
         KeyManagerFactory km=null;
         if (withKey) {

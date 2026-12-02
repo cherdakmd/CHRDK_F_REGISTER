@@ -79,6 +79,11 @@ public final class WebPlugin extends JavaPlugin {
                 throw new IllegalArgumentException("Local proxy test enabled must be a boolean");
             boolean proxyTest=getConfig().getBoolean("local-core-test.proxy-enabled",false);
             if (proxyTest && !localTest) throw new IllegalArgumentException("Local proxy test requires local Core test");
+            if (getConfig().contains("proxy-read-only.enabled") && !getConfig().isBoolean("proxy-read-only.enabled"))
+                throw new IllegalArgumentException("Read-only proxy enabled must be a boolean");
+            boolean readOnlyProxy=getConfig().getBoolean("proxy-read-only.enabled",false);
+            if (readOnlyProxy && !PublicProxyPolicy.allows(host,useTls,getConfig().getBoolean("public-read-only",false),localTest,proxyTest))
+                throw new IllegalArgumentException("Read-only proxy requires public bind, TLS, and no local test mode");
             String hostname=getConfig().getString("tls.hostname", "");
             if (localTest) {
                 String origin=getConfig().getString("local-core-test.origin", "");
@@ -113,7 +118,19 @@ public final class WebPlugin extends JavaPlugin {
                     password=TlsPasswordFile.read(getDataFolder().toPath());
                 } else throw new IllegalArgumentException("Invalid TLS password source");
                 try {
-                    if (proxyTest) {
+                    if (readOnlyProxy) {
+                        var proxyCertificate=ProxyCertificateFile.read(directory);
+                        var trust=ProxyCertificateFile.readServerTrust(directory);
+                        var listener=SecureTransport.bindReadOnlyProxy(InetAddress.getByName(host),port,
+                                directory.resolve("web-tls.p12"),password,hostname,trust,proxyCertificate);
+                        try {
+                            server=new ReadOnlyHttpServer(listener,this::proxyReadOnlyRoute,proxyCertificate,
+                                    ReadOnlyHttpServer.LIFETIME_MILLIS,3000);
+                        } catch (Exception | Error error) {
+                            try { listener.close(); } catch (IOException suppressed) { error.addSuppressed(suppressed); }
+                            throw error;
+                        }
+                    } else if (proxyTest) {
                         var proxyCertificate=ProxyCertificateFile.read(directory);
                         String trustSource=getConfig().getString("local-core-test.server-trust-source", "system");
                         java.security.KeyStore serverTrust;
@@ -144,13 +161,21 @@ public final class WebPlugin extends JavaPlugin {
                 news = Executors.newSingleThreadScheduledExecutor(r -> ReadOnlyHttpServer.daemon(r,"chrdk-web-news"));
                 news.scheduleWithFixedDelay(releases::refresh, 0, 10, TimeUnit.MINUTES);
             } else releases.disable();
-            if (localRuntime==null) getLogger().warning("CHRDK_Web read-only started on "+host+":"+port+" ("+(useTls?"HTTPS":"HTTP")+"). No login or posting. Monitor server resources.");
+            if (readOnlyProxy) getLogger().info("CHRDK_Web pinned mTLS read-only proxy started on "+host+":"+port+". Login and writes are disabled.");
+            else if (localRuntime==null) getLogger().warning("CHRDK_Web read-only started on "+host+":"+port+" ("+(useTls?"HTTPS":"HTTP")+"). No login or posting. Monitor server resources.");
             else if (proxyTest) getLogger().warning("Local Core/Web proxy test running on loopback mTLS. Never expose it or use real accounts.");
             else getLogger().warning("Local Core/Web test running on loopback HTTPS. Never expose it or use real accounts.");
         } catch (Exception error) {
             closeResources();
             getLogger().severe("CHRDK_Web did not start: " + error.getMessage());
         }
+    }
+    /** No site files, account handlers or test endpoints on the public proxy. */
+    private ReadOnlyHttpServer.Response proxyReadOnlyRoute(String target) {
+        if (target.equals("/api/news")) return json(releases.json());
+        var forum=ForumHttp.route(community,target);
+        if (forum!=null) return forum;
+        return ChatHttp.route(null,target); // fail unavailable until real chat delivery is connected
     }
     private ReadOnlyHttpServer.Response route(String target) {
         // No verified public-global-chat source is connected yet: fail unavailable, not an invented empty feed.

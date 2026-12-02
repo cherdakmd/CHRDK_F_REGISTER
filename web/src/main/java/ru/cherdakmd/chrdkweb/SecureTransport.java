@@ -48,6 +48,19 @@ final class SecureTransport {
             throws IOException,GeneralSecurityException {
         if (address==null || !address.isLoopbackAddress() || proxyCertificate==null)
             throw new GeneralSecurityException("Proxy test requires loopback and a client certificate");
+        return bindPinnedProxy(address,port,store,password,hostname,trustStore,proxyCertificate);
+    }
+    /** Explicit read-only internet-facing proxy, always pinned mTLS; no authentication or write gate. */
+    static SSLServerSocket bindReadOnlyProxy(InetAddress address,int port,Path store,char[] password,String hostname,
+                                             KeyStore serverTrust,X509Certificate proxyCertificate)
+            throws IOException,GeneralSecurityException {
+        if (address==null || !address.isAnyLocalAddress() || serverTrust==null || proxyCertificate==null)
+            throw new GeneralSecurityException("Read-only proxy requires an explicit wildcard bind and pinned certificates");
+        return bindPinnedProxy(address,port,store,password,hostname,serverTrust,proxyCertificate);
+    }
+    private static SSLServerSocket bindPinnedProxy(InetAddress address,int port,Path store,char[] password,String hostname,
+                                                  KeyStore trustStore,X509Certificate proxyCertificate)
+            throws IOException,GeneralSecurityException {
         proxyCertificate.checkValidity();
         var pin=proxyCertificate.getEncoded();
         X509TrustManager proxyTrust=new X509TrustManager() {
