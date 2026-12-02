@@ -1,0 +1,71 @@
+package ru.cherdakmd.chrdkregister;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import static org.junit.jupiter.api.Assertions.*;
+
+class ExperimentalWebsiteCredentialJournalTest {
+    @TempDir Path root;
+    @Test void survivesReopenAndStoresOnlySaltedHash() throws Exception {
+        var id=UUID.randomUUID(); String raw="separate-website-password",hash=PasswordHasher.hash(raw);
+        try (var journal=ExperimentalWebsiteCredentialJournal.createNew(root)) {
+            journal.put(id,"Alice",hash);
+            assertEquals(id,journal.snapshot().get("alice").accountId());
+            assertFalse(journal.snapshot().get("alice").toString().contains(hash));
+            assertThrows(java.io.IOException.class,() -> ExperimentalWebsiteCredentialJournal.openExisting(root));
+        }
+        assertFalse(Files.readString(root.resolve("website-credentials.log")).contains(raw));
+        try (var journal=ExperimentalWebsiteCredentialJournal.openExisting(root)) {
+            var entry=journal.snapshot().get("alice"); assertNotNull(entry);
+            assertTrue(PasswordHasher.verify(raw,entry.hash())); assertFalse(PasswordHasher.verify("wrong-password",entry.hash()));
+            journal.put(id,"Alice",PasswordHasher.hash("replacement-website-password"));
+        }
+        try (var journal=ExperimentalWebsiteCredentialJournal.openExisting(root)) {
+            assertFalse(PasswordHasher.verify(raw,journal.snapshot().get("alice").hash()));
+            assertTrue(PasswordHasher.verify("replacement-website-password",journal.snapshot().get("alice").hash()));
+        }
+    }
+    @Test void missingTruncatedAndCorruptStateAreNeverRecreatedSilently() throws Exception {
+        assertThrows(java.io.IOException.class,() -> ExperimentalWebsiteCredentialJournal.openExisting(root));
+        try (var journal=ExperimentalWebsiteCredentialJournal.createNew(root)) {
+            journal.put(UUID.randomUUID(),"Alice",PasswordHasher.hash("separate-website-password"));
+        }
+        Path file=root.resolve("website-credentials.log"); byte[] original=Files.readAllBytes(file);
+        Files.write(file,java.util.Arrays.copyOf(original,original.length-1));
+        assertThrows(java.io.IOException.class,() -> ExperimentalWebsiteCredentialJournal.openExisting(root));
+        Files.write(file,original); String changed=new String(original,StandardCharsets.US_ASCII).replace("alice","alixe");
+        Files.writeString(file,changed,StandardCharsets.US_ASCII);
+        assertThrows(java.io.IOException.class,() -> ExperimentalWebsiteCredentialJournal.openExisting(root));
+    }
+    @Test void separatePasswordBindingSurvivesRestartAndJournalLossRevokesSessions() throws Exception {
+        var player=new ru.cherdakmd.chrdkregister.api.CoreWebGateway.Principal(UUID.randomUUID(),"Alice",1,UUID.randomUUID());
+        String pending;
+        try (var journal=ExperimentalWebsiteCredentialJournal.createNew(root);
+             var site=new ExperimentalSeparateWebsiteCredentials(player::equals,journal,id -> id.equals(player.accountId()) ? player : null)) {
+            assertTrue(site.bind(site.issueForAuthenticatedGamePlayer(player),"separate-website-password"));
+            assertNotNull(site.authenticate("Alice","separate-website-password"));
+            pending=site.issueForAuthenticatedGamePlayer(player);
+        }
+        try (var journal=ExperimentalWebsiteCredentialJournal.openExisting(root);
+             var site=new ExperimentalSeparateWebsiteCredentials(player::equals,journal,id -> id.equals(player.accountId()) ? player : null)) {
+            assertFalse(site.bind(pending,"replacement-website-password"));
+            var session=site.authenticate("Alice","separate-website-password"); assertNotNull(session);
+            Files.delete(root.resolve("website-credentials.log"));
+            assertFalse(site.valid(session)); assertNull(site.authenticate("Alice","separate-website-password"));
+        }
+    }
+    @Test void differentIdentityCannotTakeBoundNameAndDeletedFileFailsClosed() throws Exception {
+        var id=UUID.randomUUID();
+        try (var journal=ExperimentalWebsiteCredentialJournal.createNew(root)) {
+            journal.put(id,"Alice",PasswordHasher.hash("separate-website-password"));
+            assertThrows(java.io.IOException.class,() -> journal.put(UUID.randomUUID(),"ALICE",PasswordHasher.hash("other-website-password")));
+            assertEquals(id,journal.snapshot().get("alice").accountId());
+            Files.delete(root.resolve("website-credentials.log"));
+            assertThrows(java.io.IOException.class,journal::snapshot);
+        }
+    }
+}

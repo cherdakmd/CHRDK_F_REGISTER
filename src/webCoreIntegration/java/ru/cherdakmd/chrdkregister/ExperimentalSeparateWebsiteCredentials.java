@@ -1,6 +1,8 @@
 package ru.cherdakmd.chrdkregister;
 
 import java.time.Duration;
+import java.io.IOException;
+import java.util.function.Function;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -11,19 +13,20 @@ import java.util.function.Predicate;
 import ru.cherdakmd.chrdkregister.api.CoreWebGateway;
 
 /**
- * In-memory prototype of one-time game-to-site binding and a SEPARATE password.
+ * Isolated prototype of one-time game-to-site binding and a SEPARATE password.
  * Not installed in either plugin, not an HTTP endpoint, not production storage.
  * In particular, {@code current} is not a production atomic Core identity fence.
- * No game password or game TOTP is read or changed. All data vanishes on close.
+ * No game password or game TOTP is read or changed. Persistence is test-only.
  */
 final class ExperimentalSeparateWebsiteCredentials implements AutoCloseable {
     private final ExperimentalWebLoginCodes codes=new ExperimentalWebLoginCodes(1000,Duration.ofMinutes(5));
     private final Predicate<CoreWebGateway.Principal> current;
+    private final ExperimentalWebsiteCredentialJournal journal;
     private final Map<UUID,Long> generations=new HashMap<>();
     private final Map<String,Credential> byName=new HashMap<>();
     private final Semaphore hashing=new Semaphore(2);
     private final String dummyHash=PasswordHasher.hash("unused synthetic website password");
-    private boolean closed;
+    private boolean closed,broken;
 
     private record Credential(CoreWebGateway.Principal principal,String hash) {
         @Override public String toString() { return "WebsiteCredential[redacted]"; }
@@ -38,11 +41,29 @@ final class ExperimentalSeparateWebsiteCredentials implements AutoCloseable {
         @Override public String toString() { return "WebsiteEvidence[redacted]"; }
     }
     ExperimentalSeparateWebsiteCredentials(Predicate<CoreWebGateway.Principal> current) {
-        this.current=Objects.requireNonNull(current);
+        this.current=Objects.requireNonNull(current); this.journal=null;
+    }
+    /** Resolver and predicate are synthetic, not an atomic production identity fence. Caller owns journal. */
+    ExperimentalSeparateWebsiteCredentials(Predicate<CoreWebGateway.Principal> current,
+            ExperimentalWebsiteCredentialJournal journal,Function<UUID,CoreWebGateway.Principal> resolve) throws IOException {
+        this.current=Objects.requireNonNull(current); this.journal=Objects.requireNonNull(journal); Objects.requireNonNull(resolve);
+        for (var entry:journal.snapshot().values()) {
+            var principal=resolve.apply(entry.accountId());
+            if (principal==null || !entry.accountId().equals(principal.accountId()) || principal.playerName()==null
+                    || !entry.name().equals(key(principal.playerName())) || !current.test(principal))
+                throw new IOException("Stored site credential identity unavailable");
+            byName.put(entry.name(),new Credential(principal,entry.hash()));
+        }
+    }
+    private boolean healthy() {
+        if (closed || broken) return false;
+        if (journal==null) return true;
+        try { journal.snapshot(); return true; }
+        catch (IOException | RuntimeException unavailable) { broken=true; return false; }
     }
     /** Only a verified, logged-in game player may invoke issuance through trusted Core code. */
     synchronized String issueForAuthenticatedGamePlayer(CoreWebGateway.Principal player) {
-        if (closed || player==null || !current.test(player)) return null;
+        if (!healthy() || player==null || !current.test(player)) return null;
         var issued=codes.issue(player); // validates principal and caps outstanding codes
         generations.merge(player.accountId(),1L,Math::addExact);
         return issued.secret();
@@ -53,18 +74,20 @@ final class ExperimentalSeparateWebsiteCredentials implements AutoCloseable {
         try {
             CoreWebGateway.Principal principal; long generation;
             synchronized (this) {
-                if (closed) return false;
+                if (!healthy()) return false;
                 principal=codes.consume(code);
                 if (principal==null || !current.test(principal)) return false;
                 generation=generations.getOrDefault(principal.accountId(),0L);
             }
             String hash=PasswordHasher.hash(password);
             synchronized (this) {
-                if (closed || generation!=generations.getOrDefault(principal.accountId(),0L) || !current.test(principal)) return false;
+                if (!healthy() || generation!=generations.getOrDefault(principal.accountId(),0L) || !current.test(principal)) return false;
                 String name=key(principal.playerName());
                 Credential existing=byName.get(name);
                 // Never let a different game account silently take over an existing name.
                 if (existing!=null && !existing.principal().accountId().equals(principal.accountId())) return false;
+                try { if (journal!=null) journal.put(principal.accountId(),principal.playerName(),hash); }
+                catch (IOException | RuntimeException unavailable) { broken=true; return false; }
                 byName.entrySet().removeIf(entry -> entry.getValue().principal().accountId().equals(principal.accountId()));
                 byName.put(name,new Credential(principal,hash));
                 return true;
@@ -76,16 +99,16 @@ final class ExperimentalSeparateWebsiteCredentials implements AutoCloseable {
         if (name==null || !name.matches("[A-Za-z0-9_]{1,16}") || !validPassword(password) || !hashing.tryAcquire()) return null;
         try {
             Credential candidate;
-            synchronized (this) { if (closed) return null; candidate=byName.get(key(name)); }
+            synchronized (this) { if (!healthy()) return null; candidate=byName.get(key(name)); }
             boolean verified=PasswordHasher.verify(password,candidate==null ? dummyHash : candidate.hash());
             synchronized (this) {
-                if (!verified || closed || candidate==null || byName.get(key(name))!=candidate || !current.test(candidate.principal())) return null;
+                if (!verified || !healthy() || candidate==null || byName.get(key(name))!=candidate || !current.test(candidate.principal())) return null;
                 return new Evidence(this,candidate);
             }
         } finally { hashing.release(); }
     }
     synchronized boolean valid(Evidence evidence) {
-        return !closed && evidence!=null && evidence.owner==this
+        return healthy() && evidence!=null && evidence.owner==this
                 && byName.get(key(evidence.credential.principal().playerName()))==evidence.credential
                 && current.test(evidence.credential.principal());
     }
