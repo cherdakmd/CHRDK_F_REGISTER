@@ -98,6 +98,8 @@ sourceSets {
             include 'ru/cherdakmd/chrdkregister/GameSeparateWebsiteBindingIntegrationTest.java'
             include 'ru/cherdakmd/chrdkregister/ExperimentalWebsiteCredentialJournal.java'
             include 'ru/cherdakmd/chrdkregister/ExperimentalWebsiteCredentialJournalTest.java'
+            include 'ru/cherdakmd/chrdkregister/ExperimentalWebsiteCredentialWriter.java'
+            include 'ru/cherdakmd/chrdkregister/ExperimentalWebsiteCredentialWriterTest.java'
             include 'ru/cherdakmd/chrdkregister/ExperimentalSeparateWebsiteCredentials.java'
             include 'ru/cherdakmd/chrdkregister/ExperimentalSeparateWebsiteCredentialsTest.java'
             include 'ru/cherdakmd/chrdkregister/SeparateWebsitePasswordTestGateway.java'
