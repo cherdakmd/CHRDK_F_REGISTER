@@ -43,15 +43,10 @@ with tempfile.TemporaryDirectory(prefix='CHRDK-console-') as temp:
     failed=subprocess.run(command,input='https://wrong.example\n',capture_output=True,encoding='utf-8',timeout=30)
     if failed.returncode==0 or len(list(app.glob('CHRDK-keys-*')))!=3:
         raise RuntimeError('Invalid domain created files or was accepted')
-    # On NTFS with 8.3 names enabled, Unicode installs run via a short ASCII path.
-    # When unavailable the launcher must explain the ASCII fallback and create nothing.
+    # Java's Windows launcher can fail on non-ASCII paths; reject with instructions before generating keys.
     uapp=unicode_root/'CHRDK-web-setup'
     attempt=subprocess.run(['cmd.exe','/c',str(uapp/'START.bat')],cwd=uapp,input='\n\n',capture_output=True,
                            encoding='utf-8',errors='replace',timeout=180)
-    made=list(uapp.glob('CHRDK-keys-*'))
-    if attempt.returncode==0:
-        if 'ГОТОВО!' not in attempt.stdout or len(made)!=1:
-            raise RuntimeError(f'Unicode alias launch failed: {attempt.stdout[-2000:]} {attempt.stderr[-1000:]}')
-    elif 'ASCII_PATH_REQUIRED' not in attempt.stdout or made:
+    if attempt.returncode==0 or 'ASCII_PATH_REQUIRED' not in attempt.stdout or list(uapp.glob('CHRDK-keys-*')):
         raise RuntimeError(f'Unicode fallback failed: {attempt.stdout[-2000:]} {attempt.stderr[-1000:]}')
 print('Windows bundled console: complete independent outputs, START.bat, invalid input, Unicode path handling passed')

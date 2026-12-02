@@ -39,7 +39,7 @@ def build(output):
         b'setlocal\r\n'
         b'chcp 65001 >nul\r\n'
         b'title CHRDK - certificates\r\n'
-        b'for %%I in ("%~dp0.") do set "CHRDK_BASE=%%~fsI"\r\n'
+        b'set "CHRDK_BASE=%~dp0."\r\n'
         b"powershell.exe -NoProfile -NonInteractive -Command \"if ($env:CHRDK_BASE -match '[^\\x20-\\x7E]') { exit 11 }\"\r\n"
         b'if errorlevel 1 (\r\n'
         b'  echo ASCII_PATH_REQUIRED: Extract the ZIP to C:\\CHRDK and run START.bat again.\r\n'
@@ -47,8 +47,10 @@ def build(output):
         b'  exit /b 1\r\n'
         b')\r\n'
         b'"%CHRDK_BASE%\\runtime\\bin\\java.exe" "-Dchrdk.setup.parent=%CHRDK_BASE%\\." -cp "%CHRDK_BASE%\\classes" ru.cherdakmd.chrdkweb.setup.ConsoleCredentialSetup\r\n'
+        b'set "CHRDK_EXIT=%ERRORLEVEL%"\r\n'
         b'echo.\r\n'
-        b'pause\r\n')
+        b'pause\r\n'
+        b'exit /b %CHRDK_EXIT%\r\n')
     files['README-RU.txt']=('CHRDK: создание ключей для защищённого соединения.\r\n'
         'Распакуйте весь архив в C:\\CHRDK и запустите START.bat. В окне нажмите Enter для домена web-api.chrdk.space.\r\n'
         'Если программа пишет ASCII_PATH_REQUIRED, переместите распакованную папку в C:\\CHRDK и попробуйте снова.\r\n'
