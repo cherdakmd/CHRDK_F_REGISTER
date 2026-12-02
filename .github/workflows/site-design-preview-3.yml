@@ -1,0 +1,33 @@
+name: Publish sidebar site preview
+on:
+  push:
+    branches: ['arena/a18c6cc7-chrdk-f-register']
+    paths: ['.github/workflows/site-design-preview-3.yml']
+permissions:
+  contents: write
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Verify the source design commit
+        run: |
+          test "$(git rev-parse HEAD:web/src/main/resources/site)" = "$(git rev-parse 7cd8fd5797a5f221bd9e8d66819bb2b6576cc6f2:web/src/main/resources/site)"
+          test "$(git rev-parse HEAD:web/tools/build_offline_design.py)" = "$(git rev-parse 7cd8fd5797a5f221bd9e8d66819bb2b6576cc6f2:web/tools/build_offline_design.py)"
+      - name: Build offline HTML
+        run: python3 web/tools/build_offline_design.py --output build/CHRDK-site-sidebar.html
+      - name: Publish separate preview without replacing existing releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view site-design-preview-3 >/dev/null 2>&1; then echo 'Release already exists' >&2; exit 1; fi
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/site-design-preview-3" >/dev/null 2>&1; then echo 'Tag already exists' >&2; exit 1; fi
+          gh release create site-design-preview-3 --target 7cd8fd5797a5f221bd9e8d66819bb2b6576cc6f2 --draft --prerelease \
+            --title 'CHRDK — предпросмотр сайта с боковым меню и чатом' \
+            --notes 'Автономный предпросмотр дизайна для браузера Windows. Форум и чат содержат только вымышленные примеры, игровой чат и авторизация не подключены. Рабочий сайт не изменён.' \
+            build/CHRDK-site-sidebar.html
+          gh release view site-design-preview-3 --json isDraft,isPrerelease,assets --jq '.isDraft and .isPrerelease and ([.assets[].name] == ["CHRDK-site-sidebar.html"])' | grep -Fx true
+          gh release edit site-design-preview-3 --draft=false
