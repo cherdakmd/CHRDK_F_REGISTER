@@ -14,6 +14,7 @@ final class ExperimentalGameBindings {
     private final RegistrationStore store;
     private final ExperimentalProfileBindings bindings;
     private final Map<Player, Pending> pending = new IdentityHashMap<>();
+    private final Map<Player, ExperimentalProfileBindings.Identity> completed = new IdentityHashMap<>();
     private static final int MAX_PENDING = 4096;
     private static final class Pending {
         final ExperimentalProfileBindings.Ticket ticket;
@@ -64,16 +65,30 @@ final class ExperimentalGameBindings {
                 if (!player.isOnline() || !store.experimentalGameCredentialValid(attempt.credential,player.getName(),player.getUniqueId())) {
                     bindings.abandon(attempt.ticket); return;
                 }
-                bindings.confirm(attempt.ticket,attempt.credential);
+                if (bindings.confirm(attempt.ticket,attempt.credential) && completed.size()<MAX_PENDING) {
+                    var identity=bindings.resolve(player.getName()).orElse(null);
+                    if (identity!=null) completed.put(player,identity);
+                }
             }
         }
     }
+    /** Exact Player connection and Core monitor required; never usable as web session evidence. */
+    synchronized ExperimentalProfileBindings.Identity completedFor(Player player) {
+        if (!Thread.holdsLock(store)) throw new IllegalStateException("Core monitor required");
+        if (player==null || !player.isOnline()) return null;
+        var identity=completed.get(player);
+        return identity!=null && identity.name().equals(player.getName()) && identity.id().equals(player.getUniqueId())
+                && bindings.resolve(identity.name()).orElse(null)==identity
+                && store.experimentalGameCredentialValid(identity.credential(),identity.name(),identity.id()) ? identity : null;
+    }
     synchronized void disconnect(Player player) {
+        completed.remove(player);
         Pending attempt=pending.remove(player);
         if (attempt != null) bindings.abandon(attempt.ticket);
     }
     synchronized void close() {
         for (Pending attempt : pending.values()) bindings.abandon(attempt.ticket);
         pending.clear();
+        completed.clear();
     }
 }

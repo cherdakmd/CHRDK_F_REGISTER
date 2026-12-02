@@ -1422,6 +1422,22 @@ public final class RegistrationStore {
         proof.consumed=true;
         return new ExperimentalAppealIdentity(proof.id,proof.name,proof.revision,proof.epoch);
     }
+    /**
+     * Test-only bridge from freshly completed game evidence to the stable website ID.
+     * This does not establish a player connection, perform game authentication, or
+     * issue a code/session. Caller must also verify the exact live Player connection.
+     */
+    synchronized ExperimentalAppealIdentity experimentalAppealIdentityFromGame(ExperimentalProfileBindings.Identity game) {
+        if (game==null || game.name()==null || game.id()==null
+                || !experimentalGameCredentialValid(game.credential(),game.name(),game.id())) return null;
+        String key=canonicalName(game.name()); var account=data.accounts.get(key);
+        UUID id=experimentalAppealIdsReady ? experimentalAppealIds.get(key) : null;
+        UUID epoch=experimentalAppealEpoch;
+        if (account==null || !game.name().equals(account.playerName)
+                || !appealAccountValid(key,account,id,account.webSecurityRevision,epoch)
+                || !healthyReplayGuard(id)) return null;
+        return new ExperimentalAppealIdentity(id,account.playerName,account.webSecurityRevision,epoch);
+    }
     synchronized boolean experimentalAppealIdentityValid(ExperimentalAppealIdentity identity) {
         if (identity==null || identity.playerName()==null) return false;
         String key=canonicalName(identity.playerName()); var account=data.accounts.get(key);

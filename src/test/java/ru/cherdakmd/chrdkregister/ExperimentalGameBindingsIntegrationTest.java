@@ -24,6 +24,7 @@ class ExperimentalGameBindingsIntegrationTest {
     private final class Fixture implements AutoCloseable {
         final RegistrationStore store;
         final ExperimentalProfileBindings bindings=new ExperimentalProfileBindings();
+        final ExperimentalGameBindings game;
         final AccessManager access;
         final Player player=mock(Player.class);
         final RegisterPlugin plugin=mock(RegisterPlugin.class);
@@ -70,12 +71,56 @@ class ExperimentalGameBindingsIntegrationTest {
             registryAccess.when(io.papermc.paper.registry.RegistryAccess::registryAccess).thenReturn(registryProvider);
             try {
                 access=new AccessManager(plugin,config,store,new DonatePayClient(config),messages,Logger.getAnonymousLogger());
-                access.installExperimentalGameBindings(new ExperimentalGameBindings(store,bindings));
+                game=new ExperimentalGameBindings(store,bindings);
+                access.installExperimentalGameBindings(game);
             } catch (RuntimeException | Error error) { registryAccess.close(); bukkit.close(); throw error; }
         }
         @Override public void close() { registryAccess.close(); bukkit.close(); }
     }
 
+    @Test void websiteBindingNeedsFreshCompletedExactGameConnectionAndCurrentIdentity() throws Exception {
+        try (var f=new Fixture(false,0,false)) {
+            f.store.flushBlocking();
+            try (var checkpoint=f.store.provisionWebSecurityState(directory.resolve("website-checkpoint"));
+                 var guard=TotpReplayBootstrap.provision(f.store,directory.resolve("website-replay"))) {
+                var bridge=new ExperimentalGameWebsiteBinding(f.store,f.access,f.game);
+                f.access.onPlayerJoin(f.player);
+                assertNull(bridge.principalFor(f.player));
+                f.access.handleLoginCommand(f.player,"secret123");
+                var principal=bridge.principalFor(f.player); assertNotNull(principal);
+                assertEquals("Alice",principal.playerName()); assertNotEquals(id,principal.accountId());
+                assertNull(bridge.principalFor(mock(Player.class)));
+                assertTrue(f.store.changePassword("Alice","secret123","new-secret"));
+                assertNull(bridge.principalFor(f.player));
+            }
+        }
+    }
+    @Test void websiteBindingWaitsForGameTotpAndRejectsDisconnectAndIpRestore() throws Exception {
+        try (var f=new Fixture(true,0,false)) {
+            f.store.flushBlocking();
+            try (var checkpoint=f.store.provisionWebSecurityState(directory.resolve("website-checkpoint"));
+                 var guard=TotpReplayBootstrap.provision(f.store,directory.resolve("website-replay"))) {
+                var bridge=new ExperimentalGameWebsiteBinding(f.store,f.access,f.game);
+                f.access.onPlayerJoin(f.player); f.access.handleLoginCommand(f.player,"secret123");
+                assertNull(bridge.principalFor(f.player));
+                f.access.handleTwoFactorLoginCode(f.player,TotpService.generateCode(SECRET,System.currentTimeMillis()));
+                assertNotNull(bridge.principalFor(f.player));
+                f.access.onPlayerQuit(f.player); assertNull(bridge.principalFor(f.player));
+            }
+        }
+    }
+    @Test void restoredIpSessionAloneCannotIssueWebsiteBinding() throws Exception {
+        try (var f=new Fixture(false,30,true)) {
+            f.store.flushBlocking();
+            try (var checkpoint=f.store.provisionWebSecurityState(directory.resolve("website-checkpoint"));
+                 var guard=TotpReplayBootstrap.provision(f.store,directory.resolve("website-replay"))) {
+                var bridge=new ExperimentalGameWebsiteBinding(f.store,f.access,f.game);
+                f.access.onPlayerJoin(f.player);
+                assertEquals(AccessManager.PlayerStage.AUTHENTICATED,f.access.getStage(f.player));
+                assertNull(bridge.principalFor(f.player));
+            }
+        }
+    }
     @Test void actualPasswordLoginConfirmsOnlyAfterCompletion() {
         try (var f=new Fixture(false,0,false)) {
             f.access.onPlayerJoin(f.player);
