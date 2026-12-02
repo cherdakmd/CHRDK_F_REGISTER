@@ -249,7 +249,9 @@ def main():
         os.environ['JAVA_TOOL_OPTIONS']=f'-Djavax.net.ssl.trustStore={web / "web-tls.p12"} -Djavax.net.ssl.trustStorePassword={PASSWORD} -Djavax.net.ssl.trustStoreType=PKCS12'
         def request(path, data=None, cookie=None, csrf=None):
             context=ssl.create_default_context(cafile=str(cert))
-            with socket.create_connection(('127.0.0.1',port),timeout=10) as raw:
+            # Model the API probe and the Chromium user as distinct clients.
+            # Both addresses are loopback; keep the real per-IP limits intact.
+            with socket.create_connection(('127.0.0.1',port),timeout=10,source_address=('127.0.0.2',0)) as raw:
                 with context.wrap_socket(raw,server_hostname=HOST) as tls:
                     payload=json.dumps(data,separators=(',',':')).encode() if data is not None else b''
                     method='POST' if data is not None else 'GET'
