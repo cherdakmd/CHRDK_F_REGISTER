@@ -25,9 +25,9 @@ import java.util.UUID;
  * clean rollback of the file. No automatic repair or compaction is performed.
  */
 final class ExperimentalWebsiteCredentialJournal implements AutoCloseable {
-    private static final String HEADER="CHRDK-WEBSITE-CREDENTIALS-TEST-1\n";
+    private static final String HEADER="CHRDK-WEBSITE-CREDENTIALS-TEST-2\n";
     private static final int MAX_BYTES=4*1024*1024;
-    private static final String HASH_FORMAT="pbkdf2_sha256\\$65536\\$[A-Za-z0-9_-]{22}\\$[A-Za-z0-9_-]{43}";
+    private static final String HASH_FORMAT="website_pbkdf2_sha256\\$600000\\$[A-Za-z0-9_-]{22}\\$[A-Za-z0-9_-]{43}";
     record Entry(UUID accountId,String name,String hash) {
         @Override public String toString() { return "WebsiteCredentialEntry[redacted]"; }
     }

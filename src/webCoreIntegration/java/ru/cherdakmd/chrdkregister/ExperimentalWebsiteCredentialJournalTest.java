@@ -11,7 +11,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class ExperimentalWebsiteCredentialJournalTest {
     @TempDir Path root;
     @Test void survivesReopenAndStoresOnlySaltedHash() throws Exception {
-        var id=UUID.randomUUID(); String raw="separate-website-password",hash=PasswordHasher.hash(raw);
+        var id=UUID.randomUUID(); String raw="separate-website-password",hash=WebsitePasswordHasher.hash(raw);
         try (var journal=ExperimentalWebsiteCredentialJournal.createNew(root)) {
             journal.put(id,"Alice",hash);
             assertEquals(id,journal.snapshot().get("alice").accountId());
@@ -21,18 +21,18 @@ class ExperimentalWebsiteCredentialJournalTest {
         assertFalse(Files.readString(root.resolve("website-credentials.log")).contains(raw));
         try (var journal=ExperimentalWebsiteCredentialJournal.openExisting(root)) {
             var entry=journal.snapshot().get("alice"); assertNotNull(entry);
-            assertTrue(PasswordHasher.verify(raw,entry.hash())); assertFalse(PasswordHasher.verify("wrong-password",entry.hash()));
-            journal.put(id,"Alice",PasswordHasher.hash("replacement-website-password"));
+            assertTrue(WebsitePasswordHasher.verify(raw,entry.hash())); assertFalse(WebsitePasswordHasher.verify("wrong-password",entry.hash()));
+            journal.put(id,"Alice",WebsitePasswordHasher.hash("replacement-website-password"));
         }
         try (var journal=ExperimentalWebsiteCredentialJournal.openExisting(root)) {
-            assertFalse(PasswordHasher.verify(raw,journal.snapshot().get("alice").hash()));
-            assertTrue(PasswordHasher.verify("replacement-website-password",journal.snapshot().get("alice").hash()));
+            assertFalse(WebsitePasswordHasher.verify(raw,journal.snapshot().get("alice").hash()));
+            assertTrue(WebsitePasswordHasher.verify("replacement-website-password",journal.snapshot().get("alice").hash()));
         }
     }
     @Test void missingTruncatedAndCorruptStateAreNeverRecreatedSilently() throws Exception {
         assertThrows(java.io.IOException.class,() -> ExperimentalWebsiteCredentialJournal.openExisting(root));
         try (var journal=ExperimentalWebsiteCredentialJournal.createNew(root)) {
-            journal.put(UUID.randomUUID(),"Alice",PasswordHasher.hash("separate-website-password"));
+            journal.put(UUID.randomUUID(),"Alice",WebsitePasswordHasher.hash("separate-website-password"));
         }
         Path file=root.resolve("website-credentials.log"); byte[] original=Files.readAllBytes(file);
         Files.write(file,java.util.Arrays.copyOf(original,original.length-1));
@@ -61,8 +61,8 @@ class ExperimentalWebsiteCredentialJournalTest {
     @Test void differentIdentityCannotTakeBoundNameAndDeletedFileFailsClosed() throws Exception {
         var id=UUID.randomUUID();
         try (var journal=ExperimentalWebsiteCredentialJournal.createNew(root)) {
-            journal.put(id,"Alice",PasswordHasher.hash("separate-website-password"));
-            assertThrows(java.io.IOException.class,() -> journal.put(UUID.randomUUID(),"ALICE",PasswordHasher.hash("other-website-password")));
+            journal.put(id,"Alice",WebsitePasswordHasher.hash("separate-website-password"));
+            assertThrows(java.io.IOException.class,() -> journal.put(UUID.randomUUID(),"ALICE",WebsitePasswordHasher.hash("other-website-password")));
             assertEquals(id,journal.snapshot().get("alice").accountId());
             Files.delete(root.resolve("website-credentials.log"));
             assertThrows(java.io.IOException.class,journal::snapshot);

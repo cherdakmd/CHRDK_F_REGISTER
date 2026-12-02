@@ -25,7 +25,7 @@ final class ExperimentalSeparateWebsiteCredentials implements AutoCloseable {
     private final Map<UUID,Long> generations=new HashMap<>();
     private final Map<String,Credential> byName=new HashMap<>();
     private final Semaphore hashing=new Semaphore(2);
-    private final String dummyHash=PasswordHasher.hash("unused synthetic website password");
+    private final String dummyHash=WebsitePasswordHasher.hash("unused synthetic website password");
     private boolean closed,broken;
 
     private record Credential(CoreWebGateway.Principal principal,String hash) {
@@ -89,7 +89,7 @@ final class ExperimentalSeparateWebsiteCredentials implements AutoCloseable {
                         || !current.test(principal)) return false;
                 generation=generations.getOrDefault(principal.accountId(),0L);
             }
-            String hash=PasswordHasher.hash(password);
+            String hash=WebsitePasswordHasher.hash(password);
             synchronized (this) {
                 if (!healthy() || generation!=generations.getOrDefault(principal.accountId(),0L) || !current.test(principal)) return false;
                 String name=key(principal.playerName());
@@ -110,7 +110,7 @@ final class ExperimentalSeparateWebsiteCredentials implements AutoCloseable {
         try {
             Credential candidate;
             synchronized (this) { if (!healthy()) return null; candidate=byName.get(key(name)); }
-            boolean verified=PasswordHasher.verify(password,candidate==null ? dummyHash : candidate.hash());
+            boolean verified=WebsitePasswordHasher.verify(password,candidate==null ? dummyHash : candidate.hash());
             synchronized (this) {
                 if (!verified || !healthy() || candidate==null || byName.get(key(name))!=candidate || !current.test(candidate.principal())) return null;
                 return new Evidence(this,candidate);
@@ -123,6 +123,6 @@ final class ExperimentalSeparateWebsiteCredentials implements AutoCloseable {
                 && current.test(evidence.credential.principal());
     }
     private static String key(String name) { return name.toLowerCase(Locale.ROOT); }
-    private static boolean validPassword(String password) { return password!=null && password.length()>=12 && password.length()<=128; }
+    private static boolean validPassword(String password) { return WebsitePasswordHasher.validPassword(password); }
     @Override public synchronized void close() { closed=true; codes.close(); byName.clear(); generations.clear(); }
 }
