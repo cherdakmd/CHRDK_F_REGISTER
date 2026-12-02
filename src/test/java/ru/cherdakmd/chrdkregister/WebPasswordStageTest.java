@@ -33,6 +33,20 @@ class WebPasswordStageTest {
         assertFalse(java.nio.file.Files.readString(dir.resolve("data.json")).contains("webSecurityRevision"));
         assertTrue(store().checkWebPasswordStage("Alice", "secret"));
     }
+    @Test void passwordStageDoesNotConsumeOrDisableTheGameTotpFactor() {
+        // This is only a password stage, not an authorization or an HTTP endpoint.
+        var store=store(); long now=1_800_000_000_000L; String secret="JBSWY3DPEHPK3PXP";
+        assertTrue(store.registerPassword("Alice",UUID.randomUUID(),"secret","",now));
+        assertTrue(store.enableTotp("Alice",secret,TotpService.getTimeStep(now)-1,now));
+        assertTrue(store.checkWebPasswordStage("Alice","secret"));
+        assertFalse(store.checkWebPasswordStage("Alice","wrong"));
+        assertTrue(store.isTotpEnabled("Alice"));
+        assertFalse(store.verifyTotp("Alice","invalid",now,0));
+        String gameCode=TotpService.generateCode(secret,now);
+        assertTrue(store.verifyTotp("Alice",gameCode,now,0),"Password stage must not consume the game code");
+        assertFalse(store.verifyTotp("Alice",gameCode,now,0),"Game replay protection remains in effect");
+        assertEquals(0,store.sessionCount("Alice"),"Password stage must not create a game session");
+    }
     @Test void changedPasswordDuringHashRejectsOldResultAndDoesNotBlockOtherStoreWork() throws Exception {
         var store = store(); store.registerPassword("Alice", UUID.randomUUID(), "old", "", 100);
         try (var executor = Executors.newSingleThreadExecutor()) {
