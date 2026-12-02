@@ -23,6 +23,7 @@ jobs:
           php -l web/reg-hosting/api.php
           php -l web/reg-hosting/api-https.php
           php -l web/reg-hosting/api-private.php
+          php -l web/reg-hosting/api-login-only.php
       - name: Exercise both read-only bridges with real PHP and local upstream
         env:
           REQUIRE_PHP: '1'

@@ -106,6 +106,17 @@ class PrivateBridgeTest(unittest.TestCase):
             if simulate_https: code=code.replace('declare(strict_types=1);',"declare(strict_types=1);\n$_SERVER['HTTPS']='on'; // test-only synthetic front-end TLS")
             if trust: code=code.replace('    CURLOPT_POST => true,', f"    CURLOPT_CAINFO => '{root / 'ca.pem'}',\n    CURLOPT_POST => true,")
             (front/f'{name}.php').write_text(code)
+        # Login-only boundary is byte-for-byte the same bridge except that the
+        # two writing routes are not present, so it cannot enable them accidentally.
+        login_source=(ROOT/'web/reg-hosting/api-login-only.php').read_text()
+        removed=("elseif ($route === 'route=forum') { $path = '/api/forum/actions'; $maxBody = 24000; }\n"
+                 "elseif ($route === 'route=feedback') { $path = '/api/feedback/actions'; $maxBody = 24000; }\n")
+        assert source.count(removed)==1 and login_source==source.replace(removed,'')
+        login_source=login_source.replace(original,f"const UPSTREAM = 'https://127.0.0.1:{port}';")
+        login_source=login_source.replace('const PRIVATE_BRIDGE_ENABLED = false;', 'const PRIVATE_BRIDGE_ENABLED = true;')
+        login_source=login_source.replace('declare(strict_types=1);',"declare(strict_types=1);\n$_SERVER['HTTPS']='on'; // synthetic TLS")
+        login_source=login_source.replace('    CURLOPT_POST => true,', f"    CURLOPT_CAINFO => '{root / 'ca.pem'}',\n    CURLOPT_POST => true,")
+        (front/'login-only.php').write_text(login_source)
         # Fixed, owner-controlled fallback directory works without PHP environment settings.
         private=root/'chrdk-web-private'; private.mkdir(mode=0o700)
         shutil.copyfile(root/'client.pem',private/'proxy-client.pem')
@@ -151,6 +162,21 @@ class PrivateBridgeTest(unittest.TestCase):
         try: response=urllib.request.urlopen(req,timeout=12)
         except urllib.error.HTTPError as error: response=error
         with response: return response.status,dict(response.headers),response.read()
+    def test_login_only_bridge_rejects_all_writing_routes_before_forwarding(self):
+        status,headers,body=self.request('login-only',headers={'X-Chrdk-Client-IP':'198.51.100.88','Authorization':'Bearer secret'})
+        self.assertEqual(status,200); self.assertEqual(json.loads(body),{'ok':True,'csrf':CSRF})
+        self.assertEqual(headers['Set-Cookie'],COOKIE+'; Path=/; Secure; HttpOnly; SameSite=Strict')
+        forwarded={k.lower():v for k,v in self.backend.seen[-1][1].items()}
+        self.assertEqual(forwarded['x-chrdk-client-ip'],'127.0.0.1'); self.assertNotIn('authorization',forwarded)
+        self.assertEqual(self.request('login-only',route='session',body=b'{}',headers={'Cookie':COOKIE})[0],200)
+        self.assertEqual(self.request('login-only',route='logout',body=b'{}',headers={'Cookie':COOKIE})[0],403)
+        self.assertEqual(self.request('login-only',route='logout',body=b'{}',headers={'Cookie':COOKIE,'X-CSRF-Token':CSRF})[0],200)
+        count=len(self.backend.seen)
+        for route in ('forum','feedback','forum&route=login','login&route=forum','unknown'):
+            self.assertEqual(self.request('login-only',route=route,headers={'Cookie':COOKIE,'X-CSRF-Token':CSRF})[0],400)
+        self.assertEqual(self.request('login-only',headers={'Origin':'https://evil.test'})[0],403)
+        self.assertEqual(len(self.backend.seen),count)
+
     def test_login_forwards_only_allowlisted_headers_and_valid_cookie(self):
         status,headers,body=self.request(headers={'Cookie':'unrelated=secret','Authorization':'Bearer secret','X-Forwarded-For':'1.2.3.4','X-Chrdk-Client-IP':'203.0.113.9'})
         self.assertEqual(status,200); self.assertEqual(json.loads(body),{'ok':True,'csrf':CSRF})
@@ -279,5 +305,16 @@ class PrivateBridgeTest(unittest.TestCase):
     def test_login_failure_preserves_status_without_cookie(self):
         self.backend.mode='failure'
         status,headers,body=self.request(); self.assertEqual(status,403); self.assertEqual(json.loads(body),{'ok':False}); self.assertNotIn('Set-Cookie',headers)
+
+class LoginOnlySourceTest(unittest.TestCase):
+    def test_login_bridge_defaults_disabled_and_is_restricted_version_of_private_bridge(self):
+        source=SOURCE.read_text()
+        removed=("elseif ($route === 'route=forum') { $path = '/api/forum/actions'; $maxBody = 24000; }\n"
+                 "elseif ($route === 'route=feedback') { $path = '/api/feedback/actions'; $maxBody = 24000; }\n")
+        self.assertEqual(source.count(removed),1)
+        login=(ROOT/'web/reg-hosting/api-login-only.php').read_text()
+        self.assertEqual(login,source.replace(removed,''))
+        self.assertIn('const PRIVATE_BRIDGE_ENABLED = false;',login)
+        self.assertNotIn('route=forum',login); self.assertNotIn('route=feedback',login)
 
 if __name__=='__main__': unittest.main()

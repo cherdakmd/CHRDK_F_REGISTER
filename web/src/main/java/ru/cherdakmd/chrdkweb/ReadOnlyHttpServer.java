@@ -95,6 +95,13 @@ final class ReadOnlyHttpServer implements AutoCloseable {
         this(listener,router,null,null,null,null,lifetimeMillis,idleTimeoutMillis,
                 java.util.Objects.requireNonNull(proxyCertificate).getEncoded());
     }
+    /** Isolated login/session-only ingress: no forum or feedback write handlers. */
+    ReadOnlyHttpServer(javax.net.ssl.SSLServerSocket listener, Function<String, Response> router,
+                       WebLoginApi loginApi,WebSessionApi sessionApi,java.security.cert.X509Certificate proxyCertificate,
+                       long lifetimeMillis,int idleTimeoutMillis) throws java.security.cert.CertificateEncodingException {
+        this(listener,router,null,java.util.Objects.requireNonNull(loginApi),java.util.Objects.requireNonNull(sessionApi),null,
+                lifetimeMillis,idleTimeoutMillis,java.util.Objects.requireNonNull(proxyCertificate).getEncoded());
+    }
     /** Isolated mTLS proxy experiment. The socket must require a pinned client certificate. */
     ReadOnlyHttpServer(javax.net.ssl.SSLServerSocket listener, Function<String, Response> router,
                        ForumActionApi forumActions,WebLoginApi loginApi,WebSessionApi sessionApi,FeedbackActionApi feedbackApi,
