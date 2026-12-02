@@ -90,6 +90,8 @@ sourceSets {
             include 'ru/cherdakmd/chrdkweb/WebsitePasswordSessionIntegrationTest.java'
             include 'ru/cherdakmd/chrdkweb/WebsitePasswordProxyIntegrationTest.java'
             include 'ru/cherdakmd/chrdkregister/WebsitePasswordCoreTestGateway.java'
+            include 'ru/cherdakmd/chrdkregister/GameBoundSeparateWebsiteTestGateway.java'
+            include 'ru/cherdakmd/chrdkweb/GameBoundWebsiteForumIntegrationTest.java'
             include 'ru/cherdakmd/chrdkregister/GameSeparateWebsiteBindingIntegrationTest.java'
             include 'ru/cherdakmd/chrdkregister/ExperimentalWebsiteCredentialJournal.java'
             include 'ru/cherdakmd/chrdkregister/ExperimentalWebsiteCredentialJournalTest.java'

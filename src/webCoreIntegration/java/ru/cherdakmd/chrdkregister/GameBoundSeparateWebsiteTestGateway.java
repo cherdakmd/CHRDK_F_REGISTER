@@ -1,0 +1,88 @@
+package ru.cherdakmd.chrdkregister;
+
+import java.net.InetAddress;
+import java.nio.file.Path;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.function.Function;
+import java.util.logging.Logger;
+import org.bukkit.entity.Player;
+import ru.cherdakmd.chrdkregister.api.CoreWebGateway;
+import static org.mockito.Mockito.*;
+
+/** Test-only: disposable real RegistrationStore, mock game player, test journal and synthetic forum permissions. */
+public final class GameBoundSeparateWebsiteTestGateway implements CoreWebGateway,AutoCloseable {
+    private final RegistrationStore store;
+    private final WebSecurityStateJournal checkpoint;
+    private final TotpReplayBootstrap replay;
+    private final ExperimentalWebsiteCredentialJournal journal;
+    private final ExperimentalSeparateWebsiteCredentials site;
+    private final UUID gameId;
+    private boolean closed,forumBanned;
+    private final class Proof implements Evidence {
+        final ExperimentalSeparateWebsiteCredentials.Evidence value;
+        Proof(ExperimentalSeparateWebsiteCredentials.Evidence value) { this.value=value; }
+        @Override public Principal principal() { return value.principal(); }
+    }
+    private final class Permit implements ForumEvidence {
+        final Principal principal;
+        Permit(Principal principal) { this.principal=principal; }
+    }
+    public GameBoundSeparateWebsiteTestGateway(Path root,UUID gameId,boolean reopen) throws Exception {
+        this.gameId=gameId;
+        store=new RegistrationStore(root.resolve("core"),Logger.getAnonymousLogger());
+        if (!reopen) {
+            if (!store.registerPassword("Alice",gameId,"synthetic-game-password","",1_800_000_000_000L)) throw new AssertionError();
+            store.flushBlocking();
+        }
+        checkpoint=reopen ? store.openWebSecurityState(root.resolve("checkpoint")) : store.provisionWebSecurityState(root.resolve("checkpoint"));
+        replay=reopen ? TotpReplayBootstrap.openRequired(store,root.resolve("replay")) : TotpReplayBootstrap.provision(store,root.resolve("replay"));
+        journal=reopen ? ExperimentalWebsiteCredentialJournal.openExisting(root.resolve("website")) : ExperimentalWebsiteCredentialJournal.createNew(root.resolve("website"));
+        site=new ExperimentalSeparateWebsiteCredentials(this::current,journal,id -> principal(store.experimentalAppealIdentityForBoundId(id)));
+    }
+    private static Principal principal(RegistrationStore.ExperimentalAppealIdentity i) {
+        return i==null ? null : new Principal(i.accountId(),i.playerName(),i.securityRevision(),i.epoch());
+    }
+    private boolean current(Principal p) {
+        return !closed && p!=null && store.experimentalAppealIdentityValid(new RegistrationStore.ExperimentalAppealIdentity(
+                p.accountId(),p.playerName(),p.revision(),p.epoch()));
+    }
+    /** Simulates only game handler completion; never registers a real command. */
+    public boolean simulateGameBinding(String sitePassword) {
+        var player=mock(Player.class); when(player.getName()).thenReturn("Alice");
+        when(player.getUniqueId()).thenReturn(gameId); when(player.isOnline()).thenReturn(true);
+        var access=mock(AccessManager.class); when(access.getStage(player)).thenReturn(AccessManager.PlayerStage.AUTHENTICATED);
+        var game=new ExperimentalGameBindings(store,new ExperimentalProfileBindings());
+        var bridge=new ExperimentalGameWebsiteBinding(store,access,game); game.join(player);
+        synchronized (store) {
+            if (!store.verifyPassword("Alice","synthetic-game-password")) return false;
+            game.passwordVerified(player);
+        }
+        game.completed(player); var p=bridge.principalFor(player);
+        return p!=null && site.bind(site.issueForAuthenticatedGamePlayer(p),sitePassword);
+    }
+    public void resetGameAccount() { if (!store.resetPassword("Alice")) throw new AssertionError(); }
+    public void setForumBanned(boolean banned) { synchronized (store) { forumBanned=banned; } }
+    @Override public <T> T login(String name,String password,String totp,InetAddress peer,Function<Evidence,T> issue) {
+        if (peer==null || issue==null || (totp!=null && !totp.isEmpty())) return null;
+        var proof=site.authenticate(name,password); return proof==null ? null : issue.apply(new Proof(proof));
+    }
+    @Override public boolean valid(Evidence evidence,Principal p) {
+        return evidence instanceof GameBoundSeparateWebsiteTestGateway.Proof proof && proof.principal().equals(p) && site.valid(proof.value);
+    }
+    @Override public ForumEvidence forumPermission(Principal p) {
+        return Thread.holdsLock(store) && !forumBanned && current(p) ? new Permit(p) : null;
+    }
+    @Override public boolean forumPermissionValid(ForumEvidence evidence,Principal p) {
+        return Thread.holdsLock(store) && !forumBanned && evidence instanceof GameBoundSeparateWebsiteTestGateway.Permit permit
+                && permit.principal.equals(p) && current(p);
+    }
+    @Override public RoleEvidence role(Principal p) { throw new UnsupportedOperationException(); }
+    @Override public boolean roleValid(RoleEvidence e,Principal p) { throw new UnsupportedOperationException(); }
+    @Override public synchronized <T> T underCoreFence(Callable<T> action) throws Exception { synchronized(store) { return closed ? null : action.call(); } }
+    @Override public synchronized <T> T underRoleFence(Callable<T> action) throws Exception { synchronized(store) { return closed ? null : action.call(); } }
+    @Override public void close() throws Exception {
+        synchronized(store) { closed=true; store.flushBlocking(); }
+        site.close(); journal.close(); replay.close(); checkpoint.close();
+    }
+}
