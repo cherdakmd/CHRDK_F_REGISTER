@@ -45,13 +45,13 @@ jobs:
           {
             python3 -m unittest discover -s web/tests/python -p 'test_secure_connection_package.py' -v
             python3 -m unittest discover -s web/tests/python -p 'test_reg_https.py' -v
-            ./gradlew -p web --no-daemon --no-configuration-cache clean test jar webSetupClasses \
+            ./gradlew -p web --no-daemon --no-configuration-cache clean test \
               --tests 'ru.cherdakmd.chrdkweb.setup.WebCredentialSetupTest' \
               --tests 'ru.cherdakmd.chrdkweb.GeneratedCredentialIntegrationTest' \
               --tests 'ru.cherdakmd.chrdkweb.PublicReadOnlyProxyTest' \
               --tests 'ru.cherdakmd.chrdkweb.ProxyCertificateFileTest' \
               --tests 'ru.cherdakmd.chrdkweb.SecureTransportTest' \
-              --tests 'ru.cherdakmd.chrdkweb.TlsPasswordFileTest'
+              --tests 'ru.cherdakmd.chrdkweb.TlsPasswordFileTest' jar webSetupClasses
             python3 - <<'PY'
           import xml.etree.ElementTree as ET
           from pathlib import Path
