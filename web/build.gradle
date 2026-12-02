@@ -27,7 +27,7 @@ sourceSets {
         java { srcDirs = ['../src/main/java']; include 'ru/cherdakmd/chrdkregister/api/CoreWebGateway.java' }
     }
     webSetup {
-        java { srcDirs = ['tools']; include 'ru/cherdakmd/chrdkweb/setup/WebCredentialSetup.java' }
+        java { srcDirs = ['tools']; include 'ru/cherdakmd/chrdkweb/setup/WebCredentialSetup.java', 'ru/cherdakmd/chrdkweb/setup/ConsoleCredentialSetup.java' }
     }
     forumPreview {
         java {
