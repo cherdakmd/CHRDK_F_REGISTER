@@ -61,3 +61,21 @@ body{background:#111915}
 .forum-filters{background:transparent;border:0;padding:0}.forum-filters label{font-weight:600}#forum-search,#forum-category,#forum-sort{background:#17221a;border-color:#405346}.account-panel{background:#19231d;border-color:#344339}.outline-link:hover{background:#202e23}
 @media(max-width:950px){.navigation a{height:72px}}
 @media(max-width:680px){.header{height:auto}.navigation a{height:43px}.hero{height:510px}.hero-content{padding:85px 6% 0}.hero h1{font-size:clamp(43px,10vw,56px)}.hero-overlay{background:linear-gradient(90deg,#101a15f2,#101a15bd 68%,#101a1578),linear-gradient(0deg,#111915,transparent 30%)}.section{padding:58px 0}.forum-filters{padding:0}.forum-filters>div{flex-basis:100%}}
+
+/* Desktop layout: navigation and the game chat remain alongside the content. */
+.site-shell{display:grid;grid-template-columns:190px minmax(0,1fr) 280px;max-width:1920px;margin:0 auto;align-items:start}
+.site-shell>main{min-width:0}
+.header{position:sticky;top:0;display:flex;flex-direction:column;align-items:stretch;gap:0;height:100vh;min-height:0;padding:28px 18px;background:#111915;border-right:1px solid #2d3a31;border-bottom:0}
+.brand{font-size:14px;letter-spacing:.1em;gap:10px}.brand small{font-size:7px}
+.navigation{display:flex;flex-direction:column;align-items:stretch;gap:4px;width:100%;margin:40px 0 auto;font-size:13px}
+.navigation a{height:auto;min-height:43px;padding:0 12px;border-radius:3px;border:0;color:#a8b5a5}.navigation a.active,.navigation a:hover{background:#202e24;color:#d9e9c9}
+.nav-button{display:block;margin:20px 0 0;text-align:center;white-space:normal}
+.hero{height:540px}.hero-content{padding:100px 6% 0;max-width:600px}.hero h1{font-size:clamp(42px,4vw,62px)}
+.content-wrap{padding:0 6%}.news-grid{grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}
+.chat-panel{position:sticky;top:0;min-width:0;height:100vh;display:flex;flex-direction:column;padding:30px 18px 22px;background:#141e18;border-left:1px solid #2d3a31;overflow-y:auto}
+.chat-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}.chat-heading h2{margin:8px 0 0;font-size:18px;letter-spacing:-.03em}.chat-heading .section-kicker{font-size:9px}
+.chat-refresh{width:34px;height:34px;flex:none;background:transparent;border:1px solid #445448;border-radius:3px;color:#c5d4bc;font-size:18px;cursor:pointer}.chat-refresh:hover{background:#26362a}.chat-refresh:disabled{opacity:.5;cursor:default}
+.chat-caption,.chat-bottom p{font-size:12px;line-height:1.6;color:#9eafa0}.chat-caption{margin:16px 0 22px}.chat-status{color:#b8c9b3;font-size:12px;line-height:1.6;padding:12px;background:#1e2b22;border:1px solid #35463a;border-radius:3px}.chat-feed{display:grid;gap:8px;margin:10px 0;min-width:0}.chat-feed:empty{display:none}.chat-feed .topic-card{padding:13px;font-size:12px}.chat-feed .topic-card strong{color:#c7dcad}.chat-feed .topic-card p{margin:6px 0 0;font-size:12px;line-height:1.5}.chat-bottom{margin-top:auto;padding-top:20px}.chat-bottom .text-button{margin-top:4px}
+@media(max-width:1200px) and (min-width:781px){.site-shell{grid-template-columns:164px minmax(0,1fr) 240px}.header{padding:24px 12px}.chat-panel{padding:26px 14px}.community{grid-template-columns:1fr;gap:28px}.forum-filters>div{flex-basis:100%}}
+@media(max-width:780px){.site-shell{display:flex;flex-direction:column}.site-shell>main{width:100%}.header{position:static;order:0;width:100%;height:auto;min-height:0;display:flex;flex-direction:row;align-items:center;flex-wrap:wrap;padding:16px 5% 0;border:0;border-bottom:1px solid #2d3a31}.brand{font-size:14px}.navigation{order:3;flex-direction:row;overflow-x:auto;gap:12px;margin:8px 0 0;white-space:nowrap}.navigation a{height:43px;min-height:43px;padding:0 8px}.nav-button{display:none}.site-shell>main{order:1}.chat-panel{position:static;order:2;width:100%;height:auto;min-height:260px;padding:28px 5%;border:0;border-top:1px solid #2d3a31}.chat-bottom{margin-top:15px}.hero{height:500px}.hero-content{padding:80px 6% 0}.hero h1{font-size:clamp(42px,10vw,56px)}}
+.chat-demo{font-size:11px;line-height:1.5;color:#e2cca1;border:1px solid #655940;background:#2c2a20;border-radius:3px;padding:9px 10px;margin:0 0 10px}

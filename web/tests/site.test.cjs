@@ -281,3 +281,15 @@ test('redesign keeps motion optional and clearly labels unavailable community fe
  assert.ok(dom.window.document.querySelector('#forum-feed'));
  dom.window.close();
 });
+
+test('game chat and navigation are separate side panels without duplicate controls', () => {
+ const dom=new JSDOM(html, {url:'https://preview.example/'}), doc=dom.window.document;
+ const shell=doc.querySelector('.site-shell');
+ assert.ok(shell); assert.equal(shell.querySelectorAll('#chat').length,1);
+ assert.equal(shell.querySelector('#chat').tagName,'ASIDE');
+ assert.equal(shell.querySelectorAll('#chat-refresh').length,1);
+ assert.ok(shell.querySelector('header nav[aria-label] a[href="#chat"]'));
+ assert.ok(shell.querySelector('main #forum'));
+ assert.equal(shell.querySelector('main #chat'),null);
+ dom.window.close();
+});

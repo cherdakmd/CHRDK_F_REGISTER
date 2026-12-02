@@ -20,6 +20,9 @@ def build(output: Path):
     image=base64.b64encode((SITE/'hero.png').read_bytes()).decode('ascii')
     html=html.replace('src="/hero.png"','src="data:image/png;base64,'+image+'"')
     html=html.replace('ОБТ САЙТА · ТОЛЬКО ПРОСМОТР','ЛОКАЛЬНЫЙ ПРЕДПРОСМОТР · ДАННЫЕ ВЫМЫШЛЕННЫЕ')
+    marker='<p id="chat-status"'
+    if html.count(marker)!=1: raise ValueError('Unexpected chat layout')
+    html=html.replace(marker,'<p class="chat-demo">Пример чата: сообщения вымышленные.</p>'+marker)
     topics=json.dumps(json.loads(preview.demo_forum())['topics'],ensure_ascii=True).replace('<','\\u003c')
     mock='''
 // Completely offline demo: no real site, account or chat requests.
@@ -34,10 +37,11 @@ window.fetch=async function(url) {
     return {ok:true,json:async()=>({available:true,demo:true,topics:filtered.slice((page-1)*10,page*10),totalTopics:offlineTopics.length,totalMatches:filtered.length,page,pages,pageSize:10})};
   }
   if(url==='/api/news') return {ok:true,json:async()=>({status:'disabled',releases:[]})};
+  if(url==='/api/chat') return {ok:true,json:async()=>({available:true,messages:[{playerName:'Alex',text:'Всем привет! Кто сегодня строит?'},{playerName:'Steve',text:'Я собираюсь исследовать новые места.'},{playerName:'Lina',text:'Увидимся на сервере!'}]})};
   return {ok:false,json:async()=>({available:false})};
 };
 '''.replace('DATA',topics)
-    html=html.replace('</body></html>','<script>'+mock+'\n'+app+'</script></body></html>')
+    html=html.replace('</body></html>','<script>'+mock+'\n'+app+'\ndocument.getElementById("chat-refresh").click();</script></body></html>')
     output.parent.mkdir(parents=True,exist_ok=True)
     output.write_text(html,encoding='utf-8')
 
