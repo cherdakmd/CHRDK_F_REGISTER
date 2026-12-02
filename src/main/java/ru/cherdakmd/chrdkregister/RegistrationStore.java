@@ -1438,6 +1438,25 @@ public final class RegistrationStore {
                 || !healthyReplayGuard(id)) return null;
         return new ExperimentalAppealIdentity(id,account.playerName,account.webSecurityRevision,epoch);
     }
+    /**
+     * Test-only lookup for an already-bound stable account ID after a Core restart.
+     * Knowledge of an ID is NOT authentication and never issues a session.
+     */
+    synchronized ExperimentalAppealIdentity experimentalAppealIdentityForBoundId(UUID id) {
+        if (!experimentalAppealIdsReady || id==null) return null;
+        String key=null;
+        for (var item:experimentalAppealIds.entrySet()) {
+            if (id.equals(item.getValue())) {
+                if (key!=null) return null;
+                key=item.getKey();
+            }
+        }
+        if (key==null) return null;
+        var account=data.accounts.get(key); UUID epoch=experimentalAppealEpoch;
+        if (account==null || !appealAccountValid(key,account,id,account.webSecurityRevision,epoch)
+                || !healthyReplayGuard(id)) return null;
+        return new ExperimentalAppealIdentity(id,account.playerName,account.webSecurityRevision,epoch);
+    }
     synchronized boolean experimentalAppealIdentityValid(ExperimentalAppealIdentity identity) {
         if (identity==null || identity.playerName()==null) return false;
         String key=canonicalName(identity.playerName()); var account=data.accounts.get(key);

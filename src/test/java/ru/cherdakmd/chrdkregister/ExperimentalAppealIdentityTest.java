@@ -43,6 +43,26 @@ class ExperimentalAppealIdentityTest {
             assertEquals(identity.accountId(),after.accountId());
         }
     }
+    @Test void boundIdLookupRefreshesCurrentCoreEpochButDoesNotAuthenticate() throws Exception {
+        var store=open(); assertTrue(store.registerPassword("Alice",minecraftId,"secret","",NOW));
+        RegistrationStore.ExperimentalAppealIdentity first;
+        try (var guard=TotpReplayBootstrap.provision(store,root.resolve("journal"))) {
+            store.enableExperimentalAppealIds();
+            first=login(store,"secret"); assertNotNull(first);
+            assertEquals(first,store.experimentalAppealIdentityForBoundId(first.accountId()));
+            assertNull(store.experimentalAppealIdentityForBoundId(minecraftId));
+        }
+        var restarted=open();
+        try (var guard=TotpReplayBootstrap.openRequired(restarted,root.resolve("journal"))) {
+            restarted.enableExperimentalAppealIds();
+            var fresh=restarted.experimentalAppealIdentityForBoundId(first.accountId()); assertNotNull(fresh);
+            assertEquals(first.accountId(),fresh.accountId()); assertNotEquals(first.epoch(),fresh.epoch());
+            assertFalse(restarted.experimentalAppealIdentityValid(first));
+            assertTrue(restarted.experimentalAppealIdentityValid(fresh));
+            assertTrue(restarted.resetPassword("Alice"));
+            assertNull(restarted.experimentalAppealIdentityForBoundId(first.accountId()));
+        }
+    }
     @Test void accountResetDoesNotTransferAppealsToNewRegistration() throws Exception {
         var store=open(); assertTrue(store.registerPassword("Alice",minecraftId,"secret","",NOW));
         try (var guard=TotpReplayBootstrap.provision(store,root.resolve("journal"))) {
