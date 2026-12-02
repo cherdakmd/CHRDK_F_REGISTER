@@ -2,7 +2,7 @@ name: Windows web credential setup checks
 on:
   push:
     branches: ['arena/**']
-    paths: ['web/tools/ru/cherdakmd/chrdkweb/setup/**', 'web/src/test/java/ru/cherdakmd/chrdkweb/setup/**', 'web/tools/build_web_setup_windows.py', 'web/build.gradle', '.github/workflows/web-setup-windows-check.yml']
+    paths: ['web/tools/ru/cherdakmd/chrdkweb/setup/**', 'web/src/test/java/ru/cherdakmd/chrdkweb/setup/**', 'web/tools/build_web_setup_windows.py', 'web/build.gradle', '.github/scripts/test_console_windows_bundle.py', '.github/workflows/web-setup-windows-check.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,7 +20,7 @@ jobs:
       - name: Run credential tests on Windows
         shell: pwsh
         run: |
-          ./gradlew.bat --no-daemon --no-configuration-cache -p web test --tests 'ru.cherdakmd.chrdkweb.setup.WebCredentialSetupTest' 2>&1 | Tee-Object -FilePath web-windows-gradle.log
+          ./gradlew.bat --no-daemon --no-configuration-cache -p web test --tests 'ru.cherdakmd.chrdkweb.setup.WebCredentialSetupTest' --tests 'ru.cherdakmd.chrdkweb.setup.ConsoleCredentialSetupTest' 2>&1 | Tee-Object -FilePath web-windows-gradle.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Report Windows test failures
         if: failure()
@@ -48,6 +48,25 @@ jobs:
           result=ET.parse(Path('web/build/test-results/test/TEST-ru.cherdakmd.chrdkweb.setup.WebCredentialSetupTest.xml')).getroot()
           if int(result.get('tests',0)) < 3 or any(int(result.get(k,0)) for k in ('skipped','failures','errors')):
               raise SystemExit('Windows credential tests missing or failed')
+          console=ET.parse(Path('web/build/test-results/test/TEST-ru.cherdakmd.chrdkweb.setup.ConsoleCredentialSetupTest.xml')).getroot()
+          if int(console.get('tests',0)) < 2 or any(int(console.get(k,0)) for k in ('skipped','failures','errors')):
+              raise SystemExit('Windows console tests missing or failed')
           PY
       - name: Build and verify setup utility package
         run: python web/tools/build_web_setup_windows.py --output web/build/CHRDK-web-setup-Windows-x64.zip
+      - name: Test bundled console runtime in Unicode paths
+        shell: pwsh
+        run: |
+          python .github/scripts/test_console_windows_bundle.py 2>&1 | Tee-Object -FilePath console-bundle.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Report bundled console failure
+        if: failure()
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          path=Path('console-bundle.log')
+          if path.exists():
+              text=path.read_text(encoding='utf-8-sig',errors='replace')[-8000:].replace('%','%25').replace('\n','%0A').replace('\r','%0D')
+              print(f'::error title=Windows bundled console::{text}')
+          PY

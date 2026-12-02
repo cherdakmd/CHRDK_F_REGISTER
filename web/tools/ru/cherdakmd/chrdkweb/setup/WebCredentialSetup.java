@@ -63,6 +63,11 @@ public final class WebCredentialSetup {
 
     /** Generates into a new fixed directory; never overwrites or deletes operator files. */
     public static Path generate(Path parent,String host) throws Exception {
+        return generate(parent,host,stage -> { });
+    }
+    /** Progress contains only fixed stage identifiers; never includes credentials. */
+    static Path generate(Path parent,String host,java.util.function.Consumer<String> progress) throws Exception {
+        java.util.Objects.requireNonNull(progress);
         host=validHost(host);
         if (parent==null || !Files.isDirectory(parent,LinkOption.NOFOLLOW_LINKS)) throw new IllegalArgumentException("Invalid output parent");
         Path out=parent.toAbsolutePath().normalize().resolve(OUTPUT);
@@ -74,13 +79,17 @@ public final class WebCredentialSetup {
         try {
             writeSecret(serverPasswordFile,new String(serverPassword)+'\n');
             writeSecret(clientPasswordFile,new String(clientPassword)+'\n');
+            progress.accept("server");
             generateKey(serverStore,serverPasswordFile,"server", "CN="+host, "SAN=dns:"+host,"EKU=serverAuth");
+            progress.accept("client");
             generateKey(clientStore,clientPasswordFile,"proxy", "CN=CHRDK Web Proxy", "EKU=clientAuth");
+            progress.accept("verify");
             restrict(serverStore,false); restrict(clientStore,false);
             KeyStore serverKeys=load(serverStore,serverPassword), clientKeys=load(clientStore,clientPassword);
             var serverCert=(X509Certificate)serverKeys.getCertificate("server");
             var clientCert=(X509Certificate)clientKeys.getCertificate("proxy");
             if (serverCert==null || clientCert==null || clientKeys.getKey("proxy",clientPassword)==null) throw new IllegalStateException("Incomplete certificate");
+            progress.accept("write");
             String serverPem=pem("CERTIFICATE",serverCert.getEncoded());
             writeSecret(privateSite.resolve("web-server-ca.pem"),serverPem);
             writeSecret(server.resolve("web-server-ca.pem"),serverPem);
@@ -97,12 +106,13 @@ public final class WebCredentialSetup {
             Files.move(serverPasswordFile,server.resolve("web-tls-password.txt"));
             writeSecret(out.resolve("README.txt"),"СЕКРЕТНЫЕ ФАЙЛЫ. Не публикуйте и не отправляйте их другим людям.\n"
                     +"Сертификаты действуют один год. Данная утилита не устанавливает и не включает сайт.\n");
-            return out;
         } finally {
             Arrays.fill(serverPassword,'\0'); Arrays.fill(clientPassword,'\0');
             Files.deleteIfExists(clientStore); Files.deleteIfExists(clientPasswordFile);
             Files.deleteIfExists(serverStore); Files.deleteIfExists(serverPasswordFile); Files.deleteIfExists(temp);
         }
+        progress.accept("done");
+        return out;
     }
     private static void generateKey(Path store,Path password,String alias,String subject,String... extensions) throws Exception {
         String tool=Path.of(System.getProperty("java.home"),"bin",System.getProperty("os.name","").toLowerCase(Locale.ROOT).contains("win") ? "keytool.exe" : "keytool").toString();

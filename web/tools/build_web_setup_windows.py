@@ -13,7 +13,7 @@ EXPECTED='faeb2e188e003a67c0b91a17a00f95ae0cf0e2f0803892d1e44c410eca0a08db'
 
 def build(output):
     classes=WEB/'build/classes/java/webSetup'
-    if not (classes/'ru/cherdakmd/chrdkweb/setup/WebCredentialSetup.class').is_file():
+    if not all((classes/f'ru/cherdakmd/chrdkweb/setup/{name}.class').is_file() for name in ('WebCredentialSetup','ConsoleCredentialSetup')):
         raise RuntimeError('Compile the setup tool before packaging')
     wheel=WEB/'build/web-setup-windows-runtime.whl'; wheel.parent.mkdir(parents=True,exist_ok=True)
     with urllib.request.urlopen(URL,timeout=90) as src, wheel.open('wb') as dest: shutil.copyfileobj(src,dest)
@@ -31,13 +31,19 @@ def build(output):
     for file in classes.rglob('*.class'):
         if file.is_symlink(): raise RuntimeError('Unexpected symlink in classes')
         files['classes/'+file.relative_to(classes).as_posix()]=file.read_bytes()
-    if not {'runtime/bin/javaw.exe','runtime/bin/keytool.exe','licenses/jdk4py-LICENSE'}.issubset(files):
+    if not {'runtime/bin/java.exe','runtime/bin/keytool.exe','licenses/jdk4py-LICENSE'}.issubset(files):
         raise RuntimeError('Runtime is incomplete')
     files['START.bat']=(b'@echo off\r\n'
-        b'start "" "%~dp0runtime\\bin\\javaw.exe" -cp "%~dp0classes" ru.cherdakmd.chrdkweb.setup.WebCredentialSetup\r\n')
-    files['README-RU.txt']=('Утилита подготовки ключей CHRDK, НЕ установщик сайта.\r\n'
-        'Распакуйте весь архив и запустите START.bat. Созданные ключи секретны: не публикуйте их и не отправляйте в чат.\r\n'
-        'Вход, форум и чат этим архивом не устанавливаются.\r\n').encode('utf-8-sig')
+        b'chcp 65001 >nul\r\n'
+        b'title CHRDK - certificates\r\n'
+        b'"%~dp0runtime\\bin\\java.exe" "-Dchrdk.setup.parent=%~dp0." -cp "%~dp0classes" ru.cherdakmd.chrdkweb.setup.ConsoleCredentialSetup\r\n'
+        b'echo.\r\n'
+        b'pause\r\n')
+    files['README-RU.txt']=('CHRDK: создание ключей для защищённого соединения.\r\n'
+        'Распакуйте весь архив и запустите START.bat. В консольном окне нажмите Enter для домена web-api.chrdk.space.\r\n'
+        'Программа создаст новую папку CHRDK-keys-... рядом с собой и покажет точный путь.\r\n'
+        'Дождитесь надписи ГОТОВО. При ошибке частичные файлы использовать нельзя.\r\n'
+        'Ключи секретны: не публикуйте их и не отправляйте в чат. Программа не устанавливает сайт.\r\n').encode('utf-8-sig')
     if any(name.endswith(('.p12','.pem','.key')) or 'web-tls-password' in name for name in files):
         raise RuntimeError('Credential material must never be packaged')
     output.parent.mkdir(parents=True,exist_ok=True)
