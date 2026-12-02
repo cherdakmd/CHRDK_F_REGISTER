@@ -269,3 +269,15 @@ test('interactive forum appears only in fictional preview and sends no credentia
  assert.equal([...doc.querySelectorAll('.topic-card button')].some(b=>b.textContent==='Изменить'),false);
  dom.window.close();
 });
+
+test('redesign keeps motion optional and clearly labels unavailable community features', () => {
+ const css=fs.readFileSync(path.join(dir,'style.css'),'utf8');
+ const dom=new JSDOM(html, {url:'https://preview.example/'});
+ assert.match(css,/@media\s*\(prefers-reduced-motion:\s*reduce\)/);
+ assert.ok(dom.window.document.querySelector('.fireflies[aria-hidden="true"]'));
+ assert.ok(dom.window.document.querySelector('.hero-image').getAttribute('alt') === '');
+ assert.match(dom.window.document.querySelector('.preview-note').textContent,/ТОЛЬКО ПРОСМОТР/);
+ assert.match(dom.window.document.querySelector('#chat-status').textContent,/не подключён/);
+ assert.ok(dom.window.document.querySelector('#forum-feed'));
+ dom.window.close();
+});
