@@ -22,3 +22,5 @@ local-core-test:
   origin: ''
   # Только для изолированной проверки PHP-моста; сертификат web-proxy-client.pem.
   proxy-enabled: false
+  # Только loopback-тест: system или pinned (web-server-ca.pem).
+  server-trust-source: 'system'

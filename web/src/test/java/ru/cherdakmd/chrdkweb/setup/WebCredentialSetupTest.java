@@ -29,6 +29,7 @@ class WebCredentialSetupTest {
         try(var input=Files.newInputStream(website.resolve("web-server-ca.pem"))) { serverCa=(X509Certificate)factory.generateCertificate(input); }
         try(var input=Files.newInputStream(website.resolve("proxy-client.pem"))) { proxy=(X509Certificate)factory.generateCertificate(input); }
         assertArrayEquals(serverCert.getEncoded(),serverCa.getEncoded());
+        assertArrayEquals(Files.readAllBytes(website.resolve("web-server-ca.pem")),Files.readAllBytes(server.resolve("web-server-ca.pem")));
         assertArrayEquals(Files.readAllBytes(website.resolve("proxy-client.pem")),Files.readAllBytes(server.resolve("web-proxy-client.pem")));
         String pem=Files.readString(website.resolve("proxy-client.key")).replace("-----BEGIN PRIVATE KEY-----","").replace("-----END PRIVATE KEY-----","").replaceAll("\\s","");
         var privateKey=KeyFactory.getInstance("RSA").generatePrivate(new PKCS8EncodedKeySpec(Base64.getDecoder().decode(pem)));

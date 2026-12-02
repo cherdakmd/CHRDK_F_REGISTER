@@ -15,8 +15,22 @@ final class ProxyCertificateFile {
     private static final int MAX_BYTES=16384;
     private ProxyCertificateFile() { }
     static X509Certificate read(Path directory) throws IOException,GeneralSecurityException {
+        return readFixed(directory,"web-proxy-client.pem");
+    }
+    // Only for the explicitly enabled, loopback mTLS setup test. The self-signed
+    // leaf is pinned separately by the PHP side and is never a system-wide CA.
+    static java.security.KeyStore readServerTrust(Path directory) throws IOException,GeneralSecurityException {
+        X509Certificate certificate=readFixed(directory,"web-server-ca.pem");
+        if (!certificate.getIssuerX500Principal().equals(certificate.getSubjectX500Principal()))
+            throw new GeneralSecurityException("Expected a self-signed server pin");
+        certificate.verify(certificate.getPublicKey());
+        var trust=java.security.KeyStore.getInstance(java.security.KeyStore.getDefaultType());
+        try { trust.load(null,null); } catch (IOException invalid) { throw new GeneralSecurityException("Cannot initialize server trust",invalid); }
+        trust.setCertificateEntry("local-server-pin",certificate); return trust;
+    }
+    private static X509Certificate readFixed(Path directory,String filename) throws IOException,GeneralSecurityException {
         if (directory==null || !Files.isDirectory(directory,LinkOption.NOFOLLOW_LINKS)) throw new IOException("Proxy certificate directory unavailable");
-        Path file=directory.resolve("web-proxy-client.pem");
+        Path file=directory.resolve(filename);
         if (!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)) throw new IOException("Proxy certificate unavailable");
         try {
             var dir=Files.getPosixFilePermissions(directory,LinkOption.NOFOLLOW_LINKS);

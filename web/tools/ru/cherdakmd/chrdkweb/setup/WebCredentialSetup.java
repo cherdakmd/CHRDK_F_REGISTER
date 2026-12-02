@@ -62,7 +62,7 @@ public final class WebCredentialSetup {
     }
 
     /** Generates into a new fixed directory; never overwrites or deletes operator files. */
-    static Path generate(Path parent,String host) throws Exception {
+    public static Path generate(Path parent,String host) throws Exception {
         host=validHost(host);
         if (parent==null || !Files.isDirectory(parent,LinkOption.NOFOLLOW_LINKS)) throw new IllegalArgumentException("Invalid output parent");
         Path out=parent.toAbsolutePath().normalize().resolve(OUTPUT);
@@ -82,7 +82,9 @@ public final class WebCredentialSetup {
             var serverCert=(X509Certificate)serverKeys.getCertificate("server");
             var clientCert=(X509Certificate)clientKeys.getCertificate("proxy");
             if (serverCert==null || clientCert==null || clientKeys.getKey("proxy",clientPassword)==null) throw new IllegalStateException("Incomplete certificate");
-            writeSecret(privateSite.resolve("web-server-ca.pem"),pem("CERTIFICATE",serverCert.getEncoded()));
+            String serverPem=pem("CERTIFICATE",serverCert.getEncoded());
+            writeSecret(privateSite.resolve("web-server-ca.pem"),serverPem);
+            writeSecret(server.resolve("web-server-ca.pem"),serverPem);
             String proxyPem=pem("CERTIFICATE",clientCert.getEncoded());
             writeSecret(privateSite.resolve("proxy-client.pem"),proxyPem);
             writeSecret(server.resolve("web-proxy-client.pem"),proxyPem);

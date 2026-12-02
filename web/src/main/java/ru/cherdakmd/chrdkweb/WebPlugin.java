@@ -115,8 +115,13 @@ public final class WebPlugin extends JavaPlugin {
                 try {
                     if (proxyTest) {
                         var proxyCertificate=ProxyCertificateFile.read(directory);
+                        String trustSource=getConfig().getString("local-core-test.server-trust-source", "system");
+                        java.security.KeyStore serverTrust;
+                        if ("system".equals(trustSource)) serverTrust=null;
+                        else if ("pinned".equals(trustSource)) serverTrust=ProxyCertificateFile.readServerTrust(directory);
+                        else throw new IllegalArgumentException("Invalid test server trust source");
                         var listener=SecureTransport.bindProxyTest(InetAddress.getByName(host),port,
-                                directory.resolve("web-tls.p12"),password,hostname,null,proxyCertificate);
+                                directory.resolve("web-tls.p12"),password,hostname,serverTrust,proxyCertificate);
                         try {
                             server=new ReadOnlyHttpServer(listener,this::route,localRuntime.forum,localRuntime.login,
                                     localRuntime.session,localRuntime.feedback,proxyCertificate,ReadOnlyHttpServer.LIFETIME_MILLIS,3000);
