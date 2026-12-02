@@ -74,6 +74,9 @@ jobs:
           website=ET.parse(Path('build/test-results/webCoreIntegrationTest/TEST-ru.cherdakmd.chrdkweb.WebsitePasswordSessionIntegrationTest.xml')).getroot()
           if int(website.get('tests','0')) < 5 or any(int(website.get(k,'0')) for k in ('failures','errors','skipped')):
               raise SystemExit('Invalid isolated website password session report')
+          siteproxy=ET.parse(Path('build/test-results/webCoreIntegrationTest/TEST-ru.cherdakmd.chrdkweb.WebsitePasswordProxyIntegrationTest.xml')).getroot()
+          if int(siteproxy.get('tests','0')) < 1 or any(int(siteproxy.get(k,'0')) for k in ('failures','errors','skipped')):
+              raise SystemExit('Invalid isolated PHP/mTLS website password integration report')
           migrated=ET.parse(Path('build/test-results/webCoreIntegrationTest/TEST-ru.cherdakmd.chrdkregister.OfflineWebIdentityMigrationIntegrationTest.xml')).getroot()
           if int(migrated.get('tests','0')) < 1 or any(int(migrated.get(k,'0')) for k in ('failures','errors','skipped')):
               raise SystemExit('Invalid offline identity migration integration report')

@@ -95,7 +95,7 @@ jobs:
           from xml.etree import ElementTree as ET
           for folder, required in {
               'build/test-results/fishingRecoveryTest': {'FishingBankRecoveryIntegrationTest', 'FishingRodBankRecoveryIntegrationTest'},
-              'build/test-results/webCoreIntegrationTest': {'WebCoreIntegrationTest', 'ForumCoreIntegrationTest', 'GlobalChatIntegrationTest', 'LoginOnlyCoreProxyIntegrationTest', 'WebsitePasswordSessionIntegrationTest'},
+              'build/test-results/webCoreIntegrationTest': {'WebCoreIntegrationTest', 'ForumCoreIntegrationTest', 'GlobalChatIntegrationTest', 'LoginOnlyCoreProxyIntegrationTest', 'WebsitePasswordSessionIntegrationTest', 'WebsitePasswordProxyIntegrationTest'},
               'fishing/build/test-results/test': {'FishSaleJournalTest', 'RodUpgradeGuiTest'},
           }.items():
               reports = list(Path(folder).glob('TEST-*.xml'))
