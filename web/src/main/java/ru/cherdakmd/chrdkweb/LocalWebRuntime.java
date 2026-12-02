@@ -40,13 +40,14 @@ final class LocalWebRuntime implements AutoCloseable {
             // Validation, serialization and file force happen outside Core's monitor.
             try (var draft=store.stageOperation(() -> operation.apply(identity))) {
                 stagedHook.run();
-                return core.underRoleFence(() -> {
+                Boolean reserved=core.underRoleFence(() -> {
                     synchronized (sessions) {
                         var latest=authorizeInsideFence(token,csrf);
-                        return principal.equals(latest) && core.forumPermissionValid(current.permission(),corePrincipal(latest))
-                                ? draft.commit() : null;
+                        if (!principal.equals(latest) || !core.forumPermissionValid(current.permission(),corePrincipal(latest))) return false;
+                        draft.reserve(); return true;
                     }
                 });
+                return Boolean.TRUE.equals(reserved) ? draft.finishReserved() : null;
             }
         });
         feedback=new FeedbackActionApi(store,policy,(token,csrf,operation) -> {
@@ -63,12 +64,14 @@ final class LocalWebRuntime implements AutoCloseable {
             var actor=new CommunityStore.Actor(new CommunityStore.Identity(principal.accountId(),principal.playerName()),current.role().moderator());
             try (var draft=store.stageOperation(() -> operation.apply(actor))) {
                 stagedHook.run();
-                return core.underRoleFence(() -> {
+                Boolean reserved=core.underRoleFence(() -> {
                     synchronized (sessions) {
                         var latest=authorizeInsideFence(token,csrf);
-                        return principal.equals(latest) && core.roleValid(current.role(),corePrincipal(latest)) ? draft.commit() : null;
+                        if (!principal.equals(latest) || !core.roleValid(current.role(),corePrincipal(latest))) return false;
+                        draft.reserve(); return true;
                     }
                 });
+                return Boolean.TRUE.equals(reserved) ? draft.finishReserved() : null;
             }
         });
     }

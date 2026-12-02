@@ -74,4 +74,57 @@ class StagedOperationTest {
             assertTrue(store.feedbackModerationAuditJson(moderator).contains("REPLY"));
         }
     }
+    @Test void reservedWriteIsInvisibleAndBlocksConcurrentWritesUntilFinished() throws Exception {
+        try (var store=new CommunityStore(root)) {
+            try (var one=store.stageOperation(() -> store.createTopic(alice,"Reserved","Body"));
+                 var stale=store.stageOperation(() -> store.createTopic(alice,"Stale","Body"))) {
+                one.reserve();
+                assertFalse(store.publicJson().contains("Reserved"));
+                assertThrows(IOException.class,stale::reserve);
+                assertThrows(IOException.class,() -> store.createTopic(alice,"Direct","Body"));
+                assertThrows(IOException.class,() -> store.stageOperation(() -> store.addFeedback(alice,"Other")));
+                assertNotNull(one.finishReserved());
+                assertThrows(IOException.class,one::finishReserved);
+                assertTrue(store.publicJson().contains("Reserved"));
+                assertFalse(store.publicJson().contains("Direct"));
+            }
+        }
+        try (var store=new CommunityStore(root)) { assertTrue(store.publicJson().contains("Reserved")); }
+    }
+    @Test void failedOrAbandonedReservationDoesNotPublishOrBlockFutureWrites() throws Exception {
+        try (var store=new CommunityStore(root)) {
+            try (var cancelled=store.stageOperation(() -> store.createTopic(alice,"Abandoned","Body"))) { cancelled.reserve(); }
+            try (var failed=store.stageOperation(() -> store.createTopic(alice,"Failed","Body"))) {
+                failed.reserve();
+                Files.delete(root.resolve("community.initialized"));
+                assertThrows(IOException.class,failed::finishReserved);
+            }
+            assertFalse(store.publicJson().contains("Failed"));
+            assertFalse(store.publicJson().contains("Abandoned"));
+            assertThrows(IOException.class,() -> store.createTopic(alice,"Unhealthy","Body"));
+        }
+    }
+    @Test void storageIoDoesNotHoldStoreMonitorAndShutdownKeepsLockUntilFinished() throws Exception {
+        var store=new CommunityStore(root);
+        try (var pending=store.stageOperation(() -> store.createTopic(alice,"Slow","Body"));
+             var pool=java.util.concurrent.Executors.newSingleThreadExecutor()) {
+            pending.reserve();
+            var entered=new java.util.concurrent.CountDownLatch(1);
+            var resume=new java.util.concurrent.CountDownLatch(1);
+            var future=pool.submit(() -> pending.finishReserved(() -> {
+                entered.countDown();
+                try { if (!resume.await(5,java.util.concurrent.TimeUnit.SECONDS)) throw new IllegalStateException("timeout"); }
+                catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new IllegalStateException(e); }
+            }));
+            try {
+                assertTrue(entered.await(5,java.util.concurrent.TimeUnit.SECONDS));
+                assertFalse(store.publicJson().contains("Slow"));
+                assertThrows(IOException.class,() -> store.createTopic(alice,"Conflicting","Body"));
+                store.close();
+                assertThrows(Exception.class,() -> new CommunityStore(root));
+            } finally { resume.countDown(); }
+            assertNotNull(future.get(5,java.util.concurrent.TimeUnit.SECONDS));
+        } finally { store.close(); }
+        try (var reopened=new CommunityStore(root)) { assertTrue(reopened.publicJson().contains("Slow")); }
+    }
 }

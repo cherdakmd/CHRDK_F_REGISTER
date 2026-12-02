@@ -42,6 +42,8 @@ final class CommunityStore implements Closeable {
     // Only set while an internal, synchronous staging callback owns this monitor.
     private boolean stagingOperation;
     private Snapshot stagedSnapshot;
+    // A reserved staged write prevents any other write while its file move runs.
+    private StagedOperation<?> pendingWrite;
     private static final int MAX_EXPERIMENTAL_DRAFTS = 16;
 
     record Identity(UUID accountId, String playerName) {
@@ -240,6 +242,7 @@ final class CommunityStore implements Closeable {
             synchronized (CommunityStore.this) {
                 if (attempted || released) throw new IOException("Draft already consumed");
                 attempted=true; ensureOpen();
+                if (pendingWrite!=null) throw new IOException("Community write in progress");
                 requireStorageFiles();
                 if (state!=expected) throw new IOException("Forum changed; retry required");
                 try { Files.move(temporary,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING); }
@@ -269,7 +272,7 @@ final class CommunityStore implements Closeable {
         final T result;
         synchronized (this) {
             ensureOpen();
-            if (stagingOperation || experimentalDrafts>=MAX_EXPERIMENTAL_DRAFTS)
+            if (pendingWrite!=null || stagingOperation || experimentalDrafts>=MAX_EXPERIMENTAL_DRAFTS)
                 throw new IOException("Draft capacity reached or nested staging");
             expected=state; stagingOperation=true; stagedSnapshot=null;
             try { result=operation.call(); next=stagedSnapshot; }
@@ -304,7 +307,7 @@ final class CommunityStore implements Closeable {
         private final Snapshot expected,next;
         private final Path temporary;
         private final T result;
-        private boolean attempted,released;
+        private boolean attempted,released,reserved,finishing,finished;
         private StagedOperation(Snapshot expected,Snapshot next,Path temporary,T result) {
             this.expected=expected; this.next=next; this.temporary=temporary; this.result=result;
         }
@@ -313,6 +316,7 @@ final class CommunityStore implements Closeable {
             synchronized (CommunityStore.this) {
                 if (attempted || released) throw new IOException("Draft already consumed");
                 attempted=true; ensureOpen();
+                if (pendingWrite!=null) throw new IOException("Community write in progress");
                 if (state!=expected) throw new IOException("Community changed; retry required");
                 requireStorageFiles();
                 if (next!=null) {
@@ -323,10 +327,62 @@ final class CommunityStore implements Closeable {
                 return result;
             }
         }
+        /**
+         * Experimental reservation: the authorization decision linearizes here.
+         * Caller MUST hold the complete Core/session/role authorization fence. This
+         * method performs no filesystem operations. Changes after this point apply to
+         * later operations, not this already-authorized publication.
+         */
+        void reserve() throws IOException {
+            synchronized (CommunityStore.this) {
+                if (attempted || released) throw new IOException("Draft already consumed");
+                attempted=true; ensureOpen();
+                if (pendingWrite!=null || state!=expected) throw new IOException("Community changed; retry required");
+                reserved=true;
+                pendingWrite=this;
+            }
+        }
+        /** Runs after releasing the Core fence. No store or Core monitor is held during file I/O. */
+        T finishReserved() throws IOException { return finishReserved(() -> { }); }
+        // Test hook runs outside every store/Core monitor, before touching storage.
+        T finishReserved(Runnable beforeStorage) throws IOException {
+            java.util.Objects.requireNonNull(beforeStorage);
+            synchronized (CommunityStore.this) {
+                if (!reserved || released || finishing || finished) throw new IOException("Reservation unavailable");
+                if (closed) {
+                    if (pendingWrite==this) pendingWrite=null;
+                    finished=true;
+                    if (pendingWrite==null) releaseStorageLock();
+                    throw new IOException("Community storage closed");
+                }
+                finishing=true;
+            }
+            boolean moved=false;
+            try {
+                beforeStorage.run();
+                requireStorageFiles();
+                if (next!=null) {
+                    try { Files.move(temporary,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING); }
+                    catch (AtomicMoveNotSupportedException e) { throw new IOException("Atomic storage unavailable; refusing update",e); }
+                    moved=true;
+                }
+                return result;
+            } finally {
+                synchronized (CommunityStore.this) {
+                    if (moved) state=next;
+                    if (pendingWrite==this) pendingWrite=null;
+                    finishing=false; finished=true;
+                    if (closed && pendingWrite==null) releaseStorageLock();
+                }
+            }
+        }
         @Override public void close() throws IOException {
             synchronized (CommunityStore.this) {
                 if (released) return;
+                if (finishing) throw new IOException("Reservation is being written");
+                if (pendingWrite==this) pendingWrite=null;
                 released=true; experimentalDrafts--;
+                if (closed && pendingWrite==null) releaseStorageLock();
             }
             if (temporary!=null) Files.deleteIfExists(temporary);
         }
@@ -727,6 +783,7 @@ final class CommunityStore implements Closeable {
             throw new IOException("Community data missing or invalid; refusing update");
     }
     private void save(Snapshot next) throws IOException {
+        if (pendingWrite!=null) throw new IOException("Community write in progress");
         if (stagingOperation) {
             if (stagedSnapshot!=null) throw new IOException("Multiple updates in one staged operation");
             stagedSnapshot=next;
@@ -759,5 +816,10 @@ final class CommunityStore implements Closeable {
         } catch (UnsupportedOperationException ignored) { /* operator must secure ACLs on non-POSIX systems */ }
     }
     private void ensureOpen() throws IOException { if (closed) throw new IOException("Community storage closed"); }
-    @Override public synchronized void close() throws IOException { if (!closed) { closed=true; try { lock.release(); } finally { lockChannel.close(); } } }
+    private void releaseStorageLock() throws IOException {
+        if (lockChannel.isOpen()) { try { if (lock.isValid()) lock.release(); } finally { lockChannel.close(); } }
+    }
+    @Override public synchronized void close() throws IOException {
+        if (!closed) { closed=true; if (pendingWrite==null) releaseStorageLock(); }
+    }
 }
