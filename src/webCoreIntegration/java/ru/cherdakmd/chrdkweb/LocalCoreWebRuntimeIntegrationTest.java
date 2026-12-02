@@ -254,4 +254,37 @@ class LocalCoreWebRuntimeIntegrationTest {
         }
     }
 
+    @Test void passwordChangeDoesNotWaitForAuthorizedPublicationStorage() throws Exception {
+        Path key=root.resolve("reserved-race.p12"); var keys=keys(key); var trust=KeyStore.getInstance(KeyStore.getDefaultType());
+        trust.load(null,null); trust.setCertificateEntry("test",(X509Certificate)keys.getCertificate("test"));
+        var tm=TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()); tm.init(trust);
+        var client=SSLContext.getInstance("TLS"); client.init(null,tm.getTrustManagers(),null);
+        var reserved=new java.util.concurrent.CountDownLatch(1); var resume=new java.util.concurrent.CountDownLatch(1);
+        try (var core=new LocalCoreFixture(root,UUID.randomUUID(),false);
+             var store=new CommunityStore(root.resolve("community"));
+             var runtime=new LocalWebRuntime(core.gateway(),store,ORIGIN,() -> { },() -> {
+                 reserved.countDown();
+                 try { if (!resume.await(10,java.util.concurrent.TimeUnit.SECONDS)) throw new IllegalStateException("Test timed out"); }
+                 catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new IllegalStateException(e); }
+             });
+             var pool=java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            core.ban(false);
+            var listener=SecureTransport.bind(InetAddress.getLoopbackAddress(),0,key,PASS,HOST,trust);
+            try (var server=new ReadOnlyHttpServer(listener,target -> null,runtime.forum,runtime.login,runtime.session,runtime.feedback,8000,5000)) {
+                server.start(); int port=server.port();
+                String response=signIn(client,port,"secret"); assertTrue(response.startsWith("HTTP/1.1 200")); Cookie cookie=cookie(response);
+                String topic="{\"action\":\"create\",\"category\":\"IDEAS\",\"title\":\"Before password change\",\"body\":\"Hello\"}";
+                var request=pool.submit(() -> send(client,port,raw("/api/forum/actions",topic,cookie)));
+                try {
+                    assertTrue(reserved.await(5,java.util.concurrent.TimeUnit.SECONDS));
+                    assertFalse(store.publicJson().contains("Before password change"));
+                    pool.submit(core::changePassword).get(5,java.util.concurrent.TimeUnit.SECONDS);
+                } finally { resume.countDown(); }
+                // The first action linearized before revocation; subsequent requests are denied.
+                assertTrue(request.get(5,java.util.concurrent.TimeUnit.SECONDS).startsWith("HTTP/1.1 200"));
+                assertTrue(store.publicJson().contains("Before password change"));
+                assertTrue(send(client,port,raw("/api/forum/actions",topic,cookie)).startsWith("HTTP/1.1 403"));
+            } finally { resume.countDown(); }
+        }
+    }
 }

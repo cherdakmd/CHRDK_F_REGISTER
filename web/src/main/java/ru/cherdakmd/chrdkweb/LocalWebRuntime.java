@@ -12,10 +12,11 @@ final class LocalWebRuntime implements AutoCloseable {
     final WebLoginApi login;
     final WebSessionApi session;
     final FeedbackActionApi feedback;
-    LocalWebRuntime(CoreWebGateway core,CommunityStore store,String origin) { this(core,store,origin,() -> { }); }
-    // Test-only hook to deterministically pause after staging and exercise revocation races.
-    LocalWebRuntime(CoreWebGateway core,CommunityStore store,String origin,Runnable stagedHook) {
-        Objects.requireNonNull(core); Objects.requireNonNull(store); Objects.requireNonNull(stagedHook);
+    LocalWebRuntime(CoreWebGateway core,CommunityStore store,String origin) { this(core,store,origin,() -> { },() -> { }); }
+    // Test-only hooks deterministically exercise revocation before and after authorization.
+    LocalWebRuntime(CoreWebGateway core,CommunityStore store,String origin,Runnable stagedHook) { this(core,store,origin,stagedHook,() -> { }); }
+    LocalWebRuntime(CoreWebGateway core,CommunityStore store,String origin,Runnable stagedHook,Runnable reservedHook) {
+        Objects.requireNonNull(core); Objects.requireNonNull(store); Objects.requireNonNull(stagedHook); Objects.requireNonNull(reservedHook);
         var policy=new WebOriginPolicy(origin);
         login=new WebLoginApi(policy,admission,(name,password,totp,peer,ttl) ->
             core.login(name,password,totp,peer,evidence -> {
@@ -47,7 +48,7 @@ final class LocalWebRuntime implements AutoCloseable {
                         draft.reserve(); return true;
                     }
                 });
-                return Boolean.TRUE.equals(reserved) ? draft.finishReserved() : null;
+                return Boolean.TRUE.equals(reserved) ? draft.finishReserved(reservedHook) : null;
             }
         });
         feedback=new FeedbackActionApi(store,policy,(token,csrf,operation) -> {
@@ -71,7 +72,7 @@ final class LocalWebRuntime implements AutoCloseable {
                         draft.reserve(); return true;
                     }
                 });
-                return Boolean.TRUE.equals(reserved) ? draft.finishReserved() : null;
+                return Boolean.TRUE.equals(reserved) ? draft.finishReserved(reservedHook) : null;
             }
         });
     }
