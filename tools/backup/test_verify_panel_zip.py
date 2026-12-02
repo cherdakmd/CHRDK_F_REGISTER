@@ -56,12 +56,22 @@ class PanelZipTests(unittest.TestCase):
         self.assertFalse(self.receipt.exists())
 
     def test_unsafe_and_case_colliding_paths_rejected(self):
-        for files in ({'../escape': b'x'}, {'C:/foo': b'x'}, {'a\\b': b'x'},
+        for files in ({'../escape': b'x'}, {'C:/foo': b'x'},
                       {'Folder/X': b'x', 'folder/x': b'y'}, {'a//b': b'x'}):
             with self.subTest(files=files):
                 self.make_zip(files)
                 with self.assertRaises(ValueError):
                     tool.inspect(self.archive)
+
+    def test_zip_raw_backslash_path_rejected_on_all_platforms(self):
+        # zipfile.writestr normalizes backslashes on Windows; change both ZIP
+        # headers after creation to exercise the actual non-portable input.
+        self.make_zip({'a/b': b'x'})
+        raw = self.archive.read_bytes()
+        self.assertEqual(2, raw.count(b'a/b'))
+        self.archive.write_bytes(raw.replace(b'a/b', b'a\\b'))
+        with self.assertRaises(ValueError):
+            tool.inspect(self.archive)
 
     def test_zip_symlink_rejected_without_extraction(self):
         link = zipfile.ZipInfo('link')
