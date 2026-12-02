@@ -96,6 +96,7 @@ sourceSets {
             include 'ru/cherdakmd/chrdkregister/ExperimentalSeparateWebsiteCredentialsTest.java'
             include 'ru/cherdakmd/chrdkregister/SeparateWebsitePasswordTestGateway.java'
             include 'ru/cherdakmd/chrdkweb/SeparateWebsitePasswordSessionIntegrationTest.java'
+            include 'ru/cherdakmd/chrdkweb/SeparateWebsiteForumIntegrationTest.java'
             include 'ru/cherdakmd/chrdkweb/LocalCoreWebRuntimeIntegrationTest.java'
             include 'ru/cherdakmd/chrdkweb/OfflineCommunityIdentityIntegrationTest.java'
             include 'ru/cherdakmd/chrdkweb/ProxyCoreHttpsIntegrationTest.java'

@@ -9,6 +9,7 @@ import ru.cherdakmd.chrdkregister.api.CoreWebGateway;
 /** In-memory integration fixture only; no real Core identity, game commands or production admission. */
 public final class SeparateWebsitePasswordTestGateway implements CoreWebGateway,AutoCloseable {
     private volatile Principal syntheticPlayer=new Principal(UUID.randomUUID(),"Alice",1,UUID.randomUUID());
+    private boolean forumBanned;
     private final ExperimentalSeparateWebsiteCredentials site=new ExperimentalSeparateWebsiteCredentials(p -> p.equals(syntheticPlayer));
     private final class Proof implements Evidence {
         final ExperimentalSeparateWebsiteCredentials.Evidence value;
@@ -17,7 +18,8 @@ public final class SeparateWebsitePasswordTestGateway implements CoreWebGateway,
     }
     public String simulateAuthenticatedGamePlayer() { return site.issueForAuthenticatedGamePlayer(syntheticPlayer); }
     public boolean bind(String code,String password) { return site.bind(code,password); }
-    public void revokeIdentity() { syntheticPlayer=null; }
+    public synchronized void revokeIdentity() { syntheticPlayer=null; }
+    public synchronized void setForumBanned(boolean banned) { forumBanned=banned; }
     @Override public <T> T login(String name,String password,String totp,InetAddress peer,Function<Evidence,T> issue) {
         if (peer==null || issue==null || (totp!=null && !totp.isEmpty())) return null;
         var proof=site.authenticate(name,password);
@@ -29,9 +31,18 @@ public final class SeparateWebsitePasswordTestGateway implements CoreWebGateway,
     }
     @Override public RoleEvidence role(Principal p) { throw new UnsupportedOperationException(); }
     @Override public boolean roleValid(RoleEvidence e,Principal p) { throw new UnsupportedOperationException(); }
-    @Override public ForumEvidence forumPermission(Principal p) { throw new UnsupportedOperationException(); }
-    @Override public boolean forumPermissionValid(ForumEvidence e,Principal p) { throw new UnsupportedOperationException(); }
-    @Override public <T> T underCoreFence(Callable<T> action) { throw new UnsupportedOperationException(); }
-    @Override public <T> T underRoleFence(Callable<T> action) { throw new UnsupportedOperationException(); }
+    private final class ForumPermit implements ForumEvidence {
+        private final Principal principal;
+        private ForumPermit(Principal principal) { this.principal=principal; }
+    }
+    @Override public ForumEvidence forumPermission(Principal p) {
+        return Thread.holdsLock(this) && !forumBanned && p!=null && p.equals(syntheticPlayer) ? new ForumPermit(p) : null;
+    }
+    @Override public boolean forumPermissionValid(ForumEvidence e,Principal p) {
+        return Thread.holdsLock(this) && !forumBanned && e instanceof SeparateWebsitePasswordTestGateway.ForumPermit permit
+                && permit.principal.equals(p) && p.equals(syntheticPlayer);
+    }
+    @Override public synchronized <T> T underCoreFence(Callable<T> action) throws Exception { return action.call(); }
+    @Override public synchronized <T> T underRoleFence(Callable<T> action) throws Exception { return action.call(); }
     @Override public void close() { site.close(); }
 }

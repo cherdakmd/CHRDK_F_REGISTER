@@ -80,6 +80,9 @@ jobs:
           credentials=ET.parse(Path('build/test-results/webCoreIntegrationTest/TEST-ru.cherdakmd.chrdkregister.ExperimentalSeparateWebsiteCredentialsTest.xml')).getroot()
           if int(credentials.get('tests','0')) < 5 or any(int(credentials.get(k,'0')) for k in ('failures','errors','skipped')):
               raise SystemExit('Invalid separate website credentials report')
+          separate_forum=ET.parse(Path('build/test-results/webCoreIntegrationTest/TEST-ru.cherdakmd.chrdkweb.SeparateWebsiteForumIntegrationTest.xml')).getroot()
+          if int(separate_forum.get('tests','0')) < 2 or any(int(separate_forum.get(k,'0')) for k in ('failures','errors','skipped')):
+              raise SystemExit('Invalid separate website password forum integration report')
           separate=ET.parse(Path('build/test-results/webCoreIntegrationTest/TEST-ru.cherdakmd.chrdkweb.SeparateWebsitePasswordSessionIntegrationTest.xml')).getroot()
           if int(separate.get('tests','0')) < 1 or any(int(separate.get(k,'0')) for k in ('failures','errors','skipped')):
               raise SystemExit('Invalid separate website password session report')
