@@ -51,14 +51,30 @@ if (!PRIVATE_BRIDGE_ENABLED) reject(503);
 // Experimental proxy credentials are kept outside the web document root. Never
 // accept a certificate, key or visitor address supplied by an HTTP header.
 function private_proxy_file(string $environment, bool $secret): string {
-    $path = getenv($environment);
     $docroot = realpath($_SERVER['DOCUMENT_ROOT'] ?? '');
+    if (!is_string($docroot) || $docroot === '/') reject(503);
+    $path = getenv($environment);
+    if ($path === false) {
+        // For hosts without environment settings, the owner may place these two
+        // fixed files beside (never inside) the document root. No browser input
+        // can choose a file. An explicitly empty environment variable is an error.
+        $filename = match ($environment) {
+            'CHRDK_WEB_PROXY_CERT' => 'proxy-client.pem',
+            'CHRDK_WEB_PROXY_KEY' => 'proxy-client.key',
+            default => null,
+        };
+        if ($filename === null) reject(503);
+        $path = dirname($docroot) . '/chrdk-web-private/' . $filename;
+    }
     if (!is_string($path) || $path === '' || $path[0] !== '/' || is_link($path)
-        || !is_string($docroot) || !is_file($path) || !is_readable($path)) reject(503);
+        || !is_file($path) || !is_readable($path)) reject(503);
     $real = realpath($path);
     $permissions = fileperms($path);
+    $directory = realpath(dirname($path));
+    $directoryPermissions = is_string($directory) ? fileperms($directory) : false;
     if (!is_string($real) || $real === $docroot || str_starts_with($real, rtrim($docroot, '/') . '/')
-        || !is_int($permissions) || ($secret && ($permissions & 0077) !== 0)) reject(503);
+        || !is_int($permissions) || ($secret && ($permissions & 0077) !== 0)
+        || !is_int($directoryPermissions) || ($directoryPermissions & 0022) !== 0) reject(503);
     return $real;
 }
 // Only the web server's local HTTPS indication is trusted; forwarded headers never count.

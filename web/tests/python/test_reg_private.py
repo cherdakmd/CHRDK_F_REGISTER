@@ -93,8 +93,15 @@ class PrivateBridgeTest(unittest.TestCase):
             if simulate_https: code=code.replace('declare(strict_types=1);',"declare(strict_types=1);\n$_SERVER['HTTPS']='on'; // test-only synthetic front-end TLS")
             if trust: code=code.replace('    CURLOPT_POST => true,', f"    CURLOPT_CAINFO => '{root / 'ca.pem'}',\n    CURLOPT_POST => true,")
             (front/f'{name}.php').write_text(code)
-        # Missing and web-accessible key paths must be rejected without connecting upstream.
-        (front/'missing-key.php').write_text((front/'trusted.php').read_text().replace("getenv($environment)","false"))
+        # Fixed, owner-controlled fallback directory works without PHP environment settings.
+        private=root/'chrdk-web-private'; private.mkdir(mode=0o700)
+        shutil.copyfile(root/'client.pem',private/'proxy-client.pem')
+        shutil.copyfile(root/'client.key',private/'proxy-client.key')
+        os.chmod(private/'proxy-client.key',0o600)
+        cls.private=private
+        (front/'fallback.php').write_text((front/'trusted.php').read_text().replace("getenv($environment)","false"))
+        # An explicitly empty setting and a web-accessible key never fall back.
+        (front/'missing-key.php').write_text((front/'trusted.php').read_text().replace("getenv($environment)","''"))
         (front/'inside-key.php').write_text((front/'trusted.php').read_text().replace("getenv($environment)","__DIR__ . '/exposed.key'"))
         (front/'exposed.key').write_text('not a key'); os.chmod(front/'exposed.key',0o600)
         with socket.socket() as sock: sock.bind(('127.0.0.1',0)); php_port=sock.getsockname()[1]
@@ -128,6 +135,21 @@ class PrivateBridgeTest(unittest.TestCase):
         for key in ('cookie','authorization','x-forwarded-for'): self.assertNotIn(key,forwarded)
         self.assertEqual(forwarded['origin'],'https://chrdk.space')
         self.assertEqual(forwarded['x-chrdk-client-ip'],'127.0.0.1')
+    def test_fixed_private_files_work_without_environment_and_reject_bad_permissions(self):
+        self.assertEqual(self.request('fallback')[0],200)
+        self.assertEqual(len(self.backend.seen),1)
+        key=self.private/'proxy-client.key'
+        try:
+            os.chmod(key,0o644)
+            self.assertEqual(self.request('fallback')[0],503)
+            os.chmod(key,0o600)
+            os.chmod(self.private,0o777)
+            self.assertEqual(self.request('fallback')[0],503)
+            self.assertEqual(len(self.backend.seen),1)
+        finally:
+            os.chmod(key,0o600)
+            os.chmod(self.private,0o700)
+
     def test_forum_sends_only_session_cookie_and_csrf(self):
         status,headers,_=self.request(route='forum',body=b'{"action":"notifications"}',headers={'Cookie':'other=1; '+COOKIE,'X-CSRF-Token':CSRF,'Authorization':'Bearer secret'})
         self.assertEqual(status,200); self.assertNotIn('Set-Cookie',headers)
