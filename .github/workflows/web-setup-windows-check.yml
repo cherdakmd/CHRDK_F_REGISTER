@@ -18,7 +18,27 @@ jobs:
           java-version: '25'
       - uses: gradle/actions/setup-gradle@v4
       - name: Run credential tests on Windows
-        run: ./gradlew.bat --no-daemon --no-configuration-cache -p web test --tests 'ru.cherdakmd.chrdkweb.setup.WebCredentialSetupTest'
+        shell: pwsh
+        run: |
+          ./gradlew.bat --no-daemon --no-configuration-cache -p web test --tests 'ru.cherdakmd.chrdkweb.setup.WebCredentialSetupTest' 2>&1 | Tee-Object -FilePath web-windows-gradle.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Report Windows test failures
+        if: failure()
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          for file in Path('web/build/test-results/test').glob('TEST-*.xml'):
+              for case in ET.parse(file).getroot().findall('testcase'):
+                  for failure in case.findall('failure') + case.findall('error'):
+                      message=(failure.text or failure.get('message','failure'))[:4000].replace('%','%25').replace('\n','%0A').replace('\r','%0D')
+                      print(f'::error title={case.get("classname")}.{case.get("name")}::{message}')
+          log=Path('web-windows-gradle.log')
+          if log.exists():
+              message=log.read_text(encoding='utf-8-sig',errors='replace')[-4000:].replace('%','%25').replace('\n','%0A').replace('\r','%0D')
+              print(f'::error title=Windows Gradle::{message}')
+          PY
       - name: Verify all credential tests ran
         shell: bash
         run: |
