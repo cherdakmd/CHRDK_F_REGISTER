@@ -100,6 +100,23 @@ final class WebsiteCredentialJournal implements AutoCloseable {
         ensureUsable(); if (pending) throw new IOException("Credential write in progress");
         putInternal(accountId,name,hash);
     }
+    /** A name belongs to another identity; no pending marker or record was created. */
+    static final class NameConflictException extends IOException {
+        NameConflictException() { super("Credential name already bound"); }
+    }
+    /**
+     * Check the prospective name and create the pending marker under one journal
+     * lock. A known conflict is rejected before durable intent, so it cannot
+     * interrupt unrelated identities. This does not authorize a name transfer.
+     */
+    synchronized void beginPendingWriteFor(UUID accountId,String name,String hash) throws IOException {
+        ensureUsable();
+        if (pending) throw new IOException("Credential write in progress");
+        Entry entry=validated(accountId,name,hash);
+        Entry old=entries.get(entry.name());
+        if (old!=null && !old.accountId().equals(accountId)) throw new NameConflictException();
+        beginPendingWrite();
+    }
     /** Durable intent. An incomplete write prevents subsequent open. */
     synchronized void beginPendingWrite() throws IOException {
         ensureUsable();

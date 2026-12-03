@@ -58,6 +58,28 @@ class WebsiteBindingCoordinatorTest {
             assertTrue(WebsitePasswordHasher.verify(PASSWORD,journal.snapshot().get("alice").hash()));
         }
     }
+    @Test void conflictingOldIdentityDoesNotBlockBindingAnotherAccount() throws Exception {
+        Object monitor=new Object(); var alice=principal();
+        var bob=new CoreWebGateway.Principal(UUID.randomUUID(),"Bob",1,UUID.randomUUID());
+        var current=new AtomicReference<>(alice); UUID previous=UUID.randomUUID();
+        try (var journal=WebsiteCredentialJournal.createNew(root)) {
+            journal.put(previous,"Alice",WebsitePasswordHasher.hash("previous-website-password"));
+            var site=new WebsiteBindingCoordinator(monitor,fence(monitor,current),journal);
+            try {
+                String code=site.issue(alice); assertNotNull(code);
+                assertFalse(get(site.bind(code,"Alice",PASSWORD)));
+                assertFalse(get(site.bind(code,"Alice",PASSWORD))); // rejected attempt consumed the code
+                assertFalse(Files.exists(root.resolve("website-write.pending")));
+                assertEquals(previous,journal.snapshot().get("alice").accountId());
+                synchronized (monitor) { current.set(bob); }
+                assertTrue(get(site.bind(site.issue(bob),"Bob",PASSWORD)));
+            } finally { site.shutdownAndAwait(10,TimeUnit.SECONDS); }
+        }
+        try (var journal=WebsiteCredentialJournal.openExisting(root)) {
+            assertEquals(previous,journal.snapshot().get("alice").accountId());
+            assertEquals(bob.accountId(),journal.snapshot().get("bob").accountId());
+        }
+    }
     @Test void wrongNameConsumesCodeAndReplacementInvalidatesPreviousCode() throws Exception {
         Object monitor=new Object(); var p=principal(); var current=new AtomicReference<>(p);
         try (var journal=WebsiteCredentialJournal.createNew(root)) {
@@ -190,10 +212,13 @@ class WebsiteBindingCoordinatorTest {
                 assertTrue(get(site.bind(site.issue(p),"Alice",PASSWORD)));
                 synchronized(monitor) { current.set(other); }
                 assertFalse(get(site.bind(site.issue(other),"Alice","another-website-password")));
-                assertTrue(Files.exists(root.resolve("website-write.pending")));
+                assertFalse(Files.exists(root.resolve("website-write.pending")));
+                assertEquals(p.accountId(),journal.snapshot().get("alice").accountId());
             } finally { site.shutdownAndAwait(10,TimeUnit.SECONDS); }
         }
-        assertThrows(IOException.class,() -> WebsiteCredentialJournal.openExisting(root));
+        try (var journal=WebsiteCredentialJournal.openExisting(root)) {
+            assertEquals(p.accountId(),journal.snapshot().get("alice").accountId());
+        }
     }
     @Test void revocationAfterReservationReportsFailureButCannotUndoTheDurableRecord() throws Exception {
         Object monitor=new Object(); var p=principal(); var current=new AtomicReference<>(p);

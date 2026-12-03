@@ -69,7 +69,15 @@ final class WebsiteCredentialWriter {
                 worker.execute(() -> {
                     try {
                         if (Thread.holdsLock(identityMonitor)) throw new IllegalStateException("Core monitor held by writer");
-                        journal.beginPendingWrite();
+                        try {
+                            journal.beginPendingWriteFor(accountId,name,hash);
+                        } catch (WebsiteCredentialJournal.NameConflictException conflict) {
+                            // Only this pre-intent conflict is recoverable. All later failures
+                            // retain the fail-closed pending marker and break the writer.
+                            synchronized (this) { if (state==State.WRITING) state=State.READY; }
+                            result.completeExceptionally(conflict);
+                            return;
+                        }
                         beforeWrite.run();
                         journal.putPending(accountId,name,hash);
                         afterWrite.run();

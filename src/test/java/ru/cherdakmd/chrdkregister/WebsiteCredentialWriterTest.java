@@ -45,6 +45,30 @@ class WebsiteCredentialWriterTest {
             assertTrue(WebsitePasswordHasher.verify("separate-website-password",journal.snapshot().get("alice").hash()));
         }
     }
+    @Test void conflictingNameIsRejectedBeforeIntentAndDoesNotBlockOtherAccounts() throws Exception {
+        UUID oldId=UUID.randomUUID(), newId=UUID.randomUUID(), bob=UUID.randomUUID();
+        String oldHash=WebsitePasswordHasher.hash("original-site-password");
+        String newHash=WebsitePasswordHasher.hash("new-separate-password");
+        try (var journal=WebsiteCredentialJournal.createNew(root)) {
+            journal.put(oldId,"Alice",oldHash);
+            var writer=new WebsiteCredentialWriter(new Object(),journal);
+            try {
+                var conflict=writer.tryWriteChecked(newId,"ALICE",newHash,() -> { throw new AssertionError("Must not reserve a conflict"); });
+                assertNotNull(conflict);
+                var error=assertThrows(ExecutionException.class,() -> conflict.toCompletableFuture().get(5,TimeUnit.SECONDS));
+                assertTrue(error.getCause() instanceof WebsiteCredentialJournal.NameConflictException);
+                assertFalse(Files.exists(root.resolve("website-write.pending")));
+                assertEquals(oldId,journal.snapshot().get("alice").accountId());
+                assertEquals(oldHash,journal.snapshot().get("alice").hash());
+                var other=writer.tryWriteChecked(bob,"Bob",newHash,() -> true);
+                assertNotNull(other); other.toCompletableFuture().get(5,TimeUnit.SECONDS);
+            } finally { writer.shutdownAndAwait(5,TimeUnit.SECONDS); }
+        }
+        try (var journal=WebsiteCredentialJournal.openExisting(root)) {
+            assertEquals(oldId,journal.snapshot().get("alice").accountId());
+            assertEquals(bob,journal.snapshot().get("bob").accountId());
+        }
+    }
     @Test void failedWriteClosesAdmissionAndDoesNotClaimSuccess() throws Exception {
         var identity=new Object(); UUID id=UUID.randomUUID();
         String hash=WebsitePasswordHasher.hash("separate-website-password");
