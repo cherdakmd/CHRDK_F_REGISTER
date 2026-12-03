@@ -3,9 +3,10 @@ declare(strict_types=1);
 require_once __DIR__ . '/../modules/ChrdkReleases/ReleaseFeed.php';
 final class Cache {
     public array $entries = [];
-    public function setCache(string $name): self { return $this; }
-    public function retrieve(string $key) { return $this->entries[$key] ?? null; }
-    public function store(string $key, $value): self { $this->entries[$key] = $value; return $this; }
+    private string $name = '';
+    public function setCache(string $name): self { $this->name = $name; return $this; }
+    public function retrieve(string $key) { return $this->entries[$this->name][$key] ?? null; }
+    public function store(string $key, $value): self { $this->entries[$this->name][$key] = $value; return $this; }
 }
 class TemplateEngine {}
 abstract class WidgetBase {
@@ -19,17 +20,27 @@ function check(bool $value, string $message): void { if (!$value) throw new Runt
 function release(string $tag, string $name, bool $pre = false, bool $draft = false): array {
     return ['tag_name' => $tag, 'name' => $name, 'draft' => $draft, 'prerelease' => $pre, 'published_at' => '2026-06-15T10:20:30Z'];
 }
-$data = [release('stable', '<script>alert(1)</script>'), release('rc-1', 'RC 1', true), release('hidden', 'draft', false, true), release('../bad', 'bad')];
+$data = [release('stable', '<script>alert(1)</script>'), release('rc-1', 'RC 1', true),
+    release('site-design-preview-3', 'Technical preview', true),
+    release('site-cert-console-0.1', 'Certificate tool', true),
+    release('hidden', 'draft', false, true), release('../bad', 'bad')];
 $json = json_encode($data, JSON_THROW_ON_ERROR);
 $parsed = ChrdkReleaseFeed::parse($json);
 check(count($parsed) === 2, 'draft and invalid tag must be rejected');
 check($parsed[1]['prerelease'] && $parsed[1]['url'] === 'https://github.com/cherdakmd/CHRDK_F_REGISTER/releases/tag/rc-1', 'RC and fixed URL');
+$rcCases = [release('gameplay-2.0.26-rc.64', 'RC', true), release('v2.0.20-RC1', 'RC', true),
+    release('v1-source-1', 'Not RC', true), release('v1-rcandidate', 'Not RC', true), release('v1-beta', 'Beta', true)];
+check(count(ChrdkReleaseFeed::parse(json_encode($rcCases))) === 2, 'only RC-tagged prereleases');
 $html = ChrdkReleaseWidget::render(['releases' => $parsed, 'status' => 'ready']);
 check(str_contains($html, '&lt;script&gt;') && !str_contains($html, '<script>'), 'HTML escaped');
 check(str_contains($html, 'Предварительная версия') && str_contains($html, 'не означает'), 'RC and installed-version notices');
 check(str_contains(ChrdkReleaseWidget::render(['releases' => $parsed, 'status' => 'stale']), 'устареть'), 'stale notice');
 try { ChrdkReleaseFeed::parse('{"message":"rate limit"}'); throw new RuntimeException('invalid object accepted'); } catch (UnexpectedValueException $e) {}
 $cache = new Cache();
+// The old cache contains unfiltered previews; the new version must not reuse it.
+$cache->setCache('chrdk_github_releases')->store('snapshot', [
+    'releases' => [['title' => 'old preview']], 'status' => 'ready', 'next' => 9999,
+]);
 $lock = sys_get_temp_dir() . '/chrdk-feed-test-' . getmypid() . '.lock';
 $calls = 0;
 $fetch = function () use (&$calls, $json): string { $calls++; return $json; };

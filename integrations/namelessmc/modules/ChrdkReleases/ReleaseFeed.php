@@ -17,6 +17,9 @@ final class ChrdkReleaseFeed {
                 || !is_bool($item['draft']) || !is_bool($item['prerelease']) || $item['draft']) continue;
             $tag = $item['tag_name'] ?? null;
             if (!is_string($tag) || !preg_match('/\A[A-Za-z0-9._-]{1,100}\z/D', $tag)) continue;
+            // GitHub marks many internal site/tool previews as prereleases. Only RC tags
+            // are intended as player-facing prerelease news; keep all stable releases.
+            if ($item['prerelease'] && !preg_match('/(?:\A|[._-])rc(?:[._-]?[0-9]+)?(?:[._-]|\z)/i', $tag)) continue;
             $name = $item['name'] ?? '';
             if (!is_string($name) || trim($name) === '') $name = $tag;
             // Limit bytes; escaping on output substitutes any incomplete UTF-8 sequence.
@@ -58,7 +61,7 @@ final class ChrdkReleaseFeed {
     /** @return array{releases:array,status:string} */
     public static function load(Cache $cache, string $lockPath, ?callable $fetch = null, ?int $now = null): array {
         $now ??= time();
-        $cache->setCache('chrdk_github_releases');
+        $cache->setCache('chrdk_github_releases_v2');
         $old = $cache->retrieve('snapshot');
         if (!is_array($old) || !isset($old['releases'], $old['status'], $old['next']) || !is_array($old['releases'])) $old = null;
         if ($old !== null && is_int($old['next']) && $old['next'] > $now) return ['releases' => $old['releases'], 'status' => $old['status']];
@@ -72,7 +75,7 @@ final class ChrdkReleaseFeed {
         }
         try {
             // Another request may have refreshed between the first read and lock acquisition.
-            $cache->setCache('chrdk_github_releases');
+            $cache->setCache('chrdk_github_releases_v2');
             $fresh = $cache->retrieve('snapshot');
             if (is_array($fresh) && isset($fresh['next'], $fresh['releases'], $fresh['status']) && is_int($fresh['next']) && $fresh['next'] > $now && is_array($fresh['releases'])) {
                 return ['releases' => $fresh['releases'], 'status' => $fresh['status']];
@@ -85,7 +88,7 @@ final class ChrdkReleaseFeed {
                 $hadSuccess = $old !== null && in_array($old['status'], ['ready', 'stale'], true);
                 $snapshot = ['releases' => $hadSuccess ? $old['releases'] : [], 'status' => $hadSuccess ? 'stale' : 'unavailable', 'next' => $now + self::RETRY];
             }
-            $cache->setCache('chrdk_github_releases');
+            $cache->setCache('chrdk_github_releases_v2');
             $cache->store('snapshot', $snapshot);
             return ['releases' => $snapshot['releases'], 'status' => $snapshot['status']];
         } finally { flock($lock, LOCK_UN); fclose($lock); }
