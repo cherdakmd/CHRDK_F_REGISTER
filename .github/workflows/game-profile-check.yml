@@ -46,11 +46,18 @@ jobs:
           python3 integrations/namelessmc/game-profile/purpur_probe.py --accept-eula \
             --server build/profile-probe/purpur.jar --zip build/profile-probe/chrdk-complete-2.0.26-rc.64.zip \
             --core build/profile-probe/chrdk-core-2.0.26-rc.64-nameless.1.jar --papi build/dependencies/PlaceholderAPI-2.12.3.jar --nameless build/profile-probe/nameless.jar \
-            --candidate profile/build/libs/chrdk-profile-0.1.0-dev.jar --probe build/profile-probe/probe.jar --log build/profile-probe/server.log
+            --candidate profile/build/libs/chrdk-profile-0.1.0-dev.jar --probe build/profile-probe/probe.jar --log build/profile-probe/server.log 2>&1 | tee build/profile-probe/harness.log
       - name: Include synthetic test diagnostics on failure
         if: failure()
         run: |
-          if [ -f build/profile-probe/server.log ]; then tail -100 build/profile-probe/server.log; fi
+          python3 - <<'PYDIAG'
+          from pathlib import Path
+          for filename in ('build/profile-probe/harness.log', 'build/profile-probe/server.log'):
+              p = Path(filename)
+              if p.exists():
+                  text = p.read_text(errors='replace')[-12000:].replace('%','%25').replace('\r','%0D').replace('\n','%0A')
+                  print(f'::error title=Synthetic profile test {p.name}::{text}')
+          PYDIAG
       - name: Upload development candidate (not an installation release)
         uses: actions/upload-artifact@v4
         with:

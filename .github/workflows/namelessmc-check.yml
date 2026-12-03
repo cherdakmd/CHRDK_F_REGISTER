@@ -49,7 +49,8 @@ jobs:
           php integrations/namelessmc/tests/game-profile-registration.php /tmp/Nameless-2.2.5
           CHRDK_DISPOSABLE_MYSQL=true php integrations/namelessmc/tests/mysql-game-profile-settings.php
           CHRDK_DISPOSABLE_MYSQL=true php integrations/namelessmc/tests/mysql-game-profile-widget.php /tmp/Nameless-2.2.5
-          CHRDK_DISPOSABLE_MYSQL=true php integrations/namelessmc/tests/mysql-game-profile-upstream.php /tmp/Nameless-2.2.5
+          set -o pipefail
+          CHRDK_DISPOSABLE_MYSQL=true php integrations/namelessmc/tests/mysql-game-profile-upstream.php /tmp/Nameless-2.2.5 2>&1 | tee /tmp/chrdk-profile-upstream-test.log || { echo "::error title=Nameless upstream fixture::$(tail -20 /tmp/chrdk-profile-upstream-test.log | tr '\n' ' ')"; exit 1; }
           php integrations/namelessmc/tests/forum-news-runner.php
           CHRDK_DISPOSABLE_MYSQL=true php integrations/namelessmc/tests/mysql-forum-news.php
           CHRDK_DISPOSABLE_MYSQL=true php integrations/namelessmc/tests/mysql-forum-news-settings.php
