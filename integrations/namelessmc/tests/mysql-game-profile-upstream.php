@@ -39,15 +39,16 @@ class Cache { public function __construct($o=null) {} public function setCache($
 class Integrations { public static function getInstance(): self { return new self(); } public function getIntegration($name): object { return new stdClass(); } }
 class IntegrationUser {
     public static ?User $user = null; public static bool $verified = true; public static string $uuid = ''; public static string $name = '';
-    private string $uuid;
-    public function __construct($integration, string $uuid='', string $field='identifier') { $this->uuid=$uuid; }
-    public function exists(): bool { return $this->uuid === self::$uuid && self::$user !== null; }
+    private string $identifier;
+    public function __construct($integration, string $uuid='', string $field='identifier') { $this->identifier=$uuid; }
+    public function exists(): bool { return $this->identifier === self::$uuid && self::$user !== null; }
     public function isVerified(): bool { return self::$verified; }
-    public function data(): object { return (object)['identifier'=>$this->uuid,'username'=>self::$name]; }
+    public function data(): object { return (object)['identifier'=>$this->identifier,'username'=>self::$name]; }
     public function getUser(): User { return self::$user; }
     public function getIntegration(): object { return new class { function isEnabled(): bool { return true; } }; }
 }
 class TemplateEngine {}
+class UserData {}
 require_once $root . '/core/classes/Core/Instanceable.php';
 require_once $root . '/core/classes/Misc/Placeholders.php';
 require_once $root . '/core/classes/Core/User.php';
@@ -61,7 +62,7 @@ $db = DB::getInstance()->getPDO();
 $db->exec('DELETE FROM nl2_users_placeholders');
 $uuid='00112233445566778899aabbccddeeff'; IntegrationUser::$uuid=$uuid; IntegrationUser::$name='ProfileTest';
 $user=(new ReflectionClass(User::class))->newInstanceWithoutConstructor();
-foreach (['_db'=>DB::getInstance(), '_integrations'=>['Minecraft'=>new IntegrationUser(null, $uuid)]] as $field=>$value) {
+foreach (['_db'=>DB::getInstance(), '_data'=>new UserData(), '_integrations'=>['Minecraft'=>new IntegrationUser(null, $uuid)]] as $field=>$value) {
     $p=new ReflectionProperty(User::class, $field); $p->setValue($user, $value);
 }
 IntegrationUser::$user=$user;
