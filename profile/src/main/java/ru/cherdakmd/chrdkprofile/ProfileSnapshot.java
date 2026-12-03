@@ -17,6 +17,9 @@ final class ProfileSnapshot {
     private ProfileSnapshot() { }
 
     static String build(UUID player, ChrdkRanksApi ranks, ChrdkSkillsApi skills, ChrdkAchievementsApi achievements) {
+        return build(player, ranks, skills, achievements, Map.of());
+    }
+    static String build(UUID player, ChrdkRanksApi ranks, ChrdkSkillsApi skills, ChrdkAchievementsApi achievements, Map<String, Object> extras) {
         if (player == null) return UNAVAILABLE;
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("v", 1);
@@ -41,6 +44,10 @@ final class ProfileSnapshot {
                 if (ids.size() <= 100000) out.put("achievements", ids.size());
             });
         } catch (RuntimeException | LinkageError ignored) { /* unavailable */ }
+        // Never serialize arbitrary plugin-provided keys, even when capture changes.
+        if (extras != null) for (String key : List.of("statistics", "blocks_mined", "playtime_seconds", "rebirths", "paid_rank", "guild")) {
+            if (extras.containsKey(key)) out.put(key, extras.get(key));
+        }
         return out.size() == 1 ? UNAVAILABLE : GSON.toJson(out);
     }
 }

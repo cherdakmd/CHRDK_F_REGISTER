@@ -30,6 +30,12 @@ final class ProfileSnapshotTest {
         assertFalse(json.toString().contains(id.toString()));
         assertFalse(json.toString().contains("one"));
     }
+    @Test void extraFieldNamesAreExplicitlyAllowed() {
+        var json = JsonParser.parseString(ProfileSnapshot.build(UUID.randomUUID(), null, null, null,
+                Map.of("rebirths", 3, "balance", 987, "online", true))).getAsJsonObject();
+        assertEquals(3, json.get("rebirths").getAsInt());
+        assertFalse(json.has("balance")); assertFalse(json.has("online"));
+    }
     @Test void unknownIsNotInventedAndIndependentSourcesSurviveErrors() {
         UUID id = UUID.randomUUID();
         ChrdkRanksApi ranks = mock(ChrdkRanksApi.class);

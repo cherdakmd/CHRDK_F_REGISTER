@@ -12,6 +12,17 @@ final class ChrdkProfileWidget extends ProfileWidgetBase {
         'enchanting' => 'Зачарование',
     ];
 
+    private const STATISTICS = [
+        'mob_kills' => 'Побеждено мобов', 'player_kills' => 'Побеждено игроков',
+        'deaths' => 'Смертей', 'fish_caught' => 'Поймано рыбы',
+        'animals_bred' => 'Разведено животных', 'jumps' => 'Прыжков',
+    ];
+    private const PAID_RANKS = [
+        'wanderer' => 'Странник', 'pathfinder' => 'Следопыт', 'keeper' => 'Хранитель',
+        'patron' => 'Меценат', 'founder' => 'Покровитель',
+    ];
+    private const GUILD_ROLES = ['leader' => 'Глава', 'officer' => 'Офицер', 'member' => 'Участник'];
+
     public function __construct(TemplateEngine $engine) {
         $this->_name = 'CHRDK Game Profile'; // Nameless 2.2.5 uses VARCHAR(20)
         $this->_description = 'Публичные игровые данные привязанного аккаунта CHRDK.';
@@ -74,6 +85,39 @@ final class ChrdkProfileWidget extends ProfileWidgetBase {
         if (is_int($achievements) && $achievements >= 0 && $achievements <= 100000) {
             $output .= '<p><strong>Открыто игровых достижений:</strong> ' . $achievements . '</p>';
         }
+        $rank = $data['paid_rank'] ?? null;
+        if (is_string($rank) && isset(self::PAID_RANKS[$rank])) {
+            $output .= '<p><strong>Платный ранг:</strong> ' . self::escape(self::PAID_RANKS[$rank]) . '</p>';
+        }
+        $rebirths = $data['rebirths'] ?? null;
+        if (is_int($rebirths) && $rebirths >= 0 && $rebirths <= 100000) {
+            $output .= '<p><strong>Перерождений:</strong> ' . $rebirths . '</p>';
+        }
+        $seconds = $data['playtime_seconds'] ?? null;
+        if (is_int($seconds) && $seconds >= 0 && $seconds <= 107374182) {
+            $output .= '<p><strong>Игровое время:</strong> ' . intdiv($seconds, 3600) . ' ч ' . intdiv($seconds % 3600, 60) . ' мин</p>';
+        }
+        $guild = $data['guild'] ?? null;
+        if (is_array($guild) && is_string($guild['name'] ?? null) && strlen($guild['name']) <= 128
+            && trim($guild['name']) !== '' && preg_match('//u', $guild['name'])
+            && !preg_match('/[\x00-\x1f\x7f]/', $guild['name'])
+            && is_string($guild['role'] ?? null) && isset(self::GUILD_ROLES[$guild['role']])) {
+            $output .= '<p><strong>Гильдия:</strong> ' . self::escape($guild['name']) . ' — '
+                . self::escape(self::GUILD_ROLES[$guild['role']]) . '</p>';
+        }
+        $stats = $data['statistics'] ?? null;
+        $items = '';
+        if (is_array($stats)) foreach (self::STATISTICS as $key => $label) {
+            $value = $stats[$key] ?? null;
+            if (is_int($value) && $value >= 0 && $value <= 2147483647) {
+                $items .= '<li>' . self::escape($label) . ': <strong>' . number_format($value, 0, '.', ' ') . '</strong></li>';
+            }
+        }
+        $blocks = $data['blocks_mined'] ?? null;
+        if (is_int($blocks) && $blocks >= 0 && $blocks <= 10000000000000) {
+            $items .= '<li>Добыто блоков: <strong>' . number_format($blocks, 0, '.', ' ') . '</strong></li>';
+        }
+        if ($items !== '') $output .= '<h4>Статистика</h4><ul>' . $items . '</ul>';
         if ($output === '') return $head . '<p>Игровые данные пока недоступны.</p>' . $end;
         return $head . $output . '<p><small>Данные обновлены: ' . gmdate('d.m.Y H:i', $timestamp) . ' UTC. Значения могут устареть, пока игрок не в сети.</small></p>' . $end;
     }

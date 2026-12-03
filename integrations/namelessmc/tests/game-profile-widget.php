@@ -66,3 +66,17 @@ $args = DB::getInstance()->pdo->statement->args;
 ok($args[0] === 1 && bin2hex($args[1]) === '00112233445566778899aabbccddeeff' && $args[2] === 'chrdkprofile_snapshot', 'query binds correct identity and server');
 ok(str_contains($widget->display(), 'достижений:</strong> 3'), 'verified profile renders snapshot');
 echo "Game profile widget: verified-link gate, UUID binding and pinned query passed\n";
+
+$extras = $render(json_encode([
+    'v'=>1, 'paid_rank'=>'keeper', 'rebirths'=>3, 'playtime_seconds'=>7380,
+    'guild'=>['name'=>'<script>Гильдия</script>', 'role'=>'officer'],
+    'statistics'=>['mob_kills'=>1234, 'deaths'=>0, 'balance'=>500], 'blocks_mined'=>123456,
+    'online'=>true, 'password'=>'SECRET'
+], JSON_THROW_ON_ERROR));
+ok(str_contains($extras, 'Хранитель') && str_contains($extras, 'Перерождений:</strong> 3'), 'rank and rebirths');
+ok(str_contains($extras, '2 ч 3 мин') && str_contains($extras, '1 234') && str_contains($extras, '123 456'), 'time and statistics');
+ok(str_contains($extras, '&lt;script&gt;Гильдия&lt;/script&gt;') && str_contains($extras, 'Офицер') && !str_contains($extras, '<script>'), 'guild escaping');
+ok(!str_contains($extras, 'SECRET') && !str_contains($extras, '500') && !str_contains($extras, 'онлайн'), 'no private or stale online data');
+$badExtras = $render('{"v":1,"paid_rank":"secret","rebirths":-1,"playtime_seconds":"0","guild":{"name":"bad","role":"secret"},"statistics":{"deaths":-1},"blocks_mined":-1}');
+ok(str_contains($badExtras, 'недоступны'), 'invalid extra fields fail closed');
+echo "Game profile extras, guild escaping and privacy passed\n";

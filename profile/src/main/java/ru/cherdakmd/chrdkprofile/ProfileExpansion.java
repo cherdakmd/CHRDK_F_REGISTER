@@ -8,6 +8,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import ru.cherdakmd.chrdkachievements.ChrdkAchievementsApi;
 import ru.cherdakmd.chrdkregister.api.ChrdkRegisterApi;
+import ru.cherdakmd.chrdkregister.api.RebirthCountProvider;
 import ru.cherdakmd.chrdkranks.ChrdkRanksApi;
 import ru.cherdakmd.chrdkskills.ChrdkSkillsApi;
 
@@ -37,8 +38,9 @@ final class ProfileExpansion extends PlaceholderExpansion {
             var services = Bukkit.getServicesManager();
             var core = services.load(ChrdkRegisterApi.class);
             if (core == null || !core.isAuthenticated(player)) return ProfileSnapshot.UNAVAILABLE;
+            var extras = ProfileExtras.capture(player, core, services.load(RebirthCountProvider.class));
             return ProfileSnapshot.build(player.getUniqueId(), services.load(ChrdkRanksApi.class),
-                    services.load(ChrdkSkillsApi.class), services.load(ChrdkAchievementsApi.class));
+                    services.load(ChrdkSkillsApi.class), services.load(ChrdkAchievementsApi.class), extras);
         } catch (RuntimeException | LinkageError e) {
             return ProfileSnapshot.UNAVAILABLE;
         }
