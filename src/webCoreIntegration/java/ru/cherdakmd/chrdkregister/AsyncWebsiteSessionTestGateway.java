@@ -17,7 +17,7 @@ import static org.mockito.Mockito.*;
  * components with an experimental split identity check and mocked game player.
  * No real command, HTTP listener, production throttle or authorization fence.
  */
-public final class AsyncWebsiteSessionTestGateway implements CoreWebGateway,AutoCloseable {
+public final class AsyncWebsiteSessionTestGateway implements ExperimentalSplitForumGateway,AutoCloseable {
     private final RegistrationStore store;
     private final WebSecurityStateJournal checkpoint;
     private final TotpReplayBootstrap replay;
@@ -26,6 +26,17 @@ public final class AsyncWebsiteSessionTestGateway implements CoreWebGateway,Auto
     private final WebsiteCredentialAccess access;
     private final UUID gameId;
     private volatile boolean closed;
+    private boolean forumBanned;
+    private long forumGeneration;
+    private final class PreparedProof implements Prepared {
+        final Principal principal;
+        final WebsiteCredentialAccess.PreparedCompletion prepared;
+        PreparedProof(Principal principal,WebsiteCredentialAccess.PreparedCompletion prepared) { this.principal=principal; this.prepared=prepared; }
+    }
+    private final class ForumPermit implements ForumEvidence {
+        final Principal principal; final long generation;
+        ForumPermit(Principal principal,long generation) { this.principal=principal; this.generation=generation; }
+    }
     private final class Proof implements Evidence {
         final WebsiteCredentialAccess.Evidence value;
         Proof(WebsiteCredentialAccess.Evidence value) { this.value=value; }
@@ -87,12 +98,30 @@ public final class AsyncWebsiteSessionTestGateway implements CoreWebGateway,Auto
     @Override public boolean valid(Evidence evidence,Principal principal) {
         return evidence instanceof AsyncWebsiteSessionTestGateway.Proof proof && proof.principal().equals(principal) && access.valid(proof.value);
     }
+    @Override public Prepared prepareForForum(Evidence evidence,Principal p) {
+        if (Thread.holdsLock(store) || !(evidence instanceof AsyncWebsiteSessionTestGateway.Proof proof) || !proof.principal().equals(p)) return null;
+        var prepared=access.prepareCompletion(proof.value); return prepared==null ? null : new PreparedProof(p,prepared);
+    }
+    @Override public boolean reserveForForum(Prepared prepared,Principal p) {
+        return Thread.holdsLock(store) && prepared instanceof AsyncWebsiteSessionTestGateway.PreparedProof proof
+                && proof.principal.equals(p) && access.reservePrepared(proof.prepared);
+    }
+    public void setForumBanned(boolean value) { synchronized (store) { if (forumBanned!=value) { forumBanned=value; forumGeneration++; } } }
     @Override public RoleEvidence role(Principal p) { throw new UnsupportedOperationException(); }
     @Override public boolean roleValid(RoleEvidence e,Principal p) { throw new UnsupportedOperationException(); }
-    @Override public ForumEvidence forumPermission(Principal p) { throw new UnsupportedOperationException(); }
-    @Override public boolean forumPermissionValid(ForumEvidence e,Principal p) { throw new UnsupportedOperationException(); }
-    @Override public <T> T underCoreFence(Callable<T> action) { throw new UnsupportedOperationException("Not a forum gateway"); }
-    @Override public <T> T underRoleFence(Callable<T> action) { throw new UnsupportedOperationException("Not a forum gateway"); }
+    @Override public ForumEvidence forumPermission(Principal p) {
+        return !closed && Thread.holdsLock(store) && !forumBanned && p!=null ? new ForumPermit(p,forumGeneration) : null;
+    }
+    @Override public boolean forumPermissionValid(ForumEvidence e,Principal p) {
+        return !closed && Thread.holdsLock(store) && !forumBanned && e instanceof AsyncWebsiteSessionTestGateway.ForumPermit permit
+                && permit.principal.equals(p) && permit.generation==forumGeneration;
+    }
+    @Override public <T> T underCoreFence(Callable<T> action) throws Exception {
+        synchronized(store) { return closed ? null : action.call(); }
+    }
+    @Override public <T> T underRoleFence(Callable<T> action) throws Exception {
+        synchronized(store) { return closed ? null : action.call(); }
+    }
     @Override public void close() throws Exception {
         synchronized(store) { closed=true; }
         access.shutdownAndAwait(10,TimeUnit.SECONDS); binding.shutdownAndAwait(10,TimeUnit.SECONDS);

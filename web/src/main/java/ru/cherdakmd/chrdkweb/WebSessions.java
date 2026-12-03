@@ -51,6 +51,26 @@ final class WebSessions implements AutoCloseable {
     @FunctionalInterface interface SessionBinding {
         boolean isValid(Principal principal) throws Exception;
     }
+    /**
+     * Experimental split check: prepare may do I/O outside session/Core locks;
+     * the returned short, single-use callback must be memory-only and consumed
+     * under the caller's Core identity fence. Not enabled by WebPlugin.
+     */
+    interface FencedSessionBinding extends SessionBinding {
+        java.util.function.BooleanSupplier prepare(Principal principal) throws Exception;
+    }
+    static final class PreparedAuthorization {
+        private final WebSessions owner;
+        private final String key;
+        private final Entry entry;
+        private final java.util.function.BooleanSupplier reservation;
+        private final long created;
+        private boolean consumed;
+        private PreparedAuthorization(WebSessions owner,String key,Entry entry,java.util.function.BooleanSupplier reservation,long created) {
+            this.owner=owner; this.key=key; this.entry=entry; this.reservation=reservation; this.created=created;
+        }
+        @Override public String toString() { return "WebPreparedAuthorization[redacted]"; }
+    }
     /** Secret material must never be logged or stored in URLs. */
     static final class Issued {
         private final String sessionToken, csrfToken;
@@ -132,6 +152,40 @@ final class WebSessions implements AutoCloseable {
             if (closed || entries.get(key) != entry || expired(entry, clock.getAsLong())) return null;
             return entry.principal();
         }
+    }
+    /**
+     * Prepare only after transport/Origin checks, off both session and Core
+     * monitors. A fresh one is required for each independent reservation.
+     * Unsupported session bindings fail closed. No token is stored in the proof.
+     */
+    PreparedAuthorization prepareFenced(String token,String csrf) throws Exception {
+        if (Thread.holdsLock(this)) throw new IllegalStateException("Session monitor must not be held");
+        String key=hashToken(token); if (key==null) return null;
+        Entry entry;
+        synchronized (this) {
+            if (closed || !verifyCsrf(token,csrf)) return null;
+            entry=entries.get(key);
+            if (entry==null || !(entry.binding() instanceof FencedSessionBinding)) return null;
+        }
+        var reservation=((FencedSessionBinding)entry.binding()).prepare(entry.principal());
+        if (reservation==null) return null;
+        return new PreparedAuthorization(this,key,entry,reservation,clock.getAsLong());
+    }
+    /**
+     * Caller must hold the Core identity fence, then this session monitor. The
+     * callback is in-memory only. False/expiry does not claim the session is
+     * permanently revoked. Storage changes after preflight remain a race.
+     */
+    synchronized Principal reserveFenced(PreparedAuthorization prepared,String csrf) {
+        if (prepared==null || prepared.owner!=this || prepared.consumed) return null;
+        prepared.consumed=true;
+        long age=clock.getAsLong()-prepared.created;
+        Entry entry=prepared.entry;
+        if (closed || age<0 || age>=Duration.ofMinutes(1).toNanos() || entries.get(prepared.key)!=entry
+                || expired(entry,clock.getAsLong()) || hashToken(csrf)==null) return null;
+        byte[] candidate=digest(csrf); boolean matched=false;
+        for (byte[] hash:entry.csrfHashes()) matched |= MessageDigest.isEqual(hash,candidate);
+        return matched && prepared.reservation.getAsBoolean() ? entry.principal() : null;
     }
     /** CSRF validation is not authentication; both checks and Origin are required. */
     synchronized boolean verifyCsrf(String sessionToken, String csrfToken) {

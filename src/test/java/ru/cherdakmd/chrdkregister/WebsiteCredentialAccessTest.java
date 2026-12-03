@@ -265,4 +265,33 @@ class WebsiteCredentialAccessTest {
         }
     }
 
+    @Test void preparedCredentialProofIsSingleUseAndRequiresCoreMonitor() throws Exception {
+        var p=principal();
+        try (var f=new Fixture(root,p,false)) {
+            assertTrue(f.bind(OLD)); var evidence=f.access.authenticate("Alice",OLD); assertNotNull(evidence);
+            var proof=f.access.prepareCompletion(evidence); assertNotNull(proof);
+            assertFalse(proof.toString().contains(OLD));
+            assertThrows(IllegalStateException.class,() -> f.access.reservePrepared(proof));
+            synchronized(f.monitor) {
+                assertTrue(f.access.reservePrepared(proof)); assertFalse(f.access.reservePrepared(proof));
+                assertThrows(IllegalStateException.class,() -> f.access.prepareCompletion(evidence));
+            }
+        }
+    }
+    @Test void preparedCredentialProofRejectsReplacementIdentityChangeAndClose() throws Exception {
+        var p=principal();
+        try (var f=new Fixture(root,p,false)) {
+            assertTrue(f.bind(OLD)); var evidence=f.access.authenticate("Alice",OLD); assertNotNull(evidence);
+            var replacement=f.access.prepareCompletion(evidence); assertNotNull(replacement);
+            assertTrue(f.bind(NEW));
+            synchronized(f.monitor) { assertFalse(f.access.reservePrepared(replacement)); }
+            var fresh=f.access.authenticate("Alice",NEW); assertNotNull(fresh);
+            var identityChange=f.access.prepareCompletion(fresh); assertNotNull(identityChange);
+            synchronized(f.monitor) { f.identity.set(null); assertFalse(f.access.reservePrepared(identityChange)); f.identity.set(p); }
+            var closing=f.access.prepareCompletion(fresh); assertNotNull(closing);
+            f.access.shutdownAndAwait(10,TimeUnit.SECONDS);
+            synchronized(f.monitor) { assertFalse(f.access.reservePrepared(closing)); }
+        }
+    }
+
 }

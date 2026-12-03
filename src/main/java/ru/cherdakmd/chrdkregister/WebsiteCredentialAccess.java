@@ -39,6 +39,18 @@ final class WebsiteCredentialAccess {
         CoreWebGateway.Principal principal() { return principal; }
         @Override public String toString() { return "WebsiteEvidence[redacted]"; }
     }
+    /** Experimental, single-use off-lock preflight; not a production publication fence. */
+    static final class PreparedCompletion {
+        private final WebsiteCredentialAccess owner;
+        private final Evidence evidence;
+        private final BooleanSupplier identityReservation;
+        private final long created=System.nanoTime();
+        private boolean consumed;
+        private PreparedCompletion(WebsiteCredentialAccess owner,Evidence evidence,BooleanSupplier identityReservation) {
+            this.owner=owner; this.evidence=evidence; this.identityReservation=identityReservation;
+        }
+        @Override public String toString() { return "WebsitePreparedCompletion[redacted]"; }
+    }
     private final Object monitor;
     private final WebsiteBindingCoordinator coordinator;
     private final WebsiteCredentialJournal journal;
@@ -88,13 +100,12 @@ final class WebsiteCredentialAccess {
         } finally { if (admitted) end(); hashing.release(); }
     }
     /**
-     * Rechecks journal and identity off-lock, then serializes an immediate
-     * in-memory issuer against binding and Core revocation. Not a forum write
-     * fence: this callback must not perform I/O or block. Never trust Evidence
-     * without this check; callers must also check on every later request.
+     * Preflight disk and Core identity off-lock. The result is single-use and
+     * must be consumed promptly under the shared monitor. An external file can
+     * still change between preflight and reservation: this is experimental,
+     * not an external anti-rollback or production publication fence.
      */
-    <T> T complete(Evidence evidence,Function<Evidence,T> issuer) {
-        Objects.requireNonNull(issuer);
+    PreparedCompletion prepareCompletion(Evidence evidence) {
         if (Thread.holdsLock(monitor)) throw new IllegalStateException("Core monitor must not be held");
         if (evidence==null || evidence.owner!=this || !begin()) return null;
         try {
@@ -108,12 +119,29 @@ final class WebsiteCredentialAccess {
             if (!evidence.entry.equals(entry)) return null;
             var reservation=fence.prepare(evidence.principal);
             if (reservation==null) return null;
-            synchronized (monitor) {
-                if (closed || !coordinator.credentialStampValid(evidence.entry.accountId(),evidence.stamp) || !fence.current(evidence.principal)
-                        || !reservation.getAsBoolean()) return null;
-                return issuer.apply(evidence);
-            }
+            return new PreparedCompletion(this,evidence,reservation);
         } finally { end(); }
+    }
+    /** Consume even on failure. All checks here are strictly in-memory. */
+    boolean reservePrepared(PreparedCompletion prepared) {
+        if (!Thread.holdsLock(monitor)) throw new IllegalStateException("Core monitor required");
+        if (prepared==null || prepared.owner!=this || prepared.consumed) return false;
+        prepared.consumed=true;
+        long age=System.nanoTime()-prepared.created;
+        var evidence=prepared.evidence;
+        return age>=0 && age<TimeUnit.MINUTES.toNanos(1) && !closed
+                && coordinator.credentialStampValid(evidence.entry.accountId(),evidence.stamp)
+                && fence.current(evidence.principal) && prepared.identityReservation.getAsBoolean();
+    }
+    /**
+     * Serializes an immediate in-memory issuer against binding and Core
+     * revocation. Not a forum write fence: the callback must not perform I/O.
+     */
+    <T> T complete(Evidence evidence,Function<Evidence,T> issuer) {
+        Objects.requireNonNull(issuer);
+        var prepared=prepareCompletion(evidence);
+        if (prepared==null) return null;
+        synchronized (monitor) { return reservePrepared(prepared) ? issuer.apply(evidence) : null; }
     }
     boolean valid(Evidence evidence) { return Boolean.TRUE.equals(complete(evidence,ignored -> true)); }
     private boolean begin() {

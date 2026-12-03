@@ -234,4 +234,55 @@ class WebSessionsTest {
         }
     }
 
+    @Test void splitAuthorizationRequiresCsrfAndIsSingleUse() throws Exception {
+        try (var sessions=sessions(3,3)) {
+            var allowed=new java.util.concurrent.atomic.AtomicBoolean(true);
+            var binding=new WebSessions.FencedSessionBinding() {
+                public boolean isValid(WebSessions.Principal p) { return allowed.get(); }
+                public java.util.function.BooleanSupplier prepare(WebSessions.Principal p) {
+                    assertFalse(Thread.holdsLock(sessions)); return allowed::get;
+                }
+            };
+            var issued=sessions.issueBound(alice,Duration.ofHours(1),binding);
+            synchronized(sessions) { assertThrows(IllegalStateException.class,() -> sessions.prepareFenced(issued.sessionToken(),issued.csrfToken())); }
+            assertNull(sessions.prepareFenced(issued.sessionToken(),"x".repeat(43)));
+            var proof=sessions.prepareFenced(issued.sessionToken(),issued.csrfToken()); assertNotNull(proof);
+            assertFalse(proof.toString().contains(issued.sessionToken()));
+            assertEquals(alice,sessions.reserveFenced(proof,issued.csrfToken()));
+            assertNull(sessions.reserveFenced(proof,issued.csrfToken()));
+            var old=sessions.prepareFenced(issued.sessionToken(),issued.csrfToken()); allowed.set(false);
+            assertNull(sessions.reserveFenced(old,issued.csrfToken()));
+            allowed.set(true); assertNull(sessions.reserveFenced(old,issued.csrfToken()));
+        }
+    }
+    @Test void splitAuthorizationRejectsLogoutExpiryAndUnboundSessions() throws Exception {
+        try (var sessions=sessions(4,4); var other=sessions(4,4)) {
+            var binding=new WebSessions.FencedSessionBinding() {
+                public boolean isValid(WebSessions.Principal p) { return true; }
+                public java.util.function.BooleanSupplier prepare(WebSessions.Principal p) { return () -> true; }
+            };
+            var plain=sessions.issue(alice,Duration.ofHours(1)); assertNull(sessions.prepareFenced(plain.sessionToken(),plain.csrfToken()));
+            var issued=sessions.issueBound(alice,Duration.ofHours(1),binding);
+            var wrongOwner=sessions.prepareFenced(issued.sessionToken(),issued.csrfToken());
+            assertNull(other.reserveFenced(wrongOwner,issued.csrfToken()));
+            assertEquals(alice,sessions.reserveFenced(wrongOwner,issued.csrfToken()));
+            var expired=sessions.prepareFenced(issued.sessionToken(),issued.csrfToken());
+            time.set(Duration.ofMinutes(1).toNanos()); assertNull(sessions.reserveFenced(expired,issued.csrfToken()));
+            var loggedOut=sessions.prepareFenced(issued.sessionToken(),issued.csrfToken()); sessions.revoke(issued.sessionToken());
+            assertNull(sessions.reserveFenced(loggedOut,issued.csrfToken()));
+        }
+    }
+    @Test void splitAuthorizationDeniesCsrfRotationAfterPreflight() throws Exception {
+        try (var sessions=sessions(2,2)) {
+            var binding=new WebSessions.FencedSessionBinding() {
+                public boolean isValid(WebSessions.Principal p) { return true; }
+                public java.util.function.BooleanSupplier prepare(WebSessions.Principal p) { return () -> true; }
+            };
+            var issued=sessions.issueBound(alice,Duration.ofHours(1),binding);
+            var proof=sessions.prepareFenced(issued.sessionToken(),issued.csrfToken());
+            for (int i=0;i<8;i++) assertNotNull(sessions.refreshCsrf(issued.sessionToken(),p -> true));
+            assertNull(sessions.reserveFenced(proof,issued.csrfToken()));
+        }
+    }
+
 }
