@@ -4,6 +4,8 @@ on:
     branches: ['arena/**']
     paths:
       - 'integrations/namelessmc/prepare_rc64_candidate.py'
+      - 'integrations/namelessmc/Rc64GuardProbe.java'
+      - 'integrations/namelessmc/purpur_rc64_guard_probe.py'
       - 'src/test/java/ru/cherdakmd/chrdkregister/NamelessAuthenticationIntegrationTest.java'
       - '.github/workflows/nameless-rc64-candidate.yml'
   workflow_dispatch:
@@ -70,6 +72,32 @@ jobs:
           candidate=Path('build/nameless-rc64-candidate/build/libs/chrdk-core-2.0.26-rc.64-nameless.1-candidate.jar')
           print('Candidate SHA-256:',hashlib.sha256(candidate.read_bytes()).hexdigest())
           PY
+      # The owner previously accepted Minecraft's EULA for disposable CI servers.
+      # This checks the actual server/plugin command registry with a synthetic Player;
+      # it does not access the user's server, website, account or API key.
+      - name: Verify real Purpur and Nameless command registration on a disposable server
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --max-time 180 \
+            https://api.purpurmc.org/v2/purpur/26.3/2658/download -o build/purpur-2658.jar
+          echo '54eae68933789d1f984d7ba29fe4b01d  build/purpur-2658.jar' | md5sum -c -
+          curl --fail --location --retry 3 --max-time 180 \
+            'https://ci.rkslot.nl/job/Nameless%20Plugin/1331/artifact/paper/target/Nameless-Plugin-Paper-3.4.2.jar' \
+            -o build/nameless-paper-3.4.2.jar
+          sha256sum build/nameless-paper-3.4.2.jar
+          mkdir -p build/nameless-probe-classes build/nameless-probe-meta
+          CP=$(find "$HOME/.gradle/caches/modules-2/files-2.1" -type f -name '*.jar' \
+            ! -name '*-sources.jar' ! -name '*-javadoc.jar' -print | paste -sd: -)
+          javac -encoding UTF-8 -cp "$CP" -d build/nameless-probe-classes integrations/namelessmc/Rc64GuardProbe.java
+          printf 'name: Rc64GuardProbe\nmain: ru.cherdakmd.namelessprobe.Rc64GuardProbe\nversion: 1\napi-version: "26.3"\ndepend: [CHRDK_Core, NamelessMC]\n' > build/nameless-probe-meta/plugin.yml
+          jar --create --file build/nameless-guard-probe.jar \
+            -C build/nameless-probe-classes . -C build/nameless-probe-meta plugin.yml
+          python3 integrations/namelessmc/purpur_rc64_guard_probe.py --accept-eula \
+            --server-jar build/purpur-2658.jar \
+            --core-jar build/nameless-rc64-candidate/build/libs/chrdk-core-2.0.26-rc.64-nameless.1-candidate.jar \
+            --nameless-jar build/nameless-paper-3.4.2.jar --probe-jar build/nameless-guard-probe.jar \
+            --log build/nameless-guard-purpur.log
       - name: Upload candidate and test results (not for installation)
         uses: actions/upload-artifact@v4
         with:
