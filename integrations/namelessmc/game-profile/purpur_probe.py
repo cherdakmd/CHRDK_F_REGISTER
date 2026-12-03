@@ -45,7 +45,7 @@ with tempfile.TemporaryDirectory(prefix='chrdk-profile-ci-') as tmp:
         raise ValueError('NamelessMC 3.4.2 SHA-256 mismatch')
     with zipfile.ZipFile(a.nameless) as nameless:
         main = nameless.read('main.yaml').decode('utf-8')
-    for old, new in [('url: ""', 'url: "http://127.0.0.1:1/api/"'), ('offline-uuids: false', 'offline-uuids: true'), ('player: []', 'player: [chrdkprofile_snapshot]')]:
+    for old, new in [('url: ""', 'url: "http://127.0.0.1:1/api/"'), ('key: ""', 'key: "disposable-ci-key"'), ('server-id: 0', 'server-id: 1'), ('offline-uuids: false', 'offline-uuids: true'), ('server-data-sender:\n  enabled: false', 'server-data-sender:\n  enabled: true'), ('  placeholders:\n    enabled: false', '  placeholders:\n    enabled: true'), ('player: []', 'player: [chrdkprofile_snapshot]')]:
         if main.count(old) != 1: raise ValueError('Unexpected Nameless defaults for ' + old)
         main = main.replace(old, new, 1)
     (work/'plugins/NamelessMC').mkdir()
