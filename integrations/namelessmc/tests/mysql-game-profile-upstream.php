@@ -50,6 +50,7 @@ class IntegrationUser {
     public function getUser(): User { return self::$user; }
     public function getIntegration(): object { return new class { function isEnabled(): bool { return true; } }; }
 }
+class URL { public static function build(string $path, string $params = ""): string { return $path; } }
 class TemplateEngine {}
 class UserData {}
 require_once $root . '/core/classes/Core/Instanceable.php';
