@@ -119,7 +119,7 @@ final class ChrdkProfileWidget extends ProfileWidgetBase {
         }
         if ($items !== '') $output .= '<h4>Статистика</h4><ul>' . $items . '</ul>';
         if ($output === '') return $head . '<p>Игровые данные пока недоступны.</p>' . $end;
-        return $head . $output . '<p><small>Данные обновлены: ' . gmdate('d.m.Y H:i', $timestamp) . ' UTC. Значения могут устареть, пока игрок не в сети.</small></p>' . $end;
+        return $head . $output . '<p><small>Данные обновлены: ' . gmdate('d.m.Y H:i', $timestamp) . ' UTC. Значения могут устареть, пока игрок не в сети; число блоков собирается отдельно и может отставать до 2 минут.</small></p>' . $end;
     }
 
     private static function escape(string $value): string { return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); }
