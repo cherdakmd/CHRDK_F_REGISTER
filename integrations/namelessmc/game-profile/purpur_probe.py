@@ -37,7 +37,7 @@ with tempfile.TemporaryDirectory(prefix='chrdk-profile-ci-') as tmp:
     with zipfile.ZipFile(a.zip) as archive:
         members = archive.namelist()
         # The complete release zip SHA is pinned above; no filesystem paths from it are extracted.
-        for addon in ('ranks','skills','achievements'):
+        for addon in ('ranks','skills','achievements','guilds'):
             matches = [x for x in members if x.rsplit('/',1)[-1] == f'chrdk-{addon}-2.0.26-rc.64.jar']
             if len(matches) != 1: raise ValueError(f'Missing/ambiguous RC64 addon {addon}: {matches}')
             (work/'plugins'/f'{addon}.jar').write_bytes(archive.read(matches[0]))
@@ -63,5 +63,5 @@ with tempfile.TemporaryDirectory(prefix='chrdk-profile-ci-') as tmp:
         if 'CHRDK_PROFILE_PROBE_PASS' not in text or 'CHRDK_PROFILE_PROBE_FAIL' in text:
             raise RuntimeError('Synthetic profile integration probe failed or did not run')
     a.log.parent.mkdir(parents=True, exist_ok=True)
-    run_once(work, 'java', a.log, {'CHRDK_Core','CHRDK_Ranks','CHRDK_Skills','CHRDK_Achievements'}, 600, ready)
+    run_once(work, 'java', a.log, {'CHRDK_Core','CHRDK_Ranks','CHRDK_Skills','CHRDK_Achievements','CHRDK_Guilds'}, 600, ready)
 print('Isolated Purpur/official RC64 services/PAPI/profile probe passed with simulated Player/auth; includes synthetic Nameless sender provider; no real login, HTTP or website/API tested.')

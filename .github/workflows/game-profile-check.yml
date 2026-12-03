@@ -59,6 +59,15 @@ jobs:
             --server build/profile-probe/purpur.jar --zip build/profile-probe/chrdk-complete-2.0.26-rc.64.zip \
             --core build/profile-probe/chrdk-core-2.0.26-rc.64-nameless.1.jar --papi build/dependencies/PlaceholderAPI-2.12.3.jar --nameless build/profile-probe/nameless.jar \
             --candidate profile/build/libs/chrdk-profile-0.1.0-dev.jar --probe build/profile-probe/probe.jar --log build/profile-probe/server.log 2>&1 | tee build/profile-probe/harness.log
+      - name: Report synthetic statistics benchmark
+        run: |
+          python3 - <<'PYBENCH'
+          from pathlib import Path
+          lines = Path('build/profile-probe/server.log').read_text(errors='replace').splitlines()
+          matches = [line for line in lines if 'CHRDK_PROFILE_PROBE_BENCH' in line]
+          if len(matches) != 1: raise SystemExit('Missing synthetic benchmark')
+          print('::notice title=Synthetic profile benchmark::' + matches[0].replace('%', '%25'))
+          PYBENCH
       - name: Include synthetic test diagnostics on failure
         if: failure()
         run: |
