@@ -108,6 +108,8 @@ final class WebSessions implements AutoCloseable {
     /**
      * Fail closed on invalid tokens or unavailable Core. A negative account verdict
      * permanently removes this session; an exception only denies this request.
+     * UncheckedIOException is propagated so HTTP callers can return a retryable
+     * error without treating an intact session as logged out.
      * Mutation requests must supply and validate CSRF separately, and the caller must
      * handle state-change races and revocation events that happen between requests.
      */
@@ -123,7 +125,8 @@ final class WebSessions implements AutoCloseable {
         }
         try {
             if (!verifier.isValid(entry.principal()) || (entry.binding()!=null && !entry.binding().isValid(entry.principal()))) { invalidate(key,entry); return null; }
-        } catch (Exception e) { return null; }
+        } catch (java.io.UncheckedIOException unavailable) { throw unavailable; }
+          catch (Exception e) { return null; }
         // A logout, expiry or account-wide revocation may have happened during verification.
         synchronized (this) {
             if (closed || entries.get(key) != entry || expired(entry, clock.getAsLong())) return null;
@@ -144,7 +147,8 @@ final class WebSessions implements AutoCloseable {
     /**
      * Recover a fresh CSRF secret after page reload. The verifier runs without the
      * session lock. A negative account verdict permanently removes this session;
-     * an exception only denies this request. Recheck expiry/revocation before returning.
+     * an exception only denies this request. UncheckedIOException is propagated
+     * so HTTP callers can return a retryable error. Recheck expiry/revocation before returning.
      * This is NOT a write authorization: every forum operation must still use its full Core fence.
      * At most eight recent page tokens survive, so active tabs do not immediately
      * invalidate one another; the oldest must refresh again after eviction.
@@ -160,7 +164,8 @@ final class WebSessions implements AutoCloseable {
         }
         try {
             if (!verifier.isValid(entry.principal()) || (entry.binding()!=null && !entry.binding().isValid(entry.principal()))) { invalidate(key,entry); return null; }
-        } catch (Exception unavailable) { return null; }
+        } catch (java.io.UncheckedIOException unavailable) { throw unavailable; }
+          catch (Exception unavailable) { return null; }
         synchronized (this) {
             if (closed || entries.get(key)!=entry || expired(entry,clock.getAsLong())) return null;
             for (int i=0; i<4; i++) {

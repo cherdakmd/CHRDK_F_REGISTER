@@ -219,4 +219,19 @@ class WebSessionsTest {
         assertThrows(IllegalStateException.class, () -> sessions.issue(alice, Duration.ofHours(1)));
         try (var restarted = sessions(2, 2)) { assertNull(restarted.authenticate(issued.sessionToken(), p -> true)); }
     }
+    @Test void transientIoIsPropagatedWithoutRevokingSession() {
+        try (var sessions=sessions(2,2)) {
+            var unavailable=new java.util.concurrent.atomic.AtomicBoolean(true);
+            var issued=sessions.issueBound(alice,Duration.ofHours(1),p -> {
+                if (unavailable.get()) throw new java.io.UncheckedIOException(new java.io.IOException("synthetic busy"));
+                return true;
+            });
+            assertThrows(java.io.UncheckedIOException.class,() -> sessions.authenticate(issued.sessionToken(),p -> true));
+            assertThrows(java.io.UncheckedIOException.class,() -> sessions.refreshCsrf(issued.sessionToken(),p -> true));
+            unavailable.set(false);
+            assertNotNull(sessions.authenticate(issued.sessionToken(),p -> true));
+            assertNotNull(sessions.refreshCsrf(issued.sessionToken(),p -> true));
+        }
+    }
+
 }

@@ -66,11 +66,12 @@ final class WebsiteCredentialAccess {
         try {
             if (!begin()) return null;
             admitted=true;
-            Object stamp;
-            synchronized (monitor) { stamp=coordinator.credentialStamp(); }
-            if (stamp==null) return null;
+            Object snapshot;
+            synchronized (monitor) { snapshot=coordinator.snapshotStamp(); }
+            if (snapshot==null) return null;
             WebsiteCredentialJournal.Entry entry;
             try { entry=journal.snapshot().get(name.toLowerCase(Locale.ROOT)); }
+            catch (WebsiteCredentialJournal.WriteInProgressException busy) { throw new java.io.UncheckedIOException(busy); }
             catch (IOException | RuntimeException unavailable) { return null; }
             if (!WebsitePasswordHasher.verify(websitePassword,entry==null ? dummyHash : entry.hash()) || entry==null) return null;
             var principal=fence.resolve(entry.accountId());
@@ -79,7 +80,9 @@ final class WebsiteCredentialAccess {
             var reservation=fence.prepare(principal);
             if (reservation==null) return null;
             synchronized (monitor) {
-                if (closed || !coordinator.credentialStampValid(stamp) || !fence.current(principal) || !reservation.getAsBoolean()) return null;
+                if (closed || !fence.current(principal)) return null;
+                Object stamp=coordinator.credentialStampAfterSnapshot(entry.accountId(),snapshot);
+                if (stamp==null || !reservation.getAsBoolean()) return null;
                 return new Evidence(this,principal,entry,stamp);
             }
         } finally { if (admitted) end(); hashing.release(); }
@@ -95,14 +98,18 @@ final class WebsiteCredentialAccess {
         if (Thread.holdsLock(monitor)) throw new IllegalStateException("Core monitor must not be held");
         if (evidence==null || evidence.owner!=this || !begin()) return null;
         try {
+            synchronized (monitor) {
+                if (closed || !coordinator.credentialStampValid(evidence.entry.accountId(),evidence.stamp)) return null;
+            }
             WebsiteCredentialJournal.Entry entry;
             try { entry=journal.snapshot().get(evidence.entry.name()); }
+            catch (WebsiteCredentialJournal.WriteInProgressException busy) { throw new java.io.UncheckedIOException(busy); }
             catch (IOException | RuntimeException unavailable) { return null; }
             if (!evidence.entry.equals(entry)) return null;
             var reservation=fence.prepare(evidence.principal);
             if (reservation==null) return null;
             synchronized (monitor) {
-                if (closed || !coordinator.credentialStampValid(evidence.stamp) || !fence.current(evidence.principal)
+                if (closed || !coordinator.credentialStampValid(evidence.entry.accountId(),evidence.stamp) || !fence.current(evidence.principal)
                         || !reservation.getAsBoolean()) return null;
                 return issuer.apply(evidence);
             }

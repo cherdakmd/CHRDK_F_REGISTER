@@ -30,6 +30,10 @@ final class WebsiteCredentialJournal implements AutoCloseable {
     private static final int MAX_BYTES=4*1024*1024;
     private static final byte[] PENDING="CHRDK-WEBSITE-WRITE-1\n".getBytes(StandardCharsets.US_ASCII);
     private static final String HASH_FORMAT="website_pbkdf2_sha256\\$600000\\$[A-Za-z0-9_-]{22}\\$[A-Za-z0-9_-]{43}";
+    /** A healthy journal is temporarily unavailable while a write is pending. */
+    static final class WriteInProgressException extends IOException {
+        WriteInProgressException() { super("Credential write in progress"); }
+    }
     record Entry(UUID accountId,String name,String hash) {
         @Override public String toString() { return "WebsiteCredentialEntry[redacted]"; }
     }
@@ -88,7 +92,7 @@ final class WebsiteCredentialJournal implements AutoCloseable {
         }
     }
     synchronized Map<String,Entry> snapshot() throws IOException {
-        ensureUsable(); if (pending) throw new IOException("Credential write in progress");
+        ensureUsable(); if (pending) throw new WriteInProgressException();
         return Map.copyOf(entries);
     }
     /** Force hashed credential before reporting success. Run off the game thread. */

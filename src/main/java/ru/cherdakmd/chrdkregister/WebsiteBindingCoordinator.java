@@ -40,8 +40,10 @@ final class WebsiteBindingCoordinator {
     private final WebsiteCredentialWriter writer;
     private final Runnable afterConsume;
     private Attempt active;
-    // A fresh identity token invalidates all prior website evidence on each accepted bind.
-    private Object credentialEpoch=new Object();
+    // Never evict a live token: eviction could resurrect previously issued evidence.
+    private static final int MAX_TRACKED_IDENTITIES=10_000;
+    private final java.util.Map<UUID,Object> credentialEpochs=new java.util.HashMap<>();
+    private Object snapshotEpoch=new Object();
     private boolean closed;
 
     WebsiteBindingCoordinator(Object identityMonitor,IdentityFence fence,WebsiteCredentialJournal journal) {
@@ -93,7 +95,10 @@ final class WebsiteBindingCoordinator {
             var principal=codes.consume(code);
             if (principal==null || !expectedName.equalsIgnoreCase(principal.playerName()) || !fence.current(principal))
                 return CompletableFuture.completedStage(false);
-            credentialEpoch=new Object();
+            UUID id=principal.accountId();
+            if (!credentialEpochs.containsKey(id) && credentialEpochs.size()>=MAX_TRACKED_IDENTITIES)
+                return CompletableFuture.completedStage(false);
+            credentialEpochs.put(id,new Object()); snapshotEpoch=new Object();
             active=attempt=new Attempt(principal);
         }
         try {
@@ -127,15 +132,32 @@ final class WebsiteBindingCoordinator {
             finish(attempt); throw failure;
         }
     }
-    /** Memory-only stamp: the journal must still be verified separately off-lock. */
-    Object credentialStamp() {
+    /** Snapshot barrier taken before an off-lock credential journal read. */
+    Object snapshotStamp() {
         if (!Thread.holdsLock(identityMonitor)) throw new IllegalStateException("Core monitor required");
-        return closed || active!=null ? null : credentialEpoch;
+        return closed ? null : snapshotEpoch;
     }
-    /** Requires the shared Core monitor and a stamp from this coordinator. */
-    boolean credentialStampValid(Object stamp) {
+    /**
+     * Acquire an account-specific stamp only after a verified password and an
+     * unchanged snapshot barrier. The map is bounded and never evicts live
+     * stamps. Exhaustion fails closed until restart, when sessions also expire.
+     */
+    Object credentialStampAfterSnapshot(UUID id,Object snapshot) {
         if (!Thread.holdsLock(identityMonitor)) throw new IllegalStateException("Core monitor required");
-        return stamp!=null && !closed && active==null && stamp==credentialEpoch;
+        if (closed || id==null || snapshot==null || snapshot!=snapshotEpoch
+                || (active!=null && id.equals(active.principal.accountId()))) return null;
+        var stamp=credentialEpochs.get(id);
+        if (stamp==null) {
+            if (credentialEpochs.size()>=MAX_TRACKED_IDENTITIES) return null;
+            stamp=new Object(); credentialEpochs.put(id,stamp);
+        }
+        return stamp;
+    }
+    /** Requires the shared Core monitor and the same account and coordinator. */
+    boolean credentialStampValid(UUID id,Object stamp) {
+        if (!Thread.holdsLock(identityMonitor)) throw new IllegalStateException("Core monitor required");
+        return id!=null && stamp!=null && !closed && stamp==credentialEpochs.get(id)
+                && (active==null || !id.equals(active.principal.accountId()));
     }
     private boolean viable(Attempt attempt) {
         synchronized (identityMonitor) {

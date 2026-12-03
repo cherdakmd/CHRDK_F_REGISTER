@@ -189,7 +189,7 @@ class WebsiteCredentialAccessTest {
         }
     }
 
-    @Test void currentGlobalStampConservativelyRevokesOtherAccountsToo() throws Exception {
+    @Test void replacingOnePasswordKeepsOtherAccountEvidenceValid() throws Exception {
         Object monitor=new Object(); var alice=principal();
         var bob=new CoreWebGateway.Principal(UUID.randomUUID(),"Bob",1,UUID.randomUUID());
         var users=java.util.Map.of(alice.accountId(),alice,bob.accountId(),bob);
@@ -210,9 +210,58 @@ class WebsiteCredentialAccessTest {
                 assertTrue(get(binder.bind(binder.issue(bob),"Bob",OLD)));
                 var aliceSession=access.authenticate("Alice",OLD); assertNotNull(aliceSession); assertTrue(access.valid(aliceSession));
                 assertTrue(get(binder.bind(binder.issue(bob),"Bob",NEW)));
-                assertFalse(access.valid(aliceSession)); // deliberate fail-closed limitation, not a production policy
+                assertTrue(access.valid(aliceSession));
                 assertNotNull(access.authenticate("Alice",OLD));
             } finally { access.shutdownAndAwait(10,TimeUnit.SECONDS); binder.shutdownAndAwait(10,TimeUnit.SECONDS); }
+        }
+    }
+
+    @Test void snapshotFenceRejectsOldLoginIfAnotherBindingCompletesDuringPreflight() throws Exception {
+        Object monitor=new Object(); var alice=principal();
+        var bob=new CoreWebGateway.Principal(UUID.randomUUID(),"Bob",1,UUID.randomUUID());
+        var users=java.util.Map.of(alice.accountId(),alice,bob.accountId(),bob);
+        var entered=new CountDownLatch(1); var proceed=new CountDownLatch(1); var pause=new java.util.concurrent.atomic.AtomicBoolean();
+        var bindingFence=new WebsiteBindingCoordinator.IdentityFence() {
+            public boolean current(CoreWebGateway.Principal p) { return p.equals(users.get(p.accountId())); }
+            public BooleanSupplier prepare(CoreWebGateway.Principal p) { return () -> p.equals(users.get(p.accountId())); }
+        };
+        var accessFence=new WebsiteCredentialAccess.IdentityFence() {
+            public CoreWebGateway.Principal resolve(UUID id) { return users.get(id); }
+            public BooleanSupplier prepare(CoreWebGateway.Principal p) {
+                if (pause.get()) { entered.countDown(); await(proceed); }
+                return () -> p.equals(users.get(p.accountId()));
+            }
+            public boolean current(CoreWebGateway.Principal p) { return p.equals(users.get(p.accountId())); }
+        };
+        try (var journal=WebsiteCredentialJournal.createNew(root); var pool=java.util.concurrent.Executors.newSingleThreadExecutor()) {
+            var binder=new WebsiteBindingCoordinator(monitor,bindingFence,journal);
+            var access=new WebsiteCredentialAccess(monitor,binder,journal,accessFence);
+            try {
+                assertTrue(get(binder.bind(binder.issue(alice),"Alice",OLD)));
+                assertTrue(get(binder.bind(binder.issue(bob),"Bob",OLD)));
+                pause.set(true); var login=pool.submit(() -> access.authenticate("Alice",OLD)); await(entered);
+                assertTrue(get(binder.bind(binder.issue(bob),"Bob",NEW)));
+                proceed.countDown(); assertNull(login.get(10,TimeUnit.SECONDS));
+                pause.set(false); assertNotNull(access.authenticate("Alice",OLD));
+            } finally { proceed.countDown(); access.shutdownAndAwait(10,TimeUnit.SECONDS); binder.shutdownAndAwait(10,TimeUnit.SECONDS); }
+        }
+    }
+    @Test void stampCapacityFailsClosedWithoutEvictingExistingEvidence() throws Exception {
+        var p=principal();
+        try (var f=new Fixture(root,p,false)) {
+            assertTrue(f.bind(OLD)); var evidence=f.access.authenticate("Alice",OLD); assertNotNull(evidence);
+            synchronized(f.monitor) {
+                Object snapshot=f.coordinator.snapshotStamp();
+                for (int i=0;i<9_999;i++) assertNotNull(f.coordinator.credentialStampAfterSnapshot(UUID.randomUUID(),snapshot));
+                assertNull(f.coordinator.credentialStampAfterSnapshot(UUID.randomUUID(),snapshot));
+            }
+            assertTrue(f.access.valid(evidence));
+            // A tracked identity can still rebind; an untracked one cannot displace its stamp.
+            assertTrue(f.bind(NEW));
+            var other=principal(); synchronized(f.monitor) { f.identity.set(other); }
+            var code=f.coordinator.issue(other); assertNotNull(code);
+            assertFalse(get(f.coordinator.bind(code,"Alice",OLD)));
+            assertFalse(Files.exists(root.resolve("website-write.pending")));
         }
     }
 
