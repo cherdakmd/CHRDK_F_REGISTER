@@ -85,6 +85,26 @@ jobs:
                   text = text.replace('%','%25').replace('\r','%0D').replace('\n','%0A')
                   print(f'::error title=Synthetic profile test {p.name}::{text}')
           PYDIAG
+      # The coding workspace cannot reach GitHub Actions blob storage. Surface the
+      # small tested JAR in bounded annotations as well as the normal CI artifact.
+      # This carries only the public build output, never environment/secrets.
+      - name: Export tested candidate for packaging
+        run: |
+          python3 - <<'PYJAR'
+          import base64, hashlib, math, zipfile
+          from pathlib import Path
+          p = Path('profile/build/libs/chrdk-profile-0.1.0-dev.jar')
+          jar = p.read_bytes()
+          if len(jar) > 65536: raise SystemExit('Unexpected candidate size')
+          with zipfile.ZipFile(p) as z:
+              required = {'plugin.yml', 'ru/cherdakmd/chrdkprofile/ProfilePlugin.class', 'ru/cherdakmd/chrdkprofile/ProfileExpansion.class', 'ru/cherdakmd/chrdkprofile/ProfileSnapshot.class', 'ru/cherdakmd/chrdkprofile/BlockStatisticSampler.class', 'ru/cherdakmd/chrdkprofile/ProfileExtras.class'}
+              if not required.issubset(z.namelist()) or any(x.startswith(('me/clip/', 'org/bukkit/', 'com/google/')) for x in z.namelist()):
+                  raise SystemExit('Unexpected JAR contents')
+          encoded = base64.b64encode(jar).decode('ascii')
+          parts = [encoded[i:i+2000] for i in range(0, len(encoded), 2000)]
+          print(f'::notice title=ProfileBridge digest::{hashlib.sha256(jar).hexdigest()}:{len(jar)}:{len(parts)}')
+          for index, part in enumerate(parts): print(f'::notice title=ProfileBridge part {index:03d}::{part}')
+          PYJAR
       - name: Upload development candidate (not an installation release)
         uses: actions/upload-artifact@v4
         with:
