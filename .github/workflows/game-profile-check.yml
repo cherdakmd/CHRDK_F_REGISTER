@@ -36,14 +36,16 @@ jobs:
           gh release download nameless-rc64-update-1.0 --repo "$GITHUB_REPOSITORY" --pattern 'chrdk-core-2.0.26-rc.64-nameless.1.jar' --dir build/profile-probe
           curl --fail --location --retry 3 --max-time 180 https://api.purpurmc.org/v2/purpur/26.3/2658/download -o build/profile-probe/purpur.jar
           echo '54eae68933789d1f984d7ba29fe4b01d  build/profile-probe/purpur.jar' | md5sum -c -
+          curl --fail --location --retry 3 --max-time 180 'https://ci.rkslot.nl/job/Nameless%20Plugin/1331/artifact/paper/target/Nameless-Plugin-Paper-3.4.2.jar' -o build/profile-probe/nameless.jar
+          echo '201666ae965f5a503a4d33045c9ba1a24cbee9483c80888912762de72e90ec99  build/profile-probe/nameless.jar' | sha256sum -c -
           mkdir -p build/profile-probe/classes build/profile-probe/meta
           CP="$(find "$HOME/.gradle/caches/modules-2/files-2.1" -type f -name '*.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar' -print | paste -sd: -):build/dependencies/PlaceholderAPI-2.12.3.jar"
           javac -encoding UTF-8 -cp "$CP" -d build/profile-probe/classes integrations/namelessmc/game-profile/ProfileProbe.java
-          printf 'name: ProfileProbe\nmain: ru.cherdakmd.profileprobe.ProfileProbe\nversion: 1\napi-version: "26.3"\ndepend: [CHRDK_Profile, PlaceholderAPI]\n' > build/profile-probe/meta/plugin.yml
+          printf 'name: ProfileProbe\nmain: ru.cherdakmd.profileprobe.ProfileProbe\nversion: 1\napi-version: "26.3"\ndepend: [CHRDK_Profile, PlaceholderAPI, NamelessMC]\n' > build/profile-probe/meta/plugin.yml
           jar --create --file build/profile-probe/probe.jar -C build/profile-probe/classes . -C build/profile-probe/meta plugin.yml
           python3 integrations/namelessmc/game-profile/purpur_probe.py --accept-eula \
             --server build/profile-probe/purpur.jar --zip build/profile-probe/chrdk-complete-2.0.26-rc.64.zip \
-            --core build/profile-probe/chrdk-core-2.0.26-rc.64-nameless.1.jar --papi build/dependencies/PlaceholderAPI-2.12.3.jar \
+            --core build/profile-probe/chrdk-core-2.0.26-rc.64-nameless.1.jar --papi build/dependencies/PlaceholderAPI-2.12.3.jar --nameless build/profile-probe/nameless.jar \
             --candidate profile/build/libs/chrdk-profile-0.1.0-dev.jar --probe build/profile-probe/probe.jar --log build/profile-probe/server.log
       - name: Include synthetic test diagnostics on failure
         if: failure()
