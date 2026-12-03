@@ -53,4 +53,12 @@ class NamelessCommandGuardTest {
         var failed=new NamelessCommandGuard(p -> false,name -> { throw new IllegalStateException(); },Map::of);
         assertTrue(failed.mayReachNameless("/verify x"));
     }
+    @Test void defaultAndNamespacedVerifyCodesAreMaskedInSupportedLogLines() {
+        String ordinary="Alice issued server command: /verify private-code";
+        String namespaced="Alice issued server command: /nameless:verify private-code";
+        assertFalse(LogMasker.mask(ordinary).contains("private-code"));
+        assertFalse(LogMasker.mask(namespaced).contains("private-code"));
+        assertEquals("Alice issued server command: /hello world", LogMasker.mask("Alice issued server command: /hello world"));
+    }
+
 }

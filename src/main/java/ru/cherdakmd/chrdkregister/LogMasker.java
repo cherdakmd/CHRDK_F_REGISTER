@@ -16,13 +16,13 @@ import java.util.regex.Pattern;
  * {@code <name> issued server command: /login secret} ({@code spigot.yml -> commands.log}). This class
  * installs a log4j2 {@code Filter} through reflection (Paper ships log4j2, but the plugin is compiled only
  * against the API), rewriting the arguments of {@code /login}, {@code /register}, {@code /changepassword} and
- * {@code /2fa} to {@code ********}. When log4j2 is unavailable or the API changes, masking silently
+ * {@code /2fa} and {@code /verify} to {@code ********}. When log4j2 is unavailable or the API changes, masking silently
  * degrades: the plugin keeps working and the logger just records a warning.</p>
  */
 public final class LogMasker {
     private static final String FILTER_NAME = "CHRDK-auth-mask";
     private static final Pattern AUTH_COMMAND = Pattern.compile(
-            "(?iu)(issued server command:\\s*|command:\\s*)?/((?:[a-z0-9_]+:)?(?:login|register|reg|changepassword|changepass|cp|2fa|totp|twofactor|vk|vkontakte|вк))(?=\\s|$)(.*)");
+            "(?iu)(issued server command:\\s*|command:\\s*)?/((?:[a-z0-9_]+:)?(?:login|register|reg|changepassword|changepass|cp|2fa|totp|twofactor|verify|vk|vkontakte|вк))(?=\\s|$)(.*)");
 
     private final Logger logger;
     private Object rootLogger;
@@ -47,8 +47,8 @@ public final class LogMasker {
             addFilter.invoke(loggerInstance, candidate);
             this.rootLogger = loggerInstance;
             this.filter = candidate;
-            logger.info("Command log masking enabled: /login, /register, /changepassword and /2fa "
-                    + "arguments are hidden in the server log.");
+            logger.info("Command log masking enabled: /login, /register, /changepassword, /2fa "
+                    + "and /verify arguments are hidden in the server log.");
         } catch (Throwable throwable) {
             logger.log(Level.FINE, "log4j2 log masking is unavailable on this server", throwable);
             this.filter = null;
