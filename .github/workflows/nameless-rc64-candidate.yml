@@ -79,6 +79,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          trap 'status=$?; if [ "$status" -ne 0 ]; then for f in build/nameless-probe-run.log build/nameless-guard-purpur.log; do if [ -f "$f" ]; then python3 -c "import pathlib,sys; x=pathlib.Path(sys.argv[1]).read_text(errors="replace")[-7000:]; print("::error title=Disposable probe diagnostic::"+x.replace("%","%25").replace("\r","%0D").replace("\n","%0A"))" "$f"; fi; done; fi' EXIT
+          exec > >(tee build/nameless-probe-run.log) 2>&1
           curl --fail --location --retry 3 --max-time 180 \
             https://api.purpurmc.org/v2/purpur/26.3/2658/download -o build/purpur-2658.jar
           echo '54eae68933789d1f984d7ba29fe4b01d  build/purpur-2658.jar' | md5sum -c -
