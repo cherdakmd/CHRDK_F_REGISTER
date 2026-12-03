@@ -118,6 +118,10 @@ public final class ProfileProbe extends JavaPlugin {
         Object guildResult = method(guildStore.getClass(), "transaction", Function.class, Object.class)
                 .invoke(guildStore, createGuild, Boolean.FALSE);
         check(Boolean.TRUE.equals(guildResult), "Failed to populate disposable guild");
+        Object bridge = Bukkit.getPluginManager().getPlugin("ChrdkProfileBridge");
+        Object blockSampler = field(bridge, "blocks");
+        Method sampleBlocks = method(blockSampler.getClass(), "sample", Player.class, long.class);
+        sampleBlocks.invoke(blockSampler, player, System.nanoTime());
         String after = PlaceholderAPI.setPlaceholders(player, "%chrdkprofile_snapshot%");
         check(after.startsWith("{") && after.contains("\"v\":1") && after.contains("\"achievements\":0"), "No actual gameplay projection: " + after);
         check(!after.contains(name) && !after.contains(id.toString()) && !after.contains("password"), "Unexpected private field");
@@ -125,9 +129,9 @@ public final class ProfileProbe extends JavaPlugin {
                 && after.contains("\"playtime_seconds\":3600"), "Missing real Bukkit statistics in synthetic capture: " + after);
         check(after.contains("\"name\":\"North\"") && after.contains("\"role\":\"leader\""), "Guild missing: " + after);
         long start = System.nanoTime();
-        for (int i = 0; i < 30; i++) PlaceholderAPI.setPlaceholders(player, "%chrdkprofile_snapshot%");
+        for (int i = 0; i < 30; i++) sampleBlocks.invoke(blockSampler, player, System.nanoTime());
         long nanos = System.nanoTime() - start;
-        getLogger().info("CHRDK_PROFILE_PROBE_BENCH 30 snapshots total_ms=" + (nanos / 1_000_000.0)
+        getLogger().info("CHRDK_PROFILE_PROBE_BENCH 30 block samples total_ms=" + (nanos / 1_000_000.0)
                 + " avg_ms=" + (nanos / 30_000_000.0) + " (synthetic server, not production capacity)");
 
         // Drive the actual NamelessMC 3.4.2 registered Bukkit player providers with

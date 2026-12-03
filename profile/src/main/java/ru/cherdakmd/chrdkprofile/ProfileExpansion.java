@@ -38,7 +38,7 @@ final class ProfileExpansion extends PlaceholderExpansion {
             var services = Bukkit.getServicesManager();
             var core = services.load(ChrdkRegisterApi.class);
             if (core == null || !core.isAuthenticated(player)) return ProfileSnapshot.UNAVAILABLE;
-            var extras = ProfileExtras.capture(player, core, services.load(RebirthCountProvider.class));
+            var extras = ProfileExtras.capture(player, core, services.load(RebirthCountProvider.class), plugin.blocksMined(player));
             return ProfileSnapshot.build(player.getUniqueId(), services.load(ChrdkRanksApi.class),
                     services.load(ChrdkSkillsApi.class), services.load(ChrdkAchievementsApi.class), extras);
         } catch (RuntimeException | LinkageError e) {

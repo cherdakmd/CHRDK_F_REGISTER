@@ -34,7 +34,7 @@ final class ProfileExtrasTest {
             papi.when(() -> PlaceholderAPI.setPlaceholders(player, "%chrdkguilds_enabled%")).thenReturn("true");
             papi.when(() -> PlaceholderAPI.setPlaceholders(player, "%chrdkguilds_name%")).thenReturn("Гильдия");
             papi.when(() -> PlaceholderAPI.setPlaceholders(player, "%chrdkguilds_rank_id%")).thenReturn("leader");
-            Map<String, Object> data = ProfileExtras.capture(player, core, p -> OptionalInt.of(4));
+            Map<String, Object> data = ProfileExtras.capture(player, core, p -> OptionalInt.of(4), 12L);
             assertEquals(4, data.get("rebirths"));
             assertEquals(3600, data.get("playtime_seconds"));
             assertEquals("keeper", data.get("paid_rank"));
@@ -42,13 +42,15 @@ final class ProfileExtrasTest {
             assertEquals(123, ((Map<?, ?>) data.get("statistics")).get("mob_kills"));
             assertFalse(((Map<?, ?>) data.get("statistics")).containsKey("deaths"));
             // Bukkit's Material registry needs a running server; test the sum separately.
+            assertEquals(12L, data.get("blocks_mined"));
             assertEquals(12L, ProfileExtras.minedBlocks(player, java.util.List.of(Material.STONE)));
             assertFalse(data.containsKey("balance")); assertFalse(data.containsKey("online"));
             when(player.getStatistic(Statistic.MINE_BLOCK, Material.STONE)).thenThrow(new IllegalStateException());
             when(core.rankId("Alice")).thenReturn("private_value");
             papi.when(() -> PlaceholderAPI.setPlaceholders(player, "%chrdkguilds_enabled%")).thenReturn("false");
-            Map<String, Object> missing = ProfileExtras.capture(player, core, p -> OptionalInt.empty());
+            Map<String, Object> missing = ProfileExtras.capture(player, core, p -> OptionalInt.empty(), null);
             assertThrows(IllegalStateException.class, () -> ProfileExtras.minedBlocks(player, java.util.List.of(Material.STONE)));
+            assertFalse(missing.containsKey("blocks_mined"));
             assertFalse(missing.containsKey("rebirths"));
             assertFalse(missing.containsKey("guild"));
             assertFalse(missing.containsKey("paid_rank"));

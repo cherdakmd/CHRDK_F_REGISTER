@@ -25,7 +25,7 @@ final class ProfileExtras {
     private static final Set<String> GUILD_ROLES = Set.of("leader", "officer", "member");
     private ProfileExtras() { }
 
-    static Map<String, Object> capture(Player player, ChrdkRegisterApi core, RebirthCountProvider rebirths) {
+    static Map<String, Object> capture(Player player, ChrdkRegisterApi core, RebirthCountProvider rebirths, Long blocksMined) {
         Map<String, Object> data = new LinkedHashMap<>();
         if (player == null || core == null) return data;
         Map<String, Integer> stats = new LinkedHashMap<>();
@@ -35,13 +35,7 @@ final class ProfileExtras {
                 if (n >= 0) stats.put(item.getKey(), n);
             } catch (RuntimeException | LinkageError ignored) { /* unknown counter */ }
         }
-        // Bukkit stores mined blocks per material. If any lookup fails, omit the
-        // total rather than presenting a partial sum as complete.
-        try {
-            var blocks = java.util.Arrays.stream(Material.values())
-                    .filter(material -> !material.isLegacy() && material.isBlock() && !material.isAir()).toList();
-            data.put("blocks_mined", minedBlocks(player, blocks));
-        } catch (RuntimeException | LinkageError ignored) { /* incomplete tally */ }
+        if (blocksMined != null && blocksMined >= 0) data.put("blocks_mined", blocksMined);
         if (!stats.isEmpty()) data.put("statistics", stats);
         try {
             int ticks = player.getStatistic(Statistic.PLAY_ONE_MINUTE);
