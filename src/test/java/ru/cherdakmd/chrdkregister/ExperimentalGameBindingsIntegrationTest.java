@@ -396,4 +396,20 @@ class ExperimentalGameBindingsIntegrationTest {
         }
     }
 
+    @Test void logoutAllowsFreshLoginWithoutPassWhenPassGateIsDisabled() {
+        try (var f=new Fixture(false,0,false,true,false,false)) {
+            f.access.onPlayerJoin(f.player);
+            f.access.handleLoginCommand(f.player,"secret123");
+            assertTrue(f.access.namelessFreshLoginAllowed(f.player));
+            assertFalse(f.store.hasActivePass("Alice",System.currentTimeMillis()));
+            clearInvocations(f.player);
+            f.access.handleLogoutCommand(f.player);
+            verify(f.player).closeInventory();
+            assertEquals(AccessManager.PlayerStage.NEEDS_LOGIN,f.access.getStage(f.player));
+            assertFalse(f.access.namelessFreshLoginAllowed(f.player));
+            f.access.handleLoginCommand(f.player,"secret123");
+            assertTrue(f.access.namelessFreshLoginAllowed(f.player));
+        }
+    }
+
 }

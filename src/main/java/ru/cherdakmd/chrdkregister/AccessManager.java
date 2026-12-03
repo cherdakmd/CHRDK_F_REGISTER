@@ -2683,7 +2683,7 @@ public final class AccessManager {
         authSource.remove(player.getUniqueId());
         audit.log(AuditLog.SESSION_END, player.getName(), player.getName(), ip,
                 AuditLog.details("reason", "logout"));
-        if (!store.hasActivePass(player.getName(), now)) {
+        if (config.passEnabled() && !store.hasActivePass(player.getName(), now)) {
             sendNoPassPrompt(player, false);
             return true;
         }
