@@ -251,6 +251,10 @@ public final class RegisterPlugin extends JavaPlugin {
         }
 
         getServer().getPluginManager().registerEvents(new PlayerRestrictionListener(accessManager), this);
+        getServer().getPluginManager().registerEvents(new NamelessCommandGuard(
+                accessManager::namelessFreshLoginAllowed,
+                name -> getServer().getCommandMap().getCommand(name),
+                () -> getServer().getCommandAliases()), this);
         serverGuard = new ServerGuard(GuardSettings.parse(getConfig()), this::messages,
                 player -> accessManager != null && accessManager.getStage(player) == AccessManager.PlayerStage.AUTHENTICATED,
                 name -> getServer().getCommandMap().getCommand(name), () -> getServer().getCommandAliases(),

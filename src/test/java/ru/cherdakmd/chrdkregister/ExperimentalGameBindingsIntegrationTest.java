@@ -32,6 +32,9 @@ class ExperimentalGameBindingsIntegrationTest {
         final MockedStatic<io.papermc.paper.registry.RegistryAccess> registryAccess;
         Fixture(boolean totp, int sessionMinutes, boolean restoreSession) { this(totp, sessionMinutes, restoreSession, true, false); }
         Fixture(boolean totp, int sessionMinutes, boolean restoreSession, boolean registered, boolean requiredTotp) {
+            this(totp, sessionMinutes, restoreSession, registered, requiredTotp, true);
+        }
+        Fixture(boolean totp, int sessionMinutes, boolean restoreSession, boolean registered, boolean requiredTotp, boolean installObserver) {
             var yaml=new YamlConfiguration();
             yaml.set("auth.session-minutes",sessionMinutes); yaml.set("auth.dialogs",false);
             yaml.set("totp.required",requiredTotp);
@@ -72,7 +75,7 @@ class ExperimentalGameBindingsIntegrationTest {
             try {
                 access=new AccessManager(plugin,config,store,new DonatePayClient(config),messages,Logger.getAnonymousLogger());
                 game=new ExperimentalGameBindings(store,bindings);
-                access.installExperimentalGameBindings(game);
+                if (installObserver) access.installExperimentalGameBindings(game);
             } catch (RuntimeException | Error error) { registryAccess.close(); bukkit.close(); throw error; }
         }
         @Override public void close() { registryAccess.close(); bukkit.close(); }
@@ -307,4 +310,90 @@ class ExperimentalGameBindingsIntegrationTest {
             assertTrue(f.bindings.resolve("Alice").isEmpty());
         }
     }
+    @Test void namelessFenceRequiresFreshPasswordAndExactLiveConnection() {
+        try (var f=new Fixture(false,0,false,true,false,false)) {
+            f.access.onPlayerJoin(f.player);
+            assertFalse(f.access.namelessFreshLoginAllowed(f.player));
+            f.access.handleLoginCommand(f.player,"secret123");
+            assertTrue(f.access.namelessFreshLoginAllowed(f.player));
+            var other=mock(Player.class);
+            when(other.getName()).thenReturn("Alice"); when(other.getUniqueId()).thenReturn(id);
+            when(other.isOnline()).thenReturn(true);
+            assertFalse(f.access.namelessFreshLoginAllowed(other));
+            assertTrue(f.store.changePassword("Alice","secret123","changed-password"));
+            assertFalse(f.access.namelessFreshLoginAllowed(f.player));
+        }
+    }
+    @Test void namelessFenceDeniesIpRestoreEvenAfterSecondFactor() {
+        try (var f=new Fixture(true,30,true,true,false,false)) {
+            f.access.onPlayerJoin(f.player);
+            assertFalse(f.access.namelessFreshLoginAllowed(f.player));
+            f.access.handleTwoFactorLoginCode(f.player,TotpService.generateCode(SECRET,System.currentTimeMillis()));
+            assertEquals(AccessManager.PlayerStage.AUTHENTICATED,f.access.getStage(f.player));
+            assertFalse(f.access.namelessFreshLoginAllowed(f.player));
+        }
+    }
+    @Test void namelessFenceAllowsPasswordOnlyAfterTotpAndRevokesOnLogout() {
+        try (var f=new Fixture(true,0,false,true,false,false)) {
+            f.access.onPlayerJoin(f.player);
+            f.access.handleLoginCommand(f.player,"secret123");
+            assertFalse(f.access.namelessFreshLoginAllowed(f.player));
+            f.access.handleTwoFactorLoginCode(f.player,TotpService.generateCode(SECRET,System.currentTimeMillis()));
+            assertTrue(f.access.namelessFreshLoginAllowed(f.player));
+            f.access.handleLogoutCommand(f.player);
+            assertFalse(f.access.namelessFreshLoginAllowed(f.player));
+        }
+    }
+    @Test void namelessFenceRetainsFreshPasswordThroughRequiredEnrollment() {
+        try (var f=new Fixture(false,0,false,true,true,false)) {
+            f.access.onPlayerJoin(f.player);
+            f.access.handleLoginCommand(f.player,"secret123");
+            assertFalse(f.access.namelessFreshLoginAllowed(f.player));
+            String secret=f.access.getPendingTotpSecret(id).orElseThrow();
+            f.access.handleTwoFactorConfirmSetup(f.player,TotpService.generateCode(secret,System.currentTimeMillis()));
+            assertTrue(f.access.namelessFreshLoginAllowed(f.player));
+            f.access.onPlayerQuit(f.player);
+            assertFalse(f.access.namelessFreshLoginAllowed(f.player));
+        }
+    }
+    @Test void namelessFenceDoesNotTurnIpSessionEnrollmentIntoPasswordProof() {
+        try (var f=new Fixture(false,30,true,true,true,false)) {
+            f.access.onPlayerJoin(f.player);
+            assertFalse(f.access.namelessFreshLoginAllowed(f.player));
+            String secret=f.access.getPendingTotpSecret(id).orElseThrow();
+            f.access.handleTwoFactorConfirmSetup(f.player,TotpService.generateCode(secret,System.currentTimeMillis()));
+            assertEquals(AccessManager.PlayerStage.AUTHENTICATED,f.access.getStage(f.player));
+            assertFalse(f.access.namelessFreshLoginAllowed(f.player));
+        }
+    }
+
+    @Test void namelessFenceDeniesRestoredIpWithoutTotpAndClearsOnQuit() {
+        try (var f=new Fixture(false,30,true,true,false,false)) {
+            f.access.onPlayerJoin(f.player);
+            assertEquals(AccessManager.PlayerStage.AUTHENTICATED,f.access.getStage(f.player));
+            assertFalse(f.access.namelessFreshLoginAllowed(f.player));
+            f.access.onPlayerQuit(f.player);
+            assertFalse(f.access.namelessFreshLoginAllowed(f.player));
+        }
+    }
+    @Test void namelessFenceAcceptsActualNewRegistrationAfterAdmission() {
+        try (var f=new Fixture(false,0,false,false,false,false)) {
+            f.access.onPlayerJoin(f.player);
+            assertFalse(f.access.namelessFreshLoginAllowed(f.player));
+            f.access.handleRegisterCommand(f.player,"Safe-Secret-9876","Safe-Secret-9876");
+            assertEquals(AccessManager.PlayerStage.AUTHENTICATED,f.access.getStage(f.player));
+            assertTrue(f.access.namelessFreshLoginAllowed(f.player));
+        }
+    }
+    @Test void namelessFenceInvalidatesWhenTwoFactorIsReset() {
+        try (var f=new Fixture(true,0,false,true,false,false)) {
+            f.access.onPlayerJoin(f.player);
+            f.access.handleLoginCommand(f.player,"secret123");
+            f.access.handleTwoFactorLoginCode(f.player,TotpService.generateCode(SECRET,System.currentTimeMillis()));
+            assertTrue(f.access.namelessFreshLoginAllowed(f.player));
+            assertTrue(f.store.disableTotp("Alice"));
+            assertFalse(f.access.namelessFreshLoginAllowed(f.player));
+        }
+    }
+
 }

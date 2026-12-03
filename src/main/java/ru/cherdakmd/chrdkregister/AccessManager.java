@@ -73,6 +73,7 @@ public final class AccessManager {
 
     private final RegisterPlugin plugin;
     private final RegistrationStore store;
+    private final NamelessFreshLogin namelessFreshLogin;
     // Installed only by isolated integration tests; normal startup leaves it null.
     private ExperimentalGameBindings experimentalGameBindings;
     void installExperimentalGameBindings(ExperimentalGameBindings observer) {
@@ -159,6 +160,7 @@ public final class AccessManager {
         this.config = config;
         this.messages = messages;
         this.store = store;
+        this.namelessFreshLogin = new NamelessFreshLogin(store);
         this.donatePay = donatePay;
         this.logger = logger;
         donationPulses.put(donatePay.key(), new ProviderPulse(donatePay));
@@ -504,6 +506,7 @@ public final class AccessManager {
 
     public synchronized void shutdown() {
         if (experimentalGameBindings != null) experimentalGameBindings.close();
+        namelessFreshLogin.clearAll();
         stopTasks();
         long now = System.currentTimeMillis();
         for (UUID uuid : authenticatedPlayers) {
@@ -591,8 +594,31 @@ public final class AccessManager {
     }
 
     private boolean removeAuthentication(UUID uuid) {
+        namelessFreshLogin.clearUuid(uuid, null);
         if (plugin.rewardBoosts() != null) plugin.rewardBoosts().pause(uuid);
         return authenticatedPlayers.remove(uuid);
+    }
+
+    // Enrollment may follow a password just entered on this connection. Preserve only
+    // that pending proof, never an already completed proof or an IP-restored step.
+    private boolean removeAuthenticationForEnrollment(Player player) {
+        UUID uuid = player.getUniqueId();
+        namelessFreshLogin.clearUuid(uuid, player);
+        if (plugin.rewardBoosts() != null) plugin.rewardBoosts().pause(uuid);
+        return authenticatedPlayers.remove(uuid);
+    }
+
+    boolean namelessFreshLoginAllowed(Player player) {
+        if (player == null) return false;
+        synchronized (store) {
+            String name = player.getName();
+            PluginConfig current = config;
+            boolean admitted = authenticatedPlayers.contains(player.getUniqueId())
+                    && (!current.passEnabled() || store.hasActivePass(name, System.currentTimeMillis()))
+                    && store.isRegistered(name)
+                    && !TotpAccessPolicy.enrollment(current.totpEnabled(), current.totpRequired(), store.isTotpEnabled(name));
+            return namelessFreshLogin.allowed(player, admitted);
+        }
     }
 
     public PlayerStage getStage(UUID uuid, String playerName, long nowMillis) {
@@ -772,6 +798,7 @@ public final class AccessManager {
 
 
     public void onPlayerQuit(Player player) {
+        namelessFreshLogin.clear(player);
         if (experimentalGameBindings != null) experimentalGameBindings.disconnect(player);
         UUID uuid = player.getUniqueId();
         rankJoinAnnounced.remove(uuid);
@@ -838,11 +865,12 @@ public final class AccessManager {
         boolean welcomeEligible = store.isTrialEligible(player.getName(), player.getUniqueId());
         int welcomeDays = 0;
         boolean registered;
-        if (experimentalGameBindings == null) {
+        synchronized (store) {
             registered = store.registerPassword(player.getName(), player.getUniqueId(), password, ip, now, welcomeDays);
-        } else synchronized (store) {
-            registered = store.registerPassword(player.getName(), player.getUniqueId(), password, ip, now, welcomeDays);
-            if (registered) experimentalGameBindings.passwordVerified(player);
+            if (registered) {
+                namelessFreshLogin.passwordVerified(player);
+                if (experimentalGameBindings != null) experimentalGameBindings.passwordVerified(player);
+            }
         }
         if (!registered) {
             messages.send(player, "register.failed");
@@ -938,11 +966,12 @@ public final class AccessManager {
         }
 
         boolean passwordCorrect;
-        if (experimentalGameBindings == null) {
+        synchronized (store) {
             passwordCorrect = store.verifyPassword(player.getName(), password);
-        } else synchronized (store) {
-            passwordCorrect = store.verifyPassword(player.getName(), password);
-            if (passwordCorrect) experimentalGameBindings.passwordVerified(player);
+            if (passwordCorrect) {
+                namelessFreshLogin.passwordVerified(player);
+                if (experimentalGameBindings != null) experimentalGameBindings.passwordVerified(player);
+            }
         }
         if (passwordCorrect) {
             throttle.registerSuccess(player.getName(), getPlayerIp(player));
@@ -1362,9 +1391,15 @@ public final class AccessManager {
             return true;
         }
 
-        boolean enabled = stage == PlayerStage.NEEDS_2FA_SETUP && experimentalGameBindings != null
-                ? experimentalGameBindings.enableRequiredTotp(player, pendingSecret, matchedStep.getAsLong(), now)
-                : store.enableTotp(player.getName(), pendingSecret, matchedStep.getAsLong(), now);
+        boolean enabled;
+        synchronized (store) {
+            boolean pendingPassword = stage == PlayerStage.NEEDS_2FA_SETUP
+                    && namelessFreshLogin.pendingBeforeEnrollment(player);
+            enabled = stage == PlayerStage.NEEDS_2FA_SETUP && experimentalGameBindings != null
+                    ? experimentalGameBindings.enableRequiredTotp(player, pendingSecret, matchedStep.getAsLong(), now)
+                    : store.enableTotp(player.getName(), pendingSecret, matchedStep.getAsLong(), now);
+            if (enabled) namelessFreshLogin.enrollmentSucceeded(player, pendingPassword);
+        }
         if (!enabled) {
             messages.send(player, "two-factor.confirm.failed");
             return true;
@@ -1821,6 +1856,7 @@ public final class AccessManager {
         // Карта с QR больше не нужна: секрет привязан, картинка на ней уже «закрыта».
         clearTotpQrMaps(player);
         authenticatedPlayers.add(uuid);
+        namelessFreshLogin.completed(player);
         if (experimentalGameBindings != null) {
             experimentalGameBindings.completed(player);
         }
@@ -2215,7 +2251,7 @@ public final class AccessManager {
     public void beginForcedEnrollment(Player player, String introKey) {
         if (player == null || !player.isOnline()) return;
         UUID uuid = player.getUniqueId();
-        removeAuthentication(uuid);
+        removeAuthenticationForEnrollment(player);
         passwordVerifiedPlayers.add(uuid);
         freezeLocations.putIfAbsent(uuid, player.getLocation().clone());
         lastChatReminderAt.put(uuid, System.currentTimeMillis());
