@@ -1,5 +1,5 @@
 <?php
-/** Public releases only. This module has no GitHub token, writes no forum posts and never reads credentials. */
+/** Fetches public releases without a GitHub token. This class does not write forum posts. */
 final class ChrdkReleaseFeed {
     private const SOURCE = 'https://api.github.com/repos/cherdakmd/CHRDK_F_REGISTER/releases?per_page=30';
     private const TAG_URL = 'https://github.com/cherdakmd/CHRDK_F_REGISTER/releases/tag/';

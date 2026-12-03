@@ -1,7 +1,7 @@
 <?php
 class ChrdkReleases_Module extends Module {
     public function __construct() {
-        parent::__construct($this, 'ChrdkReleases', 'CHRDK', '0.1.1', '2.2.5');
+        parent::__construct($this, 'ChrdkReleases', 'CHRDK', '0.2.0', '2.2.5');
     }
     public function onInstall() {}
     public function onUninstall() {}
