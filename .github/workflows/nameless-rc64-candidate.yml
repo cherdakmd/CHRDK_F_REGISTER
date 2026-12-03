@@ -100,6 +100,17 @@ jobs:
             --core-jar build/nameless-rc64-candidate/build/libs/chrdk-core-2.0.26-rc.64-nameless.1-candidate.jar \
             --nameless-jar build/nameless-paper-3.4.2.jar --probe-jar build/nameless-guard-probe.jar \
             --log build/nameless-guard-purpur.log
+      - name: Report disposable server diagnostics
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          for path in (Path('build/nameless-probe-run.log'), Path('build/nameless-guard-purpur.log')):
+              if path.exists():
+                  text=path.read_text(errors='replace')[-10000:]
+                  text=text.replace('%','%25').replace('\r','%0D').replace('\n','%0A')
+                  print(f'::error title=Isolated test {path.name}::{text}')
+          PY
       - name: Upload candidate and test results (not for installation)
         uses: actions/upload-artifact@v4
         with:
