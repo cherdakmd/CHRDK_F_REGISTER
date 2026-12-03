@@ -15,10 +15,6 @@
             <span class="chrdk-eyebrow"><span class="chrdk-dot" aria-hidden="true"></span> MINECRAFT · СООБЩЕСТВО</span>
             <h1 id="chrdk-hero-title">Твой мир.<br><span>Твои люди.</span></h1>
             <p>Строй, исследуй и находи своих на Чердаке.</p>
-            <div class="chrdk-actions">
-                {if isset($NAV_LINKS.forum.link)}<a class="chrdk-button chrdk-button-primary" href="{$NAV_LINKS.forum.link|escape:'html'}">Открыть форум <span aria-hidden="true">↗</span></a>{/if}
-                <a class="chrdk-button chrdk-button-secondary" href="#chrdk-updates">Последние новости <span aria-hidden="true">↓</span></a>
-            </div>
             <div class="chrdk-address"><span>АДРЕС СЕРВЕРА</span><button class="chrdk-copy-address" type="button" aria-label="Скопировать адрес сервера mc.chrdk.space"><code>mc.chrdk.space</code><span aria-hidden="true">КОПИРОВАТЬ ↗</span></button></div>
             <span class="chrdk-copy-status" role="status" aria-live="polite"></span>
         </div>

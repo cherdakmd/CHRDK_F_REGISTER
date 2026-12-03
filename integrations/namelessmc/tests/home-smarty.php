@@ -39,6 +39,7 @@ foreach (['Твой мир.', 'mc.chrdk.space', 'chrdk-copy-address', 'Пост 
     if (!str_contains($html, $expected)) throw new RuntimeException('Missing: ' . $expected);
 }
 if (substr_count($html, 'Новости GitHub') !== 1) throw new RuntimeException('Widget rendered more than once');
+if (str_contains($html, 'Открыть форум') || str_contains($html, 'Последние новости')) throw new RuntimeException('Hero buttons should be removed');
 if (str_contains($html, 'mc.chrdk.space:25574')) throw new RuntimeException('Port should not be displayed');
 $smarty->assign('HOME_TYPE', 'custom');
 $smarty->assign('CUSTOM_HOME_CONTENT', '<p>Собственное содержание</p>');
