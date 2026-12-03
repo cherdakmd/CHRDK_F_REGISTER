@@ -79,7 +79,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          trap 'status=$?; if [ "$status" -ne 0 ]; then for f in build/nameless-probe-run.log build/nameless-guard-purpur.log; do if [ -f "$f" ]; then python3 -c "import pathlib,sys; x=pathlib.Path(sys.argv[1]).read_text(errors="replace")[-7000:]; print("::error title=Disposable probe diagnostic::"+x.replace("%","%25").replace("\r","%0D").replace("\n","%0A"))" "$f"; fi; done; fi' EXIT
           exec > >(tee build/nameless-probe-run.log) 2>&1
           curl --fail --location --retry 3 --max-time 180 \
             https://api.purpurmc.org/v2/purpur/26.3/2658/download -o build/purpur-2658.jar
@@ -87,7 +86,7 @@ jobs:
           curl --fail --location --retry 3 --max-time 180 \
             'https://ci.rkslot.nl/job/Nameless%20Plugin/1331/artifact/paper/target/Nameless-Plugin-Paper-3.4.2.jar' \
             -o build/nameless-paper-3.4.2.jar
-          sha256sum build/nameless-paper-3.4.2.jar
+          echo '201666ae965f5a503a4d33045c9ba1a24cbee9483c80888912762de72e90ec99  build/nameless-paper-3.4.2.jar' | sha256sum -c -
           mkdir -p build/nameless-probe-classes build/nameless-probe-meta
           CP=$(find "$HOME/.gradle/caches/modules-2/files-2.1" -type f -name '*.jar' \
             ! -name '*-sources.jar' ! -name '*-javadoc.jar' -print | paste -sd: -)

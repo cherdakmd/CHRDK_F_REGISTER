@@ -6,6 +6,7 @@ loopback only and is deleted on exit. This is not a live-server or end-to-end te
 """
 from __future__ import annotations
 import argparse
+import re
 from pathlib import Path
 import shutil
 import sys
@@ -31,8 +32,8 @@ def main() -> None:
     if any(not p.is_file() or p.is_symlink() for p in inputs): parser.error('Expected regular JAR files')
     with zipfile.ZipFile(args.nameless_jar) as nameless:
         desc=nameless.read('plugin.yml').decode('utf-8')
-        if 'name: NamelessMC' not in desc or 'version: 3.4.2' not in desc:
-            raise ValueError('Unexpected Nameless plugin version')
+        if not re.search(r'(?m)^name:\s*[\'"]?NamelessMC[\'"]?\s*$', desc) or not re.search(r'(?m)^version:\s*[\'"]?3\.4\.2[\'"]?\s*$', desc):
+            raise ValueError('Unexpected Nameless plugin descriptor: ' + repr(desc[:1000]))
         main=nameless.read('main.yaml').decode('utf-8')
         commands=nameless.read('commands.yaml').decode('utf-8')
     if main.count('url: ""')!=1 or commands.count("verify: 'verify'")!=1 or commands.count("register: 'register'")!=1:
