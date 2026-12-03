@@ -10,7 +10,7 @@ class DB {
 abstract class Module { public function __construct(...$args) {} }
 require_once __DIR__ . '/../modules/ChrdkProfile/module.php';
 $db = DB::getInstance()->getPDO();
-$db->exec('CREATE TABLE nl2_placeholders_settings (server_id INT NOT NULL, name VARCHAR(186) NOT NULL, friendly_name VARCHAR(256) NULL, show_on_profile BOOLEAN NOT NULL DEFAULT 1, show_on_forum BOOLEAN NOT NULL DEFAULT 1, leaderboard BOOLEAN NOT NULL DEFAULT 0, leaderboard_title VARCHAR(36) NULL, leaderboard_sort VARCHAR(4) NOT NULL DEFAULT 'DESC', `order` INT NULL, PRIMARY KEY(server_id,name)) ENGINE=InnoDB');
+$db->exec("CREATE TABLE nl2_placeholders_settings (server_id INT NOT NULL, name VARCHAR(186) NOT NULL, friendly_name VARCHAR(256) NULL, show_on_profile BOOLEAN NOT NULL DEFAULT 1, show_on_forum BOOLEAN NOT NULL DEFAULT 1, leaderboard BOOLEAN NOT NULL DEFAULT 0, leaderboard_title VARCHAR(36) NULL, leaderboard_sort VARCHAR(4) NOT NULL DEFAULT 'DESC', `order` INT NULL, PRIMARY KEY(server_id,name)) ENGINE=InnoDB");
 $db->exec("INSERT INTO nl2_placeholders_settings (server_id,name) VALUES (1,'unrelated')");
 $module = new ChrdkProfile_Module(); $module->onInstall();
 $row = $db->query("SELECT show_on_profile,show_on_forum,leaderboard FROM nl2_placeholders_settings WHERE server_id=1 AND name='chrdkprofile_snapshot'")->fetch(PDO::FETCH_NUM);
