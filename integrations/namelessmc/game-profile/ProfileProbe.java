@@ -59,7 +59,7 @@ public final class ProfileProbe extends JavaPlugin {
                 break;
             }
         }
-        check(counter != null, "Cannot construct disposable real statistics counter");
+        check(counter != null, "Cannot construct disposable real statistics counter: " + java.util.Arrays.toString(counterClass.getDeclaredConstructors()));
         Object actualCounter = counter;
         Class<?> craftStatistic = Class.forName("org.bukkit.craftbukkit.CraftStatistic");
         Class<?> serverPlayer = Class.forName("net.minecraft.server.level.ServerPlayer");
