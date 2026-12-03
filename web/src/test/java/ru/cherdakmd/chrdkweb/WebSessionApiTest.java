@@ -49,4 +49,20 @@ class WebSessionApiTest {
             assertNull(sessions.authenticate(issued.sessionToken(),p -> true));
         }
     }
+    @Test void temporaryIoFailureReturns503WithoutClearingOrRevokingCookie() {
+        try (var sessions=new WebSessions(3,3)) {
+            var principal=new WebSessions.Principal(UUID.randomUUID(),"Alice",1,UUID.randomUUID());
+            var busy=new java.util.concurrent.atomic.AtomicBoolean(true);
+            var issued=sessions.issueBound(principal,Duration.ofHours(1),p -> {
+                if (busy.get()) throw new java.io.UncheckedIOException(new java.io.IOException("private diagnostic"));
+                return true;
+            });
+            var api=new WebSessionApi(new WebOriginPolicy(ORIGIN),sessions,p -> true);
+            var failure=api.post(false,req(issued,null));
+            assertEquals(503,failure.status()); assertNull(failure.setCookie());
+            assertEquals("{\"ok\":false}",failure.json()); assertFalse(failure.json().contains("private diagnostic"));
+            busy.set(false); assertEquals(200,api.post(false,req(issued,null)).status());
+        }
+    }
+
 }
