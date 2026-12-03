@@ -125,6 +125,7 @@ sourceSets {
             include 'ru/cherdakmd/chrdkweb/SeparateWebsiteBindingApi.java'
             include 'ru/cherdakmd/chrdkweb/SeparateWebsiteBindingApiTest.java'
             include 'ru/cherdakmd/chrdkweb/LocalCoreWebRuntimeIntegrationTest.java'
+            include 'ru/cherdakmd/chrdkweb/LocalWebStoreContentionIntegrationTest.java'
             include 'ru/cherdakmd/chrdkweb/OfflineCommunityIdentityIntegrationTest.java'
             include 'ru/cherdakmd/chrdkweb/ProxyCoreHttpsIntegrationTest.java'
             include 'ru/cherdakmd/chrdkregister/LocalCoreFixture.java'
