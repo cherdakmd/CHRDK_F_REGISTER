@@ -1,0 +1,82 @@
+name: RC64 Nameless guard candidate (not a release)
+on:
+  push:
+    branches: ['arena/**']
+    paths:
+      - 'integrations/namelessmc/prepare_rc64_candidate.py'
+      - 'src/test/java/ru/cherdakmd/chrdkregister/NamelessAuthenticationIntegrationTest.java'
+      - '.github/workflows/nameless-rc64-candidate.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Materialize the exact released base and the narrowly patched candidate
+        run: |
+          set -euo pipefail
+          python3 integrations/namelessmc/prepare_rc64_candidate.py build/nameless-rc64-base
+          python3 integrations/namelessmc/prepare_rc64_candidate.py build/nameless-rc64-candidate --patched
+      - name: Compile the original RC64 Core
+        working-directory: build/nameless-rc64-base
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/prepare_papi.py
+          ./gradlew --no-daemon --no-configuration-cache -Pplugin_version=2.0.26-rc.64 \
+            -Pchrdk.papiJar=build/dependencies/PlaceholderAPI-2.12.3.jar :jar
+      - name: Build and test only the targeted RC64 candidate
+        working-directory: build/nameless-rc64-candidate
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/prepare_papi.py
+          ./gradlew --no-daemon --no-configuration-cache -Pplugin_version=2.0.26-rc.64-nameless.1-candidate \
+            -Pchrdk.papiJar=build/dependencies/PlaceholderAPI-2.12.3.jar \
+            :test --tests 'ru.cherdakmd.chrdkregister.NamelessAuthenticationIntegrationTest' \
+            --tests 'ru.cherdakmd.chrdkregister.NamelessCommandGuardTest' \
+            --tests 'ru.cherdakmd.chrdkregister.NamelessFreshLoginTest' \
+            --tests 'ru.cherdakmd.chrdkregister.ExperimentalGameBindingsIntegrationTest' \
+            --tests 'ru.cherdakmd.chrdkregister.RegisterPluginTest' \
+            --tests 'ru.cherdakmd.chrdkregister.RegistrationCommandAccessTest' :jar
+      - name: Verify rebuilt base against the published release manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p build/released-rc64-manifest
+          gh release download complete-2.0.26-rc.64 --repo "$GITHUB_REPOSITORY" \
+            --pattern manifest.json --dir build/released-rc64-manifest
+          echo '31f53bb42a466dd20ff59cbff852f35fbd99c93d51c95978287501bc85080f49  build/released-rc64-manifest/manifest.json' | sha256sum -c -
+          python3 - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          manifest=json.loads(Path('build/released-rc64-manifest/manifest.json').read_text())
+          jar=Path('build/nameless-rc64-base/build/libs/chrdk-core-2.0.26-rc.64.jar')
+          expected=manifest['plugins'][jar.name]
+          actual=hashlib.sha256(jar.read_bytes()).hexdigest()
+          print('Published RC64 Core SHA-256:',expected)
+          print('Rebuilt RC64 Core SHA-256:  ',actual)
+          if actual!=expected:
+              raise SystemExit('Rebuilt base differs from release; candidate must not be distributed.')
+          candidate=Path('build/nameless-rc64-candidate/build/libs/chrdk-core-2.0.26-rc.64-nameless.1-candidate.jar')
+          print('Candidate SHA-256:',hashlib.sha256(candidate.read_bytes()).hexdigest())
+          PY
+      - name: Upload candidate and test results (not for installation)
+        uses: actions/upload-artifact@v4
+        with:
+          name: RC64-Nameless-guard-candidate-NOT-RELEASE
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            build/nameless-rc64-candidate/build/libs/chrdk-core-2.0.26-rc.64-nameless.1-candidate.jar
+            build/nameless-rc64-candidate/nameless-candidate-source.json
+            build/nameless-rc64-candidate/build/test-results/test/*.xml
