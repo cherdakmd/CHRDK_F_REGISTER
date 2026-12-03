@@ -34,12 +34,12 @@ class NamelessCommandGuardTest {
         assertFalse(guard.mayReachNameless("/register password password"));
         assertFalse(guard.mayReachNameless("/unknown"));
         Player player=mock(Player.class);
-        var denied=new PlayerCommandPreprocessEvent(player,"/verify SECRET");
+        var denied=new PlayerCommandPreprocessEvent(player,"/verify SECRET",new java.util.HashSet<>());
         guard.onCommand(denied); assertTrue(denied.isCancelled());
-        var coreRegister=new PlayerCommandPreprocessEvent(player,"/register password password");
+        var coreRegister=new PlayerCommandPreprocessEvent(player,"/register password password",new java.util.HashSet<>());
         guard.onCommand(coreRegister); assertFalse(coreRegister.isCancelled());
         var allowedGuard=new NamelessCommandGuard(p -> true,registry::get,() -> aliases);
-        var allowed=new PlayerCommandPreprocessEvent(player,"/verify SECRET");
+        var allowed=new PlayerCommandPreprocessEvent(player,"/verify SECRET",new java.util.HashSet<>());
         allowedGuard.onCommand(allowed); assertFalse(allowed.isCancelled());
     }
     @Test void uncertainAliasAndResolutionFailureFailClosed() {
