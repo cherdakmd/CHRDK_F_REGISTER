@@ -53,9 +53,9 @@ public final class ProfileProbe extends JavaPlugin {
         Object counter = null;
         for (var constructor : counterClass.getDeclaredConstructors()) {
             Class<?>[] types = constructor.getParameterTypes();
-            if (types.length == 2 && types[0].isInstance(minecraftServer) && types[1] == java.io.File.class) {
+            if (types.length == 2 && types[0].isInstance(minecraftServer) && types[1] == java.nio.file.Path.class) {
                 constructor.setAccessible(true);
-                counter = constructor.newInstance(minecraftServer, new java.io.File(getDataFolder(), "synthetic-stats.json"));
+                counter = constructor.newInstance(minecraftServer, getDataFolder().toPath().resolve("synthetic-stats.json"));
                 break;
             }
         }
