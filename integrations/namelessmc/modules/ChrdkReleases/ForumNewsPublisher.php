@@ -65,8 +65,13 @@ final class ChrdkForumNewsPublisher {
             $q->execute([$forumId]); $forum = $q->fetch(PDO::FETCH_ASSOC);
             $q = $db->prepare('SELECT username FROM nl2_users WHERE id = ? FOR UPDATE');
             $q->execute([$userId]); $user = $q->fetch(PDO::FETCH_ASSOC);
-            if (!$forum || $forum['forum_type'] !== 'forum' || (int) $forum['redirect_forum'] !== 0 || !$user || $user['username'] !== $username) throw new RuntimeException('Forum or author configuration is invalid');
+            if (!$forum || $forum['forum_type'] !== 'forum' || (int) $forum['redirect_forum'] !== 0 || !$user || !is_string($user['username']) || $user['username'] === '') throw new RuntimeException('Forum or author configuration is invalid');
             if ($state['cutoff'] === null) {
+                // At initial binding the admin's name must match the account. Later,
+                // Nameless may rename that same account after Minecraft verification.
+                // The persisted ID, forum ID and original configuration token remain
+                // fixed; forum posts are authored by ID, not by the old username.
+                if ($user['username'] !== $username) throw new RuntimeException('Forum or author configuration is invalid');
                 $q = $db->prepare('INSERT INTO nl2_chrdk_news_items (release_id, topic_id) VALUES (?, NULL)');
                 foreach ($releases as $release) $q->execute([$release['id']]);
                 $q = $db->prepare('UPDATE nl2_chrdk_news_state SET cutoff = ?, forum_id = ?, user_id = ?, username = ? WHERE id = 1');

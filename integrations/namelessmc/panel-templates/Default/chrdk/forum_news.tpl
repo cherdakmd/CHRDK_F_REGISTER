@@ -15,7 +15,7 @@
             {foreach from=$CHRDK_NEWS_FORUMS item=forum}<option value="{$forum.id}"{if $forum.id == $CHRDK_NEWS_FORUM} selected{/if}>{$forum.title|escape:'html'}</option>{/foreach}
         </select>
     </div>
-    <p>Автор при включении: <strong>{$CHRDK_NEWS_AUTHOR|escape:'html'}</strong>. После первой проверки смена автора и раздела требует отдельного переноса.</p>
+    <p>Автор публикаций: <strong>{$CHRDK_NEWS_AUTHOR|escape:'html'}</strong>. После первой проверки смена аккаунта автора и раздела требует отдельного переноса. Переименование того же аккаунта допускается.</p>
     <div class="form-group form-check">
         <input type="checkbox" class="form-check-input" id="chrdk-enabled" name="chrdk_enabled" value="1"{if $CHRDK_NEWS_ENABLED} checked{/if}>
         <label class="form-check-label" for="chrdk-enabled">Включить автопубликацию</label>

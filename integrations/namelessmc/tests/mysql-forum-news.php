@@ -20,6 +20,8 @@ $baseline = 1781520000;
 $old = releaseNews(1, 'old', $baseline - 60);
 $sameSecond = releaseNews(2, 'same-second', $baseline);
 $initial = json_encode([$old, $sameSecond], JSON_THROW_ON_ERROR);
+try { ChrdkForumNewsPublisher::publish($db, 12, 7, 'wrongname', $baseline, $initial); throw new RuntimeException('bad initial username accepted'); }
+catch (RuntimeException $e) { if ($e->getMessage() !== 'Forum or author configuration is invalid') throw $e; }
 checkNews(ChrdkForumNewsPublisher::publish($db, 12, 7, 'dedworkshop', $baseline, $initial) === [], 'initial scan published history');
 checkNews(ChrdkForumNewsPublisher::publish($db, 12, 7, 'dedworkshop', $baseline + 10, $initial) === [], 'baseline repeated');
 $new = releaseNews(3, 'v1-rc.1', $baseline + 3, true);
@@ -30,11 +32,23 @@ checkNews(ChrdkForumNewsPublisher::publish($db, 12, 7, 'dedworkshop', $baseline 
 $content = $db->query('SELECT post_content FROM nl2_posts')->fetchColumn();
 checkNews(str_contains($content, '&lt;script&gt;') && !str_contains($content, '<script>') && str_contains($content, 'Предварительная версия (RC)'), 'post escaping or RC label');
 checkNews((int) $db->query('SELECT last_topic_posted FROM nl2_forums WHERE id = 12')->fetchColumn() === $ids[0], 'forum latest topic');
-try { ChrdkForumNewsPublisher::publish($db, 12, 7, 'wrongname', $baseline + 20, $future); throw new RuntimeException('wrong author accepted'); } catch (RuntimeException $e) { if ($e->getMessage() !== 'Forum or author configuration is invalid') throw $e; }
+try { ChrdkForumNewsPublisher::publish($db, 12, 7, 'wrongname', $baseline + 20, $future); throw new RuntimeException('wrong author accepted'); } catch (RuntimeException $e) { if ($e->getMessage() !== 'Publisher destination changed; explicit migration required') throw $e; }
 $db->exec("CREATE TRIGGER test_post_fail BEFORE INSERT ON nl2_posts FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'forced failure'");
 $second = json_encode([releaseNews(4, 'stable-2', $baseline + 30)], JSON_THROW_ON_ERROR);
 try { ChrdkForumNewsPublisher::publish($db, 12, 7, 'dedworkshop', $baseline + 40, $second); throw new RuntimeException('expected failure'); } catch (PDOException $e) {}
 checkNews(countNews($db, 'nl2_topics') === 1 && countNews($db, 'nl2_posts') === 1 && countNews($db, 'nl2_chrdk_news_items') === 3, 'failed publication did not roll back');
 $db->exec('DROP TRIGGER test_post_fail');
 checkNews(count(ChrdkForumNewsPublisher::publish($db, 12, 7, 'dedworkshop', $baseline + 50, $second)) === 1, 'retry failed');
-echo "Forum writer: baseline, RC, deduplication, escaping, rollback and retry passed on disposable MySQL\n";
+// Minecraft verification can rename the same Nameless user; the original fixed
+// settings/state token is preserved while the actual author remains user ID 7.
+$db->exec("UPDATE nl2_users SET username = 'kalinin_play' WHERE id = 7");
+$renamed = json_encode([releaseNews(99, 'stable-after-rename', $baseline + 60)], JSON_THROW_ON_ERROR);
+$renamedIds = ChrdkForumNewsPublisher::publish($db, 12, 7, 'dedworkshop', $baseline + 70, $renamed);
+checkNews(count($renamedIds) === 1, 'same author ID after rename must publish');
+checkNews((int) $db->query('SELECT topic_creator FROM nl2_topics WHERE id = ' . (int)$renamedIds[0])->fetchColumn() === 7, 'wrong author ID after rename');
+checkNews($db->query('SELECT username FROM nl2_chrdk_news_state WHERE id = 1')->fetchColumn() === 'dedworkshop', 'binding token must stay unchanged');
+checkNews(ChrdkForumNewsPublisher::publish($db, 12, 7, 'dedworkshop', $baseline + 80, $renamed) === [], 'rename must not duplicate release');
+try { ChrdkForumNewsPublisher::publish($db, 12, 8, 'dedworkshop', $baseline + 80, $renamed); throw new RuntimeException('other account accepted'); }
+catch (RuntimeException $e) { if ($e->getMessage() !== 'Forum or author configuration is invalid') throw $e; }
+$db->exec("UPDATE nl2_users SET username = 'dedworkshop' WHERE id = 7");
+echo "Forum writer: baseline, RC, deduplication, author rename, escaping, rollback and retry passed on disposable MySQL\n";

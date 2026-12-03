@@ -41,8 +41,14 @@ if (Input::exists()) {
                     if ($sql === false) throw new RuntimeException('Файл схемы отсутствует.');
                     foreach (explode(';', $sql) as $statement) if (trim($statement) !== '') $pdo->exec($statement);
                     $state = $pdo->query('SELECT cutoff, forum_id, user_id, username FROM nl2_chrdk_news_state WHERE id = 1')->fetch(PDO::FETCH_ASSOC);
-                    if ($state && $state['cutoff'] !== null && ((int) $state['forum_id'] !== (int) $fid || (int) $state['user_id'] !== $uid || $state['username'] !== $username)) {
-                        throw new RuntimeException('Публикация уже привязана к другому разделу или автору. Изменение требует отдельного переноса.');
+                    if ($state && $state['cutoff'] !== null) {
+                        if ((int) $state['forum_id'] !== (int) $fid || (int) $state['user_id'] !== $uid) {
+                            throw new RuntimeException('Публикация уже привязана к другому разделу или автору. Изменение требует отдельного переноса.');
+                        }
+                        // Preserve the original fixed binding token after a rename.
+                        // The actual author is still the same Nameless user ID.
+                        $username = (string) $state['username'];
+                        if ($username === '') throw new RuntimeException('Некорректное состояние автора автоновостей.');
                     }
                     $newsConfig = ['enabled' => true, 'forum_id' => (int) $fid, 'user_id' => $uid, 'username' => $username];
                     Settings::set('forum_news_config', json_encode($newsConfig, JSON_THROW_ON_ERROR), 'ChrdkReleases');
@@ -65,10 +71,21 @@ if (Util::isModuleEnabled('Forum')) {
 $newsCache = new Cache(['name' => 'chrdk_forum_news_runner', 'extension' => '.cache', 'path' => ROOT_PATH . '/cache/']);
 $newsCache->setCache('chrdk_forum_news_runner');
 $last = $newsCache->retrieve('last');
+$newsAuthor = (string) ($newsConfig['username'] ?? $user->data()->username);
+if (isset($newsConfig['user_id']) && is_int($newsConfig['user_id']) && $newsConfig['user_id'] > 0) {
+    try {
+        $q = DB::getInstance()->getPDO()->prepare('SELECT username FROM nl2_users WHERE id = ?');
+        $q->execute([$newsConfig['user_id']]);
+        $currentAuthor = $q->fetchColumn();
+        if (is_string($currentAuthor) && $currentAuthor !== '') $newsAuthor = $currentAuthor;
+    } catch (Throwable $e) {
+        // Keep the last configured label when the database is temporarily unavailable.
+    }
+}
 $smarty->assign([
     'CHRDK_NEWS_ENABLED' => ($newsConfig['enabled'] ?? null) === true,
     'CHRDK_NEWS_FORUM' => (int) ($newsConfig['forum_id'] ?? 0),
-    'CHRDK_NEWS_AUTHOR' => (string) ($newsConfig['username'] ?? $user->data()->username),
+    'CHRDK_NEWS_AUTHOR' => $newsAuthor,
     'CHRDK_NEWS_FORUMS' => $forums,
     'CHRDK_NEWS_LAST' => is_array($last) ? $last : null,
     'SETTINGS_TEMPLATE' => 'chrdk/forum_news.tpl',

@@ -20,7 +20,7 @@ class Token { public static bool $valid = true; public static function check(): 
 class Input { public static function exists(): bool { return count($_POST) > 0; } }
 class Util { public static function isModuleEnabled(string $name): bool { return true; } }
 class Cache { public function __construct($a) {} public function setCache($n): self { return $this; } public function retrieve($k) { return null; } public function store($k, $v): self { return $this; } }
-class User { public function hasPermission($p): bool { return true; } public function data(): object { return (object)['id'=>7, 'username'=>'dedworkshop']; } }
+class User { public static int $id = 7; public static string $name = 'dedworkshop'; public function hasPermission($p): bool { return true; } public function data(): object { return (object)['id'=>self::$id, 'username'=>self::$name]; } }
 class Language { public function get($file, $key): string { return 'invalid token'; } }
 class SmartyDouble { public array $values = []; public function assign(array $a): void { $this->values = $a; } }
 $user = new User(); $language = new Language(); $smarty = new SmartyDouble();
@@ -40,4 +40,15 @@ verifySettings(json_decode(Settings::$config, true)['enabled'] === false, 'disab
 $_POST = ['chrdk_enabled'=>'1', 'chrdk_forum'=>'99999']; unset($errors, $success);
 include $settingsFile;
 verifySettings(json_decode(Settings::$config, true)['enabled'] === false && count($errors) === 1, 'invalid forum must not enable');
-echo "Forum news admin form CSRF, enable, disable, and invalid destination passed (test doubles + MySQL)\n";
+// Same account after a rename can re-enable without changing its fixed state token.
+DB::getInstance()->getPDO()->exec("UPDATE nl2_users SET username = 'kalinin_play' WHERE id = 7");
+User::$name = 'kalinin_play'; $_POST = ['chrdk_enabled'=>'1', 'chrdk_forum'=>'12']; unset($errors, $success);
+include $settingsFile;
+$renamedConfig = json_decode(Settings::$config, true);
+verifySettings(($renamedConfig['enabled'] ?? false) === true && $renamedConfig['user_id'] === 7 && $renamedConfig['username'] === 'dedworkshop', 'rename must preserve binding token');
+verifySettings(($smarty->values['CHRDK_NEWS_AUTHOR'] ?? '') === 'kalinin_play', 'show current author name');
+// A different account is still not allowed to take over the fixed author.
+User::$id = 8; unset($errors, $success); include $settingsFile;
+verifySettings(count($errors) === 1 && json_decode(Settings::$config, true) === $renamedConfig, 'different user ID must not rebind');
+DB::getInstance()->getPDO()->exec("UPDATE nl2_users SET username = 'dedworkshop' WHERE id = 7");
+echo "Forum news admin form CSRF, author rename, disable and destination checks passed (test doubles + MySQL)\n";
