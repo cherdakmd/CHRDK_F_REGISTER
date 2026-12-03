@@ -133,20 +133,60 @@ public final class DonationService {
             note = text("donation.reason.below-minimum", "price", config.minimumDonationRubles());
         } else {
             String donorName = transaction.donorName().trim();
-            String grantName = AccessManager.isValidMinecraftName(donorName) ? donorName : null;
-            // «Nick 4821»: имя с платёжным кодом тоже матчится автоматически — иначе
-            // инструкция «укажите ник и код» вела донат в вечный pending
+            // Ник в комментарии важнее поля имени: донатер может оплатить ранг другу.
+            // Если явно указанный ник не найден — дни получает стример из конфига.
+            String explicitCommentName = null;
+            Optional<RegistrationStore.PlayerAccount> explicitCommentAccount = Optional.empty();
+            String knownCommentName = null;
+            for (DonationCommentParser.Candidate candidate : DonationCommentParser.candidates(transaction.comment())) {
+                Optional<RegistrationStore.PlayerAccount> account = store.getAccount(candidate.nickname());
+                if (candidate.explicit() && explicitCommentName == null) {
+                    explicitCommentName = candidate.nickname();
+                    explicitCommentAccount = account;
+                }
+                if (account.isPresent() && knownCommentName == null) {
+                    knownCommentName = account.get().playerName;
+                }
+            }
+            String grantName = null;
             boolean viaCode = false;
-            if (grantName == null) {
-                Optional<String> coded = matchByPaymentCode(config.paymentCodeEnabled(), store, donorName);
-                if (coded.isPresent()) {
-                    grantName = coded.get();
-                    viaCode = true;
+            boolean viaComment = false;
+            boolean viaStreamer = false;
+            String unknownCommentName = "";
+            if (explicitCommentName != null) {
+                if (explicitCommentAccount.isPresent()) {
+                    grantName = explicitCommentAccount.get().playerName;
+                    viaComment = true;
+                } else {
+                    unknownCommentName = explicitCommentName;
+                    grantName = streamerTarget(config);
+                    viaStreamer = grantName != null;
+                }
+            } else if (knownCommentName != null) {
+                grantName = knownCommentName;
+                viaComment = true;
+            }
+            if (!unknownCommentName.isBlank()) {
+                // Подсказки админу полезнее искать по нику из комментария, а не по имени плательщика.
+                suggestions = suggest(unknownCommentName, config);
+            }
+            if (grantName == null && explicitCommentName == null) {
+                grantName = AccessManager.isValidMinecraftName(donorName) ? donorName : null;
+                // «Nick 4821»: имя с платёжным кодом тоже матчится автоматически — иначе
+                // инструкция «укажите ник и код» вела донат в вечный pending
+                if (grantName == null) {
+                    Optional<String> coded = matchByPaymentCode(config.paymentCodeEnabled(), store, donorName);
+                    if (coded.isPresent()) {
+                        grantName = coded.get();
+                        viaCode = true;
+                    }
                 }
             }
             if (grantName == null) {
                 status = RegistrationStore.DonationStatus.PENDING_NAME;
-                note = text("donation.reason.name-mismatch");
+                note = explicitCommentName != null
+                        ? text("donation.reason.streamer-not-configured", "name", explicitCommentName)
+                        : text("donation.reason.name-mismatch");
             } else {
                 String reference = (source == null || source.isBlank() ? RegistrationStore.DONATION_SOURCE_DONATEPAY : source)
                         + ":" + transaction.id();
@@ -166,6 +206,11 @@ public final class DonationService {
                     passUntil = granted.get().passUntil;
                     if (viaCode) {
                         note = text("donation.reason.code-match");
+                    } else if (viaStreamer) {
+                        note = text("donation.reason.streamer-fallback",
+                                "name", unknownCommentName, "streamer", grantedTo);
+                    } else if (viaComment) {
+                        note = text("donation.reason.comment-match", "name", grantedTo);
                     }
                     if (!testPayment) {
                         store.addPayment(grantedTo, transaction.amount()
@@ -364,6 +409,18 @@ public final class DonationService {
         audit.log(AuditLog.DONATION_CLAIMED, playerName, playerName, ipAddress,
                 AuditLog.details("donation", donationId, "donorName", record.donorName));
         return "";
+    }
+
+    /**
+     * Ник стримера из конфига для донатов с несуществующим ником в комментарии.
+     * Возвращает {@code null}, если ключ пуст или не похож на Minecraft-ник: тогда платёж
+     * остаётся в очереди ручного разбора, а не уходит «в никуда».
+     */
+    private String streamerTarget(PluginConfig config) {
+        String configured = config.donatePayStreamerNickname();
+        if (!AccessManager.isValidMinecraftName(configured)) return null;
+        String trimmed = configured.trim();
+        return store.getAccount(trimmed).map(account -> account.playerName).orElse(trimmed);
     }
 
     /** Платёжный код в имени донатера: игрок-владелец кода, если функция кодов включена. */

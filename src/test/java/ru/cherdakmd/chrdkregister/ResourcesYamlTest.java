@@ -60,7 +60,7 @@ class ResourcesYamlTest {
                 "strict-case-match", "review-unmatched", "fuzzy-match", "payment-code",
                 "payment-code-digits", "journal-keep-days", "health-seconds", "alert-fail-streak",
                 "alert-admins", "alert-repeat-minutes", "pending-notify-hours", "show-balance",
-                "enabled")) {
+                "streamer-nickname", "enabled")) {
             if (!config.isSet("donatepay." + key)) {
                 fail("В config.yml секции donatepay нет ключа " + key);
             }

@@ -76,6 +76,12 @@ public final class PluginConfig {
     /** donatepay.show-balance (не часть ctor): писать ли имя кошелька и баланс в boot-лог. */
     private boolean donatePayShowBalance = true;
 
+    /**
+     * donatepay.streamer-nickname (не часть ctor): кому выдать ранг, если ник из комментария
+     * к донату не найден в базе. Пусто — подмены нет, платёж уходит в очередь разбора.
+     */
+    private String donatePayStreamerNickname = "kalinin_play";
+
     /** server-menu.* (не часть ctor): конфиг-driven серверное меню /menu. */
     private ServerMenuSettings serverMenu = ServerMenuSettings.DISABLED;
 
@@ -467,6 +473,8 @@ public final class PluginConfig {
         parsed.ranks = RankSettings.from(config);
         parsed.donateActions = DonateAction.parseList(config.getMapList("donation-actions"));
         parsed.donatePayShowBalance = config.getBoolean("donatepay.show-balance", true);
+        String streamerNickname = config.getString("donatepay.streamer-nickname", "kalinin_play");
+        parsed.donatePayStreamerNickname = streamerNickname == null ? "" : streamerNickname.trim();
         parsed.serverMenu = ServerMenuSettings.from(config);
         parsed.wiki = WikiSettings.from(config);
         parsed.economy = EconomySettings.from(config);
@@ -546,6 +554,11 @@ public final class PluginConfig {
     /** Показывать ли в консоли имя кошелька и баланс при рукопожатии DonatePay. */
     public boolean donatePayShowBalance() {
         return donatePayShowBalance;
+    }
+
+    /** Ник стримера: получатель дней, если ник из комментария к донату не найден. */
+    public String donatePayStreamerNickname() {
+        return donatePayStreamerNickname;
     }
 
     /** Настройки серверного меню {@code /menu}. */
