@@ -1,0 +1,32 @@
+plugins { id 'java' }
+group = 'ru.cherdakmd'
+version = '0.1.0-dev'
+base { archivesName = 'chrdk-profile' }
+repositories {
+    mavenCentral()
+    maven { url = 'https://repo.purpurmc.org/snapshots' }
+    maven { url = 'https://repo.papermc.io/repository/maven-public/' }
+}
+dependencies {
+    compileOnly "org.purpurmc.purpur:purpur-api:${project.purpur_api_version}"
+    compileOnly project(':')
+    compileOnly project(':skills')
+    compileOnly project(':ranks')
+    compileOnly project(':achievements')
+    compileOnly "com.google.code.gson:gson:2.11.0"
+    compileOnly(rootProject.findProperty('chrdk.papiJar') ? files(rootProject.file(rootProject.property('chrdk.papiJar'))) : 'me.clip:placeholderapi:2.12.3')
+    testImplementation "org.purpurmc.purpur:purpur-api:${project.purpur_api_version}"
+    testImplementation project(':')
+    testImplementation project(':skills')
+    testImplementation project(':ranks')
+    testImplementation project(':achievements')
+    testImplementation "com.google.code.gson:gson:2.11.0"
+    testImplementation(rootProject.findProperty('chrdk.papiJar') ? files(rootProject.file(rootProject.property('chrdk.papiJar'))) : 'me.clip:placeholderapi:2.12.3')
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.3'
+    testImplementation 'org.mockito:mockito-core:5.20.0'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+processResources { filesMatching('plugin.yml') { expand version: project.version } }
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8'; options.release = 25 }
+java { sourceCompatibility = JavaVersion.VERSION_25; targetCompatibility = JavaVersion.VERSION_25 }
+test { useJUnitPlatform() }

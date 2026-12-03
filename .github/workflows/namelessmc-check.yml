@@ -44,6 +44,10 @@ jobs:
           for file in integrations/namelessmc/modules/ChrdkReleases/*.php; do php -l "$file"; done
           php integrations/namelessmc/tests/release-feed.php
           php integrations/namelessmc/tests/forum-news-parser.php
+          for file in integrations/namelessmc/modules/ChrdkProfile/*.php; do php -l "$file"; done
+          php integrations/namelessmc/tests/game-profile-widget.php /tmp/Nameless-2.2.5
+          php integrations/namelessmc/tests/game-profile-registration.php /tmp/Nameless-2.2.5
+          CHRDK_DISPOSABLE_MYSQL=true php integrations/namelessmc/tests/mysql-game-profile-settings.php
           php integrations/namelessmc/tests/forum-news-runner.php
           CHRDK_DISPOSABLE_MYSQL=true php integrations/namelessmc/tests/mysql-forum-news.php
           CHRDK_DISPOSABLE_MYSQL=true php integrations/namelessmc/tests/mysql-forum-news-settings.php

@@ -1,0 +1,7 @@
+name: CHRDK_Profile
+version: ${version}
+main: ru.cherdakmd.chrdkprofile.ProfilePlugin
+api-version: '26.3'
+author: cherdakmd
+description: Read-only public game profile projection for NamelessMC.
+depend: [CHRDK_Core, PlaceholderAPI, CHRDK_Ranks, CHRDK_Skills, CHRDK_Achievements]

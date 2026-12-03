@@ -34,3 +34,5 @@ include 'mobs'
 include 'generator'
 include 'anticheat'
 include 'custom-items'
+
+include 'profile'
