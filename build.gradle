@@ -106,6 +106,7 @@ sourceSets {
             include 'ru/cherdakmd/chrdkregister/ExperimentalWebsiteRecoveryCrashFixture.java'
             include 'ru/cherdakmd/chrdkregister/ExperimentalWebsiteRecoveryIntegrationTest.java'
             include 'ru/cherdakmd/chrdkregister/ExperimentalWebsiteCoreWriteIntegrationTest.java'
+            include 'ru/cherdakmd/chrdkregister/WebsiteCredentialCoreWriteIntegrationTest.java'
             include 'ru/cherdakmd/chrdkregister/ExperimentalSeparateWebsiteCredentials.java'
             include 'ru/cherdakmd/chrdkregister/ExperimentalSeparateWebsiteCredentialsTest.java'
             include 'ru/cherdakmd/chrdkregister/SeparateWebsitePasswordTestGateway.java'
