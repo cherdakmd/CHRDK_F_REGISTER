@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-require_once __DIR__ . '/../forum-news/ForumNewsPublisher.php';
+require_once __DIR__ . '/../modules/ChrdkReleases/ForumNewsPublisher.php';
 function assertForum(bool $ok, string $msg): void { if (!$ok) throw new RuntimeException($msg); }
 function sampleRelease(int $id, string $tag, bool $rc = false): array {
     return ['id' => $id, 'tag_name' => $tag, 'name' => '<script>test</script>', 'draft' => false, 'prerelease' => $rc, 'published_at' => '2026-06-15T10:20:30Z'];

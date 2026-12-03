@@ -44,7 +44,10 @@ jobs:
           for file in integrations/namelessmc/modules/ChrdkReleases/*.php; do php -l "$file"; done
           php integrations/namelessmc/tests/release-feed.php
           php integrations/namelessmc/tests/forum-news-parser.php
+          php integrations/namelessmc/tests/forum-news-runner.php
           CHRDK_DISPOSABLE_MYSQL=true php integrations/namelessmc/tests/mysql-forum-news.php
+          CHRDK_DISPOSABLE_MYSQL=true php integrations/namelessmc/tests/mysql-forum-news-settings.php
+          CHRDK_DISPOSABLE_MYSQL=true php integrations/namelessmc/tests/mysql-forum-news-module.php /tmp/Nameless-2.2.5
           php integrations/namelessmc/tests/nameless-contract.php /tmp/Nameless-2.2.5
           php integrations/namelessmc/tests/widget-registration.php /tmp/Nameless-2.2.5
           CHRDK_DISPOSABLE_MYSQL=true php integrations/namelessmc/tests/mysql-widget-registration.php /tmp/Nameless-2.2.5
@@ -55,6 +58,7 @@ jobs:
           php -l /tmp/CHRDKDark/template.php
           php -l /tmp/CHRDKDark/template_settings/settings.php
           php integrations/namelessmc/tests/home-smarty.php /tmp/smarty-4.5.5 /tmp/chrdk-home-fixture.html
+          php integrations/namelessmc/tests/forum-news-smarty.php /tmp/smarty-4.5.5
       - uses: actions/setup-node@v4
         with:
           node-version: '20'

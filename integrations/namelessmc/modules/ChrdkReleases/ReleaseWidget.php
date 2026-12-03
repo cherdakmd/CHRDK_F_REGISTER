@@ -6,6 +6,7 @@ class ChrdkReleaseWidget extends WidgetBase {
         $this->_name = 'CHRDK Releases';
         $this->_description = 'Публичные релизы CHRDK, включая предварительные версии.';
         $this->_engine = $engine;
+        $this->_settings = ROOT_PATH . '/modules/ChrdkReleases/forum-news-settings.php';
     }
     private static function escape(string $value): string {
         return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
