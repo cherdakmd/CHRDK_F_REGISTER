@@ -110,6 +110,86 @@ class AsyncWebsiteForumIntegrationTest {
             }
         }
     }
+    @Test void waitingForForumStoreDoesNotHoldCoreAndBanBeforeReservationWins() throws Exception {
+        try (var core=new AsyncWebsiteSessionTestGateway(root,UUID.randomUUID(),false); var store=new CommunityStore(root.resolve("forum"));
+             var pool=java.util.concurrent.Executors.newFixedThreadPool(3)) {
+            assertTrue(bind(core,OLD));
+            var staged=new java.util.concurrent.CountDownLatch(1);
+            var locked=new java.util.concurrent.CountDownLatch(1);
+            var release=new java.util.concurrent.CountDownLatch(1);
+            var forumThread=new java.util.concurrent.atomic.AtomicReference<Thread>();
+            try (var runtime=new AsyncWebsiteForumTestRuntime(core,store,ORIGIN,() -> {
+                staged.countDown();
+                try { if (!locked.await(10,java.util.concurrent.TimeUnit.SECONDS)) throw new AssertionError("store not locked"); }
+                catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new AssertionError(e); }
+            },() -> { })) {
+                var logged=login(runtime,OLD); assertEquals(200,logged.status());
+                var holder=pool.submit(() -> {
+                    if (!staged.await(10,java.util.concurrent.TimeUnit.SECONDS)) throw new AssertionError("not staged");
+                    synchronized (store) {
+                        locked.countDown();
+                        if (!release.await(10,java.util.concurrent.TimeUnit.SECONDS)) throw new AssertionError("not released");
+                    }
+                    return true;
+                });
+                var publication=pool.submit(() -> {
+                    forumThread.set(Thread.currentThread());
+                    return runtime.forum.post(request(logged,CREATE));
+                });
+                try {
+                    assertTrue(locked.await(10,java.util.concurrent.TimeUnit.SECONDS));
+                    long end=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+                    while (forumThread.get().getState()!=Thread.State.BLOCKED && System.nanoTime()<end) Thread.yield();
+                    assertEquals(Thread.State.BLOCKED,forumThread.get().getState());
+                    var info=java.lang.management.ManagementFactory.getThreadMXBean().getThreadInfo(forumThread.get().threadId());
+                    assertNotNull(info); assertNotNull(info.getLockInfo());
+                    assertEquals(System.identityHashCode(store),info.getLockInfo().getIdentityHashCode());
+                    // This would time out if the blocked publication held Core.
+                    var ban=pool.submit(() -> { core.setForumBanned(true); return true; });
+                    assertTrue(ban.get(5,java.util.concurrent.TimeUnit.SECONDS));
+                } finally { release.countDown(); }
+                assertTrue(holder.get(10,java.util.concurrent.TimeUnit.SECONDS));
+                assertEquals(403,publication.get(10,java.util.concurrent.TimeUnit.SECONDS).status());
+                assertFalse(store.publicJson().contains("Synthetic topic"));
+            }
+        }
+    }
+    @Test void storeChangedWhilePublicationWaitsRejectsStaleDraft() throws Exception {
+        try (var core=new AsyncWebsiteSessionTestGateway(root,UUID.randomUUID(),false); var store=new CommunityStore(root.resolve("forum"));
+             var pool=java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            assertTrue(bind(core,OLD));
+            var staged=new java.util.concurrent.CountDownLatch(1);
+            var changed=new java.util.concurrent.CountDownLatch(1);
+            var release=new java.util.concurrent.CountDownLatch(1);
+            try (var runtime=new AsyncWebsiteForumTestRuntime(core,store,ORIGIN,() -> {
+                staged.countDown();
+                try { if (!changed.await(10,java.util.concurrent.TimeUnit.SECONDS)) throw new AssertionError("store not changed"); }
+                catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new AssertionError(e); }
+            },() -> { })) {
+                var logged=login(runtime,OLD); assertEquals(200,logged.status());
+                var holder=pool.submit(() -> {
+                    if (!staged.await(10,java.util.concurrent.TimeUnit.SECONDS)) throw new AssertionError("not staged");
+                    synchronized (store) {
+                        store.createTopic(new CommunityStore.Identity(UUID.randomUUID(),"Bob"),"Other topic","Other text");
+                        changed.countDown();
+                        if (!release.await(10,java.util.concurrent.TimeUnit.SECONDS)) throw new AssertionError("not released");
+                    }
+                    return true;
+                });
+                var publication=pool.submit(() -> runtime.forum.post(request(logged,CREATE)));
+                try { assertTrue(changed.await(10,java.util.concurrent.TimeUnit.SECONDS)); }
+                finally { release.countDown(); }
+                assertTrue(holder.get(10,java.util.concurrent.TimeUnit.SECONDS));
+                assertEquals(503,publication.get(10,java.util.concurrent.TimeUnit.SECONDS).status());
+                assertTrue(store.publicJson().contains("Other topic"));
+                assertFalse(store.publicJson().contains("Synthetic topic"));
+            }
+        }
+        try (var reopened=new CommunityStore(root.resolve("forum"))) {
+            assertTrue(reopened.publicJson().contains("Other topic"));
+            assertFalse(reopened.publicJson().contains("Synthetic topic"));
+        }
+    }
     @Test void changedCredentialJournalDuringStagingPreventsPublication() throws Exception {
         try (var core=new AsyncWebsiteSessionTestGateway(root,UUID.randomUUID(),false); var store=new CommunityStore(root.resolve("forum"))) {
             assertTrue(bind(core,OLD));

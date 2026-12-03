@@ -8,6 +8,9 @@ import ru.cherdakmd.chrdkregister.api.CoreWebGateway;
 /**
  * In-process test-only split preflight + publication reservation. Not registered
  * with WebPlugin and not a production fence; external file races remain.
+ * This fixture exclusively owns its store: it must never share that store with
+ * LocalWebRuntime or any other code that takes Core before CommunityStore.
+ * Its experimental reservation lock order is store -> Core -> session.
  */
 final class AsyncWebsiteForumTestRuntime implements AutoCloseable {
     private final WebSessions sessions=new WebSessions(500,4);
@@ -49,13 +52,19 @@ final class AsyncWebsiteForumTestRuntime implements AutoCloseable {
                 staged.run();
                 var second=sessions.prepareFenced(token,csrf);
                 if (second==null) return null;
-                Boolean accepted=core.underRoleFence(() -> {
-                    synchronized (sessions) {
-                        var latest=sessions.reserveFenced(second,csrf);
-                        if (!p.equals(latest) || !core.forumPermissionValid(current.permission(),convert(latest))) return false;
-                        draft.reserve(); return true;
-                    }
-                });
+                final Boolean accepted;
+                // Only safe in this isolated fixture: unlike LocalWebRuntime, no
+                // other path takes Core and then waits for this store. Waiting for
+                // the store therefore cannot hold Core. No I/O is done in the fence.
+                synchronized (store) {
+                    accepted=core.underRoleFence(() -> {
+                        synchronized (sessions) {
+                            var latest=sessions.reserveFenced(second,csrf);
+                            if (!p.equals(latest) || !core.forumPermissionValid(current.permission(),convert(latest))) return false;
+                            draft.reserve(); return true;
+                        }
+                    });
+                }
                 return Boolean.TRUE.equals(accepted) ? draft.finishReserved(reserved) : null;
             }
         });
