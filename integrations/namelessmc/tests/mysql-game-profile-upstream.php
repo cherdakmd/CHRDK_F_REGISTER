@@ -25,6 +25,9 @@ class DB {
         return new FakeResult($stmt->columnCount() ? $stmt->fetchAll(PDO::FETCH_OBJ) : []);
     }
 }
+class CoreApiErrors { public const ERROR_UNABLE_TO_UPDATE_SERVER_INFO = 1; public const ERROR_INVALID_SERVER_ID = 2; }
+class FakeResponse { public const HTTP_INTERNAL_SERVER_ERROR = 500; }
+class_alias(FakeResponse::class, 'Symfony\\Component\\HttpFoundation\\Response');
 class KeyAuthEndpoint { protected string $_route; protected string $_module; protected string $_description; protected string $_method; }
 class Nameless2API {
     public const ERROR_INVALID_POST_CONTENTS = 1;
@@ -32,7 +35,7 @@ class Nameless2API {
     public function getDb(): DB { return DB::getInstance(); }
     public function getLanguage(): object { return new class { function get($a,$b): string { return 'ok'; } }; }
     public function returnArray($x): void {}
-    public function throwError(...$args): void { throw new RuntimeException('API error'); }
+    public function throwError(...$args): void { throw new RuntimeException('Fixture API error: ' . ($args[1] ?? 'unknown')); }
 }
 class Settings { public static function get(string $name, $default=null) { return $name === 'mc_integration' ? true : $default; } }
 class Cache { public function __construct($o=null) {} public function setCache($n): self { return $this; } public function store($k,$v,$expiry=null): self { return $this; } }

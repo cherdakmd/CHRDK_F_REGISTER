@@ -1,4 +1,4 @@
-name: CHRDK_Profile
+name: ChrdkProfileBridge
 version: ${version}
 main: ru.cherdakmd.chrdkprofile.ProfilePlugin
 api-version: '26.3'

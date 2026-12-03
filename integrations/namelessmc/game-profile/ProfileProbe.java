@@ -38,7 +38,7 @@ public final class ProfileProbe extends JavaPlugin {
         });
     }
     @SuppressWarnings("unchecked") private void runProbe() throws Exception {
-        for (String name : new String[]{"PlaceholderAPI", "CHRDK_Core", "CHRDK_Ranks", "CHRDK_Skills", "CHRDK_Achievements", "CHRDK_Profile", "NamelessMC"}) {
+        for (String name : new String[]{"PlaceholderAPI", "CHRDK_Core", "CHRDK_Ranks", "CHRDK_Skills", "CHRDK_Achievements", "ChrdkProfileBridge", "NamelessMC"}) {
             check(Bukkit.getPluginManager().isPluginEnabled(name), name + " not enabled");
         }
         String name = "ProfileTest";
