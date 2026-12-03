@@ -101,7 +101,7 @@ jobs:
               if not required.issubset(z.namelist()) or any(x.startswith(('me/clip/', 'org/bukkit/', 'com/google/')) for x in z.namelist()):
                   raise SystemExit('Unexpected JAR contents')
           encoded = base64.b64encode(jar).decode('ascii')
-          parts = [encoded[i:i+2000] for i in range(0, len(encoded), 2000)]
+          parts = [encoded[i:i+4000] for i in range(0, len(encoded), 4000)]
           print(f'::notice title=ProfileBridge digest::{hashlib.sha256(jar).hexdigest()}:{len(jar)}:{len(parts)}')
           for index, part in enumerate(parts): print(f'::notice title=ProfileBridge part {index:03d}::{part}')
           PYJAR
