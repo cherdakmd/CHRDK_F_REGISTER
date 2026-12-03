@@ -1,11 +1,8 @@
 name: Publish Nameless RC64 Core update
 on:
-  workflow_dispatch:
-    inputs:
-      tested_run:
-        description: Successful RC64 Nameless guard candidate workflow run ID for this exact commit
-        required: true
-        type: string
+  push:
+    branches: ['arena/a18c6cc7-chrdk-f-register']
+    paths: ['integrations/namelessmc/RELEASE-1.0.request']
 permissions:
   contents: write
   actions: read
@@ -15,7 +12,8 @@ jobs:
     timeout-minutes: 15
     env:
       GH_TOKEN: ${{ github.token }}
-      TESTED_RUN: ${{ inputs.tested_run }}
+      TESTED_RUN: '47174151560'
+      TESTED_SHA: '5515efa36b4fdcfb93a0fff36a6bb98eee6b5c13'
       TAG: nameless-rc64-update-1.0
     steps:
       - uses: actions/checkout@v5
@@ -25,12 +23,13 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$TESTED_RUN" =~ ^[0-9]+$ ]]
+          git merge-base --is-ancestor "$TESTED_SHA" "$GITHUB_SHA"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$TESTED_RUN" > run.json
           python3 - <<'PY'
           import json, os
           run=json.load(open('run.json'))
           required={'name':'RC64 Nameless guard candidate (not a release)', 'conclusion':'success',
-                    'head_sha':os.environ['GITHUB_SHA'], 'head_branch':os.environ['GITHUB_REF_NAME']}
+                    'head_sha':os.environ['TESTED_SHA'], 'head_branch':os.environ['GITHUB_REF_NAME']}
           for key,value in required.items():
               if run.get(key)!=value: raise SystemExit(f'Unexpected test run {key}: {run.get(key)!r}')
           print('Validated successful tests on current source commit.')
@@ -42,7 +41,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: RC64-Nameless-guard-candidate-NOT-RELEASE
-          run-id: ${{ inputs.tested_run }}
+          run-id: 47174151560
           github-token: ${{ github.token }}
           path: candidate
       - name: Verify the Core artifact and create release files
@@ -58,7 +57,7 @@ jobs:
           source=json.loads(manifests[0].read_text())
           if (source.get('base_commit')!='71a069ab1babe94498c14d63ee2bbe40fb3f640c'
               or source.get('guard_commit')!='fa9c7bf2807efc5a980640d0ffa64ecd4ee0d1fa'
-              or source.get('checkout_commit')!=os.environ['GITHUB_SHA']
+              or source.get('checkout_commit')!=os.environ['TESTED_SHA']
               or len(source.get('overlays_sha256',{}))!=8):
               raise SystemExit('Unexpected candidate provenance')
           with zipfile.ZipFile(files[0]) as jar:
@@ -73,7 +72,7 @@ jobs:
           shutil.copyfile(files[0],target)
           digest=hashlib.sha256(target.read_bytes()).hexdigest()
           result={'base_commit':source['base_commit'], 'guard_commit':source['guard_commit'],
-                  'release_commit':os.environ['GITHUB_SHA'], 'tested_run':os.environ['TESTED_RUN'],
+                  'release_commit':os.environ['TESTED_SHA'], 'tested_run':os.environ['TESTED_RUN'],
                   'core_jar':target.name, 'sha256':digest, 'overlays_sha256':source['overlays_sha256']}
           Path('release/manifest.json').write_text(json.dumps(result,indent=2,sort_keys=True)+'\n')
           Path('release/SHA256SUMS.txt').write_text(f'{digest}  {target.name}\n')
@@ -93,7 +92,7 @@ jobs:
       - name: Publish regular release with validated assets
         run: |
           set -euo pipefail
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$TESTED_SHA" \
             --title 'CHRDK Core RC.64 — защита привязки NamelessMC' \
             --notes-file release/RELEASE-NOTES.md --draft --latest=false
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" \
