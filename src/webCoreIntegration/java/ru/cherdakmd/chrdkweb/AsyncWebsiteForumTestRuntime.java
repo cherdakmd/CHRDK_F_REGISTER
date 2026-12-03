@@ -8,9 +8,9 @@ import ru.cherdakmd.chrdkregister.api.CoreWebGateway;
 /**
  * In-process test-only split preflight + publication reservation. Not registered
  * with WebPlugin and not a production fence; external file races remain.
- * This fixture exclusively owns its store: it must never share that store with
- * LocalWebRuntime or any other code that takes Core before CommunityStore.
- * Its experimental reservation lock order is store -> Core -> session.
+ * This fixture exclusively owns its store and must never share it with code
+ * that takes Core before CommunityStore. Its experimental reservation lock
+ * order is store -> Core -> session.
  */
 final class AsyncWebsiteForumTestRuntime implements AutoCloseable {
     private final WebSessions sessions=new WebSessions(500,4);
@@ -53,9 +53,9 @@ final class AsyncWebsiteForumTestRuntime implements AutoCloseable {
                 var second=sessions.prepareFenced(token,csrf);
                 if (second==null) return null;
                 final Boolean accepted;
-                // Only safe in this isolated fixture: unlike LocalWebRuntime, no
-                // other path takes Core and then waits for this store. Waiting for
-                // the store therefore cannot hold Core. No I/O is done in the fence.
+                // In this isolated fixture no path takes Core and then waits for
+                // the store. Waiting for it therefore cannot hold Core. No I/O is
+                // done in this experimental fence.
                 synchronized (store) {
                     accepted=core.underRoleFence(() -> {
                         synchronized (sessions) {

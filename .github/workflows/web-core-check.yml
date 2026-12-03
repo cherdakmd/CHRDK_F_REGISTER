@@ -96,6 +96,9 @@ jobs:
           live=ET.parse(Path('build/test-results/webCoreIntegrationTest/TEST-ru.cherdakmd.chrdkweb.LocalCoreWebRuntimeIntegrationTest.xml')).getroot()
           if int(live.get('tests','0')) < 5 or any(int(live.get(k,'0')) for k in ('failures','errors','skipped')):
               raise SystemExit('Invalid local Core/Web runtime integration report')
+          contention=ET.parse(Path('build/test-results/webCoreIntegrationTest/TEST-ru.cherdakmd.chrdkweb.LocalWebStoreContentionIntegrationTest.xml')).getroot()
+          if int(contention.get('tests','0')) < 2 or any(int(contention.get(k,'0')) for k in ('failures','errors','skipped')):
+              raise SystemExit('Invalid local Web store contention report')
           appeal=ET.parse(Path('build/test-results/webCoreIntegrationTest/TEST-ru.cherdakmd.chrdkweb.AppealHttpsCoreIntegrationTest.xml')).getroot()
           if int(appeal.get('tests','0')) < 1 or any(int(appeal.get(k,'0')) for k in ('failures','errors','skipped')):
               raise SystemExit('Invalid HTTPS Core appeal integration report')

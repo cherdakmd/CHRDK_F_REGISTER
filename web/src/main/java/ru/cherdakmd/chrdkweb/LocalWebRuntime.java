@@ -4,7 +4,13 @@ import java.time.Duration;
 import java.util.Objects;
 import ru.cherdakmd.chrdkregister.api.CoreWebGateway;
 
-/** Real Core adapter for the explicitly enabled, TLS loopback-only integration mode. */
+/**
+ * Core adapter for the explicitly enabled TLS loopback-only integration mode.
+ * Lock order for staged forum and feedback reservations is CommunityStore ->
+ * Core role fence -> sessions. No code sharing that store may acquire it while
+ * holding a Core or session lock. This does not make Core's existing session
+ * validation nonblocking or turn the local gateway into public authorization.
+ */
 final class LocalWebRuntime implements AutoCloseable {
     private final WebSessions sessions=new WebSessions(500,4);
     private final LoginAdmission admission=new LoginAdmission(2,100,5,20,500,Duration.ofMinutes(10));
@@ -41,13 +47,18 @@ final class LocalWebRuntime implements AutoCloseable {
             // Validation, serialization and file force happen outside Core's monitor.
             try (var draft=store.stageOperation(() -> operation.apply(identity))) {
                 stagedHook.run();
-                Boolean reserved=core.underRoleFence(() -> {
-                    synchronized (sessions) {
-                        var latest=authorizeInsideFence(token,csrf);
-                        if (!principal.equals(latest) || !core.forumPermissionValid(current.permission(),corePrincipal(latest))) return false;
-                        draft.reserve(); return true;
-                    }
-                });
+                final Boolean reserved;
+                // All paths using this store must respect store -> Core -> session.
+                // In particular, never wait for the store with Core already held.
+                synchronized (store) {
+                    reserved=core.underRoleFence(() -> {
+                        synchronized (sessions) {
+                            var latest=authorizeInsideFence(token,csrf);
+                            if (!principal.equals(latest) || !core.forumPermissionValid(current.permission(),corePrincipal(latest))) return false;
+                            draft.reserve(); return true;
+                        }
+                    });
+                }
                 return Boolean.TRUE.equals(reserved) ? draft.finishReserved(reservedHook) : null;
             }
         });
@@ -65,13 +76,16 @@ final class LocalWebRuntime implements AutoCloseable {
             var actor=new CommunityStore.Actor(new CommunityStore.Identity(principal.accountId(),principal.playerName()),current.role().moderator());
             try (var draft=store.stageOperation(() -> operation.apply(actor))) {
                 stagedHook.run();
-                Boolean reserved=core.underRoleFence(() -> {
-                    synchronized (sessions) {
-                        var latest=authorizeInsideFence(token,csrf);
-                        if (!principal.equals(latest) || !core.roleValid(current.role(),corePrincipal(latest))) return false;
-                        draft.reserve(); return true;
-                    }
-                });
+                final Boolean reserved;
+                synchronized (store) {
+                    reserved=core.underRoleFence(() -> {
+                        synchronized (sessions) {
+                            var latest=authorizeInsideFence(token,csrf);
+                            if (!principal.equals(latest) || !core.roleValid(current.role(),corePrincipal(latest))) return false;
+                            draft.reserve(); return true;
+                        }
+                    });
+                }
                 return Boolean.TRUE.equals(reserved) ? draft.finishReserved(reservedHook) : null;
             }
         });
