@@ -4,6 +4,7 @@ on:
     branches: ['arena/**']
     paths:
       - 'profile/**'
+      - 'integrations/namelessmc/game-profile/**'
       - 'settings.gradle'
       - '.github/workflows/game-profile-check.yml'
   workflow_dispatch:
@@ -24,6 +25,30 @@ jobs:
         run: python3 .github/scripts/prepare_papi.py
       - name: Compile and test candidate
         run: ./gradlew --no-daemon --no-configuration-cache -Pchrdk.papiJar=build/dependencies/PlaceholderAPI-2.12.3.jar :profile:test :profile:jar
+      - name: Check candidate with actual released RC64 plugins on disposable Purpur
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/profile-probe
+          gh release download complete-2.0.26-rc.64 --repo "$GITHUB_REPOSITORY" --pattern 'chrdk-complete-2.0.26-rc.64.zip' --dir build/profile-probe
+          gh release download nameless-rc64-update-1.0 --repo "$GITHUB_REPOSITORY" --pattern 'chrdk-core-2.0.26-rc.64-nameless.1.jar' --dir build/profile-probe
+          curl --fail --location --retry 3 --max-time 180 https://api.purpurmc.org/v2/purpur/26.3/2658/download -o build/profile-probe/purpur.jar
+          echo '54eae68933789d1f984d7ba29fe4b01d  build/profile-probe/purpur.jar' | md5sum -c -
+          mkdir -p build/profile-probe/classes build/profile-probe/meta
+          CP="$(find "$HOME/.gradle/caches/modules-2/files-2.1" -type f -name '*.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar' -print | paste -sd: -):build/dependencies/PlaceholderAPI-2.12.3.jar"
+          javac -encoding UTF-8 -cp "$CP" -d build/profile-probe/classes integrations/namelessmc/game-profile/ProfileProbe.java
+          printf 'name: ProfileProbe\nmain: ru.cherdakmd.profileprobe.ProfileProbe\nversion: 1\napi-version: "26.3"\ndepend: [CHRDK_Profile, PlaceholderAPI]\n' > build/profile-probe/meta/plugin.yml
+          jar --create --file build/profile-probe/probe.jar -C build/profile-probe/classes . -C build/profile-probe/meta plugin.yml
+          python3 integrations/namelessmc/game-profile/purpur_probe.py --accept-eula \
+            --server build/profile-probe/purpur.jar --zip build/profile-probe/chrdk-complete-2.0.26-rc.64.zip \
+            --core build/profile-probe/chrdk-core-2.0.26-rc.64-nameless.1.jar --papi build/dependencies/PlaceholderAPI-2.12.3.jar \
+            --candidate profile/build/libs/chrdk-profile-0.1.0-dev.jar --probe build/profile-probe/probe.jar --log build/profile-probe/server.log
+      - name: Include synthetic test diagnostics on failure
+        if: failure()
+        run: |
+          if [ -f build/profile-probe/server.log ]; then tail -100 build/profile-probe/server.log; fi
       - name: Upload development candidate (not an installation release)
         uses: actions/upload-artifact@v4
         with:
