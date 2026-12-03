@@ -34,10 +34,14 @@ jobs:
               if run.get(key)!=value: raise SystemExit(f'Unexpected test run {key}: {run.get(key)!r}')
           print('Validated successful tests on current source commit.')
           PY
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo 'Release already exists; refusing to overwrite it.' >&2
-            exit 1
-          fi
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,targetCommitish,assets > draft.json
+          python3 - <<'PY'
+          import json, os
+          draft=json.load(open('draft.json'))
+          if (not draft['isDraft'] or draft['isPrerelease'] or draft['assets']
+              or draft['targetCommitish']!=os.environ['TESTED_SHA']):
+              raise SystemExit('Refusing to modify an unexpected release')
+          PY
       - uses: actions/download-artifact@v4
         with:
           name: RC64-Nameless-guard-candidate-NOT-RELEASE
@@ -92,9 +96,7 @@ jobs:
       - name: Publish regular release with validated assets
         run: |
           set -euo pipefail
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$TESTED_SHA" \
-            --title 'CHRDK Core RC.64 — защита привязки NamelessMC' \
-            --notes-file release/RELEASE-NOTES.md --draft --latest=false
+          exec > >(tee release-publish.log) 2>&1
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" \
             release/chrdk-core-2.0.26-rc.64-nameless.1.jar release/SHA256SUMS.txt release/manifest.json
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,assets > release-view.json
@@ -112,3 +114,14 @@ jobs:
           PY
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest=false
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,isDraft,isPrerelease,assets --jq '{url,isDraft,isPrerelease,assets:[.assets[]|{name,digest}]}'
+      - name: Report publish error
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('release-publish.log')
+          if p.exists():
+              text=p.read_text(errors='replace')[-5000:]
+              text=text.replace('%','%25').replace('\r','%0D').replace('\n','%0A')
+              print(f'::error title=Release upload diagnostic::{text}')
+          PY

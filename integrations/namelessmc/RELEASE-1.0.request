@@ -2,3 +2,4 @@ User requested a regular release of the tested RC64 Nameless Core update.
 Tested source: 5515efa36b4fdcfb93a0fff36a6bb98eee6b5c13
 Successful CI: https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47174151560
 This does not deploy, restart, or modify the running server.
+Draft release created; upload the verified assets and publish.
