@@ -2,7 +2,8 @@
 class ChrdkReleaseWidget extends WidgetBase {
     public function __construct(TemplateEngine $engine) {
         $this->_module = 'ChrdkReleases';
-        $this->_name = 'CHRDK GitHub Releases';
+        // NamelessMC 2.2.5 stores widget names in VARCHAR(20).
+        $this->_name = 'CHRDK Releases';
         $this->_description = 'Публичные релизы CHRDK, включая предварительные версии.';
         $this->_engine = $engine;
     }

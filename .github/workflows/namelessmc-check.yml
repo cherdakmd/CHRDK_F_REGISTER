@@ -12,12 +12,22 @@ permissions:
 jobs:
   module-and-theme:
     runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci-only-password
+          MYSQL_DATABASE: chrdk_ci
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -pci-only-password"
+          --health-interval=10s --health-timeout=5s --health-retries=10
     steps:
       - uses: actions/checkout@v5
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.1'
-          extensions: curl
+          extensions: curl, pdo_mysql
           coverage: none
       - name: Get pinned NamelessMC 2.2.5 source
         run: |
@@ -29,6 +39,8 @@ jobs:
           for file in integrations/namelessmc/modules/ChrdkReleases/*.php; do php -l "$file"; done
           php integrations/namelessmc/tests/release-feed.php
           php integrations/namelessmc/tests/nameless-contract.php /tmp/Nameless-2.2.5
+          php integrations/namelessmc/tests/widget-registration.php /tmp/Nameless-2.2.5
+          CHRDK_DISPOSABLE_MYSQL=true php integrations/namelessmc/tests/mysql-widget-registration.php /tmp/Nameless-2.2.5
       - name: Build and verify theme
         run: |
           python3 integrations/namelessmc/tests/theme-test.py /tmp/Nameless-2.2.5
