@@ -34,6 +34,11 @@ jobs:
           curl --fail --silent --show-error --location --retry 3 -o /tmp/nameless.tar.gz https://codeload.github.com/NamelessMC/Nameless/tar.gz/refs/tags/v2.2.5
           echo '3abb560c015a78875415b48b2a31859f1974456285033ab02f7450503d9e4618  /tmp/nameless.tar.gz' | sha256sum -c -
           tar -xzf /tmp/nameless.tar.gz -C /tmp
+      - name: Get pinned Smarty 4 source
+        run: |
+          curl --fail --silent --show-error --location --retry 3 -o /tmp/smarty.tar.gz https://codeload.github.com/smarty-php/smarty/tar.gz/refs/tags/v4.5.5
+          echo 'cd76029714e03d136fa2c4d98a4e43b919d3bded83c6922bdc38187ed4444450  /tmp/smarty.tar.gz' | sha256sum -c -
+          tar -xzf /tmp/smarty.tar.gz -C /tmp
       - name: Lint and test release widget
         run: |
           for file in integrations/namelessmc/modules/ChrdkReleases/*.php; do php -l "$file"; done
@@ -47,3 +52,12 @@ jobs:
           python3 integrations/namelessmc/theme/build_theme.py /tmp/Nameless-2.2.5 /tmp/CHRDKDark
           php -l /tmp/CHRDKDark/template.php
           php -l /tmp/CHRDKDark/template_settings/settings.php
+          php integrations/namelessmc/tests/home-smarty.php /tmp/smarty-4.5.5 /tmp/chrdk-home-fixture.html
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Browser smoke test on rendered fixture (desktop and mobile)
+        run: |
+          npm ci --prefix web --ignore-scripts
+          export CHROME_BIN="$(command -v google-chrome || command -v google-chrome-stable)"
+          node integrations/namelessmc/tests/home-browser.cjs /tmp/chrdk-home-fixture.html

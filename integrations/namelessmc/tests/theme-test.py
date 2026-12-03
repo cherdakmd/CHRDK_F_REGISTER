@@ -20,6 +20,8 @@ with tempfile.TemporaryDirectory() as tmp:
     assert 'DefaultRevamp_Template' not in template
     assert 'id="darkmode"' not in (theme / 'footer.tpl').read_text()
     assert 'CHRDK dark Minecraft theme' in (theme / 'css/custom.css').read_text()
+    assert (theme / 'index.tpl').read_bytes() == (base / 'theme/home/index.tpl').read_bytes()
+    assert (theme / 'css/chrdk-home.css').read_bytes() == (base / 'theme/home/chrdk-home.css').read_bytes()
     assert (theme / 'img/chrdk-hero.png').is_file()
     assert (theme / 'LICENSE-NamelessMC.txt').is_file()
     assert original.read_bytes() == before

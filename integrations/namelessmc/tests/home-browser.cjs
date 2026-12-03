@@ -1,0 +1,37 @@
+// Browser layout smoke test of a Smarty-rendered fixture, NOT a running NamelessMC.
+const {chromium} = require('../../../web/node_modules/playwright-core');
+const fs = require('node:fs');
+const assert = require('node:assert/strict');
+
+(async () => {
+  const html = fs.readFileSync(process.argv[2], 'utf8')
+    .replace('</head>', `<style>body{margin:0;background:#101a14;color:#e5eadb;font-family:Arial,sans-serif}.ui.container{width:calc(100% - 36px);max-width:1127px;margin:auto}.fixture-navbar{background:#15221a;padding:18px;color:#edf0df}.ui.card{background:#1b2a20;border:1px solid #394f3d;color:#e5eadb}.ui.card>.content,.ui.card>.extra{padding:18px}.ui.card .header{font-size:18px;font-weight:bold}.ui.card a{color:#c5d79e}.ui.card .meta{color:#a0b09f}.ui.card .description{color:#edf0df}.ui.card .extra{border-top:1px solid #394f3d}.ui.button{background:#b9ce92;color:#142016;padding:8px 12px}.ui.popup{display:none}.ui.avatar{width:25px;height:25px}.right.floated{float:right}</style></head>`)
+    .replace('<div>Новости GitHub</div>', `<div class="ui fluid card chrdk-releases"><div class="content"><h4 class="ui header">Новости CHRDK</h4><div class="ui relaxed divided list"><article class="item"><div class="content"><a class="header">CHRDK игровые плагины 2.0.26-rc.64 — предварительный выпуск</a><div class="description">Предварительная версия · 2026-12-01</div></div></article><article class="item"><div class="content"><a class="header">CHRDK полный комплект 2.0.26-rc.64</a><div class="description">Предварительная версия · 2026-12-01</div></div></article></div><p>Публикация на GitHub не означает, что обновление установлено на сервере.</p></div></div>`);
+  const css = fs.readFileSync('integrations/namelessmc/theme/home/chrdk-home.css');
+  const image = fs.readFileSync('web/src/main/resources/site/hero.png');
+  const browser = await chromium.launch({executablePath: process.env.CHROME_BIN, args: ['--no-sandbox'], headless: true});
+  try {
+    for (const [width, height] of [[1440, 1000], [390, 900]]) {
+      const page = await browser.newPage({viewport: {width, height}, deviceScaleFactor: 1});
+      await page.route('https://home-fixture.invalid/**', async route => {
+        const u = new URL(route.request().url());
+        if (u.pathname.endsWith('.css')) return route.fulfill({status: 200, contentType: 'text/css', body: css});
+        if (u.pathname.endsWith('.png')) return route.fulfill({status: 200, contentType: 'image/png', body: image});
+        return route.fulfill({status: 200, contentType: 'text/html; charset=utf-8', body: html});
+      });
+      await page.goto('https://home-fixture.invalid/');
+      assert.equal(await page.locator('.ui.masthead').isVisible(), false);
+      assert.equal(await page.locator('.chrdk-hero').isVisible(), true);
+      assert.equal(await page.locator('.chrdk-releases').count(), 1);
+      assert.match(await page.locator('.chrdk-hero').evaluate(el => getComputedStyle(el).backgroundImage), /chrdk-hero\.png/);
+      assert.equal(await page.locator('.chrdk-button-primary').getAttribute('href'), '/forum?foo=1&bar=2');
+      const size = await page.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
+      assert.ok(size[0] <= size[1], `Horizontal overflow at ${width}: ${size}`);
+      await page.locator('a[href="#chrdk-updates"]').click();
+      assert.equal(new URL(page.url()).hash, '#chrdk-updates');
+      await page.screenshot({path: `/tmp/chrdk-home-fixture-${width}.png`, fullPage: true});
+      await page.close();
+      console.log(`Smarty fixture layout ${width}px OK`);
+    }
+  } finally { await browser.close(); }
+})().catch(error => { console.error(error); process.exit(1); });
