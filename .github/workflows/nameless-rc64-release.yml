@@ -1,0 +1,115 @@
+name: Publish Nameless RC64 Core update
+on:
+  workflow_dispatch:
+    inputs:
+      tested_run:
+        description: Successful RC64 Nameless guard candidate workflow run ID for this exact commit
+        required: true
+        type: string
+permissions:
+  contents: write
+  actions: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TESTED_RUN: ${{ inputs.tested_run }}
+      TAG: nameless-rc64-update-1.0
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Validate successful checks and exact source
+        run: |
+          set -euo pipefail
+          [[ "$TESTED_RUN" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$TESTED_RUN" > run.json
+          python3 - <<'PY'
+          import json, os
+          run=json.load(open('run.json'))
+          required={'name':'RC64 Nameless guard candidate (not a release)', 'conclusion':'success',
+                    'head_sha':os.environ['GITHUB_SHA'], 'head_branch':os.environ['GITHUB_REF_NAME']}
+          for key,value in required.items():
+              if run.get(key)!=value: raise SystemExit(f'Unexpected test run {key}: {run.get(key)!r}')
+          print('Validated successful tests on current source commit.')
+          PY
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'Release already exists; refusing to overwrite it.' >&2
+            exit 1
+          fi
+      - uses: actions/download-artifact@v4
+        with:
+          name: RC64-Nameless-guard-candidate-NOT-RELEASE
+          run-id: ${{ inputs.tested_run }}
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: Verify the Core artifact and create release files
+        run: |
+          set -euo pipefail
+          mkdir release
+          python3 - <<'PY'
+          import hashlib, json, os, shutil, zipfile
+          from pathlib import Path
+          files=list(Path('candidate').rglob('chrdk-core-2.0.26-rc.64-nameless.1.jar'))
+          manifests=list(Path('candidate').rglob('nameless-candidate-source.json'))
+          if len(files)!=1 or len(manifests)!=1: raise SystemExit('Unexpected candidate artifact')
+          source=json.loads(manifests[0].read_text())
+          if (source.get('base_commit')!='71a069ab1babe94498c14d63ee2bbe40fb3f640c'
+              or source.get('guard_commit')!='fa9c7bf2807efc5a980640d0ffa64ecd4ee0d1fa'
+              or source.get('checkout_commit')!=os.environ['GITHUB_SHA']
+              or len(source.get('overlays_sha256',{}))!=8):
+              raise SystemExit('Unexpected candidate provenance')
+          with zipfile.ZipFile(files[0]) as jar:
+              if jar.testzip() or jar.namelist().count('plugin.yml')!=1: raise SystemExit('Corrupt JAR')
+              meta=jar.read('plugin.yml').decode('utf-8')
+              if "name: CHRDK_Core" not in meta or "2.0.26-rc.64-nameless.1" not in meta:
+                  raise SystemExit('Unexpected Core version')
+              for required in ('ru/cherdakmd/chrdkregister/NamelessCommandGuard.class',
+                               'ru/cherdakmd/chrdkregister/NamelessFreshLogin.class'):
+                  if required not in jar.namelist(): raise SystemExit('Guard missing')
+          target=Path('release')/files[0].name
+          shutil.copyfile(files[0],target)
+          digest=hashlib.sha256(target.read_bytes()).hexdigest()
+          result={'base_commit':source['base_commit'], 'guard_commit':source['guard_commit'],
+                  'release_commit':os.environ['GITHUB_SHA'], 'tested_run':os.environ['TESTED_RUN'],
+                  'core_jar':target.name, 'sha256':digest, 'overlays_sha256':source['overlays_sha256']}
+          Path('release/manifest.json').write_text(json.dumps(result,indent=2,sort_keys=True)+'\n')
+          Path('release/SHA256SUMS.txt').write_text(f'{digest}  {target.name}\n')
+          print(f'{target.name}: {digest}')
+          PY
+          cat > release/RELEASE-NOTES.md <<'EOF'
+          Обновление CHRDK_Core на основе опубликованного **2.0.26-rc.64**. Оно содержит защиту команд NamelessMC и исправление повторного входа после `/logout` при свободном входе. Это отдельный JAR ядра, а не полный комплект плагинов и не переименование RC.64 в полную стабильную версию 2.0.26.
+
+          Для команд NamelessMC нужен ввод игрового пароля в текущем соединении в последние пять минут и завершение необходимой 2FA. Одного восстановления IP-сессии недостаточно. Если срок прошёл, игрок может выполнить `/logout`, заново войти и затем подтвердить привязку. Защищаются все команды, принадлежащие NamelessMC, включая настроенные имена и серверные алиасы; обычный `/register` CHRDK не блокируется.
+
+          **Проверки:** исходный Core RC.64 пересобран побайтно одинаковым с опубликованным релизом; автоматические тесты и запуск Purpur 26.3-2658 с Nameless Plugin Paper 3.4.2 пройдены. Проверка Purpur использовала имитацию игрока и подтверждения; реальный `/verify` с игровым клиентом и сайтом и JAR, установленный на работающем сервере, по хешу не проверены.
+
+          **Ограничения:** консоль, другие доверенные плагины и владелец API-ключа могут обращаться к NamelessMC в обход проверки игровых команд. Уже отправленный асинхронный запрос не отзывается при последующем выходе. Маскировка `/verify` в логах зависит от конфигурации и совместимости Paper; нестандартные имена команд и журналы других плагинов могут не маскироваться. Не публикуйте коды подтверждения или API-ключи.
+
+          Выпуск сам ничего не устанавливает и не перезапускает сервер. Перед применением проверьте установленный JAR и совместимость окружения; сохранить данные и существующую привязку необходимо. Контрольная сумма и происхождение JAR приложены.
+          EOF
+      - name: Publish regular release with validated assets
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title 'CHRDK Core RC.64 — защита привязки NamelessMC' \
+            --notes-file release/RELEASE-NOTES.md --draft --latest=false
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" \
+            release/chrdk-core-2.0.26-rc.64-nameless.1.jar release/SHA256SUMS.txt release/manifest.json
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,assets > release-view.json
+          python3 - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          view=json.load(open('release-view.json'))
+          if not view['isDraft'] or view['isPrerelease']: raise SystemExit('Unexpected release state')
+          names={a['name']:a for a in view['assets']}
+          files=list(Path('release').glob('*.jar'))+[Path('release/SHA256SUMS.txt'),Path('release/manifest.json')]
+          if set(names)!={p.name for p in files}: raise SystemExit('Unexpected assets')
+          for p in files:
+              expected='sha256:'+hashlib.sha256(p.read_bytes()).hexdigest()
+              if names[p.name].get('digest')!=expected: raise SystemExit(f'Invalid asset digest: {p.name}')
+          PY
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest=false
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,isDraft,isPrerelease,assets --jq '{url,isDraft,isPrerelease,assets:[.assets[]|{name,digest}]}'

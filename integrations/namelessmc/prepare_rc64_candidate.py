@@ -16,7 +16,7 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
 BASE = '71a069ab1babe94498c14d63ee2bbe40fb3f640c'
-GUARD = '589c0b838d03778433e4d6e4681733aac8680384'
+GUARD = 'fa9c7bf2807efc5a980640d0ffa64ecd4ee0d1fa'
 PRODUCTION = (
     'src/main/java/ru/cherdakmd/chrdkregister/AccessManager.java',
     'src/main/java/ru/cherdakmd/chrdkregister/RegisterPlugin.java',

@@ -41,7 +41,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 .github/scripts/prepare_papi.py
-          ./gradlew --no-daemon --no-configuration-cache -Pplugin_version=2.0.26-rc.64-nameless.1-candidate \
+          ./gradlew --no-daemon --no-configuration-cache -Pplugin_version=2.0.26-rc.64-nameless.1 \
             -Pchrdk.papiJar=build/dependencies/PlaceholderAPI-2.12.3.jar \
             :test --tests 'ru.cherdakmd.chrdkregister.NamelessAuthenticationIntegrationTest' \
             --tests 'ru.cherdakmd.chrdkregister.NamelessCommandGuardTest' \
@@ -69,7 +69,7 @@ jobs:
           print('Rebuilt RC64 Core SHA-256:  ',actual)
           if actual!=expected:
               raise SystemExit('Rebuilt base differs from release; candidate must not be distributed.')
-          candidate=Path('build/nameless-rc64-candidate/build/libs/chrdk-core-2.0.26-rc.64-nameless.1-candidate.jar')
+          candidate=Path('build/nameless-rc64-candidate/build/libs/chrdk-core-2.0.26-rc.64-nameless.1.jar')
           print('Candidate SHA-256:',hashlib.sha256(candidate.read_bytes()).hexdigest())
           PY
       # The owner previously accepted Minecraft's EULA for disposable CI servers.
@@ -96,7 +96,7 @@ jobs:
             -C build/nameless-probe-classes . -C build/nameless-probe-meta plugin.yml
           python3 integrations/namelessmc/purpur_rc64_guard_probe.py --accept-eula \
             --server-jar build/purpur-2658.jar \
-            --core-jar build/nameless-rc64-candidate/build/libs/chrdk-core-2.0.26-rc.64-nameless.1-candidate.jar \
+            --core-jar build/nameless-rc64-candidate/build/libs/chrdk-core-2.0.26-rc.64-nameless.1.jar \
             --nameless-jar build/nameless-paper-3.4.2.jar --probe-jar build/nameless-guard-probe.jar \
             --log build/nameless-guard-purpur.log
       - name: Report disposable server diagnostics
@@ -117,6 +117,6 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           path: |
-            build/nameless-rc64-candidate/build/libs/chrdk-core-2.0.26-rc.64-nameless.1-candidate.jar
+            build/nameless-rc64-candidate/build/libs/chrdk-core-2.0.26-rc.64-nameless.1.jar
             build/nameless-rc64-candidate/nameless-candidate-source.json
             build/nameless-rc64-candidate/build/test-results/test/*.xml
