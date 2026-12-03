@@ -49,13 +49,13 @@ final class ProfileExtras {
         } catch (RuntimeException | LinkageError ignored) { /* incomplete tally */ }
         if (!stats.isEmpty()) data.put("statistics", stats);
         try {
-            int ticks = player.getStatistic(Statistic.PLAY_ONE_TICK);
+            int ticks = player.getStatistic(Statistic.PLAY_ONE_MINUTE);
             if (ticks >= 0) data.put("playtime_seconds", ticks / 20);
         } catch (RuntimeException | LinkageError ignored) { /* unknown playtime */ }
         try {
             if (rebirths != null) {
                 var count = rebirths.rebirths(player);
-                if (count.isPresent() && count.getAsInt() >= 0 && count.getAsInt() <= 100000) data.put("rebirths", count.getAsInt());
+                if (count.isPresent() && count.getAsInt() >= 0 && count.getAsInt() <= 1000000) data.put("rebirths", count.getAsInt());
             }
         } catch (RuntimeException | LinkageError ignored) { /* no fake zero */ }
         try {

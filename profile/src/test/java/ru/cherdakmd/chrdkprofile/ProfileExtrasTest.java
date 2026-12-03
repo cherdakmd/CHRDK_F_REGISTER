@@ -25,7 +25,7 @@ final class ProfileExtrasTest {
         when(core.rankId("Alice")).thenReturn("keeper");
         when(player.getStatistic(Statistic.MOB_KILLS)).thenReturn(123);
         when(player.getStatistic(Statistic.DEATHS)).thenThrow(new IllegalStateException());
-        when(player.getStatistic(Statistic.PLAY_ONE_TICK)).thenReturn(72000);
+        when(player.getStatistic(Statistic.PLAY_ONE_MINUTE)).thenReturn(72000);
         when(player.getStatistic(Statistic.MINE_BLOCK, Material.STONE)).thenReturn(12);
         when(manager.getPlugin("CHRDK_Guilds")).thenReturn(guilds);
         when(guilds.isEnabled()).thenReturn(true);

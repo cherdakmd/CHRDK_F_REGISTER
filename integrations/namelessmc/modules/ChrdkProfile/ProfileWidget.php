@@ -90,7 +90,7 @@ final class ChrdkProfileWidget extends ProfileWidgetBase {
             $output .= '<p><strong>Платный ранг:</strong> ' . self::escape(self::PAID_RANKS[$rank]) . '</p>';
         }
         $rebirths = $data['rebirths'] ?? null;
-        if (is_int($rebirths) && $rebirths >= 0 && $rebirths <= 100000) {
+        if (is_int($rebirths) && $rebirths >= 0 && $rebirths <= 1000000) {
             $output .= '<p><strong>Перерождений:</strong> ' . $rebirths . '</p>';
         }
         $seconds = $data['playtime_seconds'] ?? null;
