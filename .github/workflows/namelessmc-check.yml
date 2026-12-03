@@ -1,0 +1,37 @@
+name: NamelessMC integration checks
+on:
+  push:
+    branches: ['arena/**']
+    paths:
+      - 'integrations/namelessmc/**'
+      - 'web/src/main/resources/site/hero.png'
+      - '.github/workflows/namelessmc-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  module-and-theme:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.1'
+          extensions: curl
+          coverage: none
+      - name: Get pinned NamelessMC 2.2.5 source
+        run: |
+          curl --fail --silent --show-error --location --retry 3 -o /tmp/nameless.tar.gz https://codeload.github.com/NamelessMC/Nameless/tar.gz/refs/tags/v2.2.5
+          echo '3abb560c015a78875415b48b2a31859f1974456285033ab02f7450503d9e4618  /tmp/nameless.tar.gz' | sha256sum -c -
+          tar -xzf /tmp/nameless.tar.gz -C /tmp
+      - name: Lint and test release widget
+        run: |
+          for file in integrations/namelessmc/modules/ChrdkReleases/*.php; do php -l "$file"; done
+          php integrations/namelessmc/tests/release-feed.php
+          php integrations/namelessmc/tests/nameless-contract.php /tmp/Nameless-2.2.5
+      - name: Build and verify theme
+        run: |
+          python3 integrations/namelessmc/tests/theme-test.py /tmp/Nameless-2.2.5
+          python3 integrations/namelessmc/theme/build_theme.py /tmp/Nameless-2.2.5 /tmp/CHRDKDark
+          php -l /tmp/CHRDKDark/template.php
+          php -l /tmp/CHRDKDark/template_settings/settings.php

@@ -1,0 +1,27 @@
+/* CHRDK dark Minecraft theme on the NamelessMC 2.2.5 DefaultRevamp base. */
+body.dark, body.dark > .pusher { background: #101a14; color: #e5eadb; }
+body.dark .ui.secondary.menu:not(.inverted), body.dark .ui.top.attached.menu:not(.inverted) {
+    background: #15221a; border-color: #354a38; color: #e6ead9;
+}
+body.dark .ui.card, body.dark .ui.segment, body.dark .ui.segment.attached:not(.basic), body.dark .ui.vertical.menu {
+    background-color: #1b2a20; border: 1px solid #394f3d; box-shadow: none;
+}
+body.dark .ui.card > .content, body.dark .ui.card > .extra, body.dark .ui.divided.list > .item { border-color: #394f3d; }
+body.dark .ui.header, body.dark .ui.card > .content > .header, body.dark .ui.card .description,
+body.dark .ui.list .item .header, body.dark .ui.form .field > label { color: #edf0df; }
+body.dark a { color: #c5d79e; }
+body.dark a:hover { color: #e1ebc8; }
+body.dark .ui.form input:not(.button), body.dark .ui.form textarea,
+body.dark .ui.selection.dropdown, body.dark .ui.form .field .ui.dropdown .menu .item {
+    background: #142018 !important; color: #f3f4e8 !important; border-color: #4b604b;
+}
+body.dark .ui.form input::placeholder, body.dark .ui.form textarea::placeholder { color: #a4b5a0; opacity: 1; }
+body.dark .ui.primary.button { background: #b9ce92; color: #142016; }
+body.dark .ui.primary.button:hover { background: #d5e2b7; color: #142016; }
+body.dark .ui.masthead {
+    background: linear-gradient(90deg, rgba(9,19,12,.96), rgba(14,25,16,.55)), url('../img/chrdk-hero.png') center 48% / cover;
+    border-bottom: 1px solid #43523b;
+}
+body.dark #footer { background: #0d1711; border-top: 1px solid #354a38; }
+body.dark :focus-visible { outline: 2px solid #e2d594; outline-offset: 3px; }
+body.dark .chrdk-releases .description { color: #afbea4; }
