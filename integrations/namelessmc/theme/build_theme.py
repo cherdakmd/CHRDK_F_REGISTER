@@ -44,6 +44,7 @@ def main():
             f.write('\n' + (HERE / 'chrdk.css').read_text(encoding='utf-8'))
         shutil.copyfile(HERE / 'home/index.tpl', output / 'index.tpl')
         shutil.copyfile(HERE / 'home/chrdk-home.css', output / 'css/chrdk-home.css')
+        shutil.copyfile(HERE / 'home/chrdk-home.js', output / 'js/chrdk-home.js')
         (output / 'img').mkdir(exist_ok=True)
         shutil.copyfile(HERE.parents[2] / 'web/src/main/resources/site/hero.png', output / 'img/chrdk-hero.png')
         shutil.copyfile(args.nameless_root / 'LICENSE.txt', output / 'LICENSE-NamelessMC.txt')

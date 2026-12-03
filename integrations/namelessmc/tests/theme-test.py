@@ -22,6 +22,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert 'CHRDK dark Minecraft theme' in (theme / 'css/custom.css').read_text()
     assert (theme / 'index.tpl').read_bytes() == (base / 'theme/home/index.tpl').read_bytes()
     assert (theme / 'css/chrdk-home.css').read_bytes() == (base / 'theme/home/chrdk-home.css').read_bytes()
+    assert (theme / 'js/chrdk-home.js').read_bytes() == (base / 'theme/home/chrdk-home.js').read_bytes()
     assert (theme / 'img/chrdk-hero.png').is_file()
     assert (theme / 'LICENSE-NamelessMC.txt').is_file()
     assert original.read_bytes() == before

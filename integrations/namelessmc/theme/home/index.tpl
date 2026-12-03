@@ -1,6 +1,6 @@
 {include file='header.tpl'}
 {include file='navbar.tpl'}
-<link rel="stylesheet" href="{$TEMPLATE.path|escape:'html'}css/chrdk-home.css?v=1">
+<link rel="stylesheet" href="{$TEMPLATE.path|escape:'html'}css/chrdk-home.css?v=2">
 
 {if isset($HOME_SESSION_FLASH)}
 <div class="ui success icon message"><i class="check icon"></i><div class="content"><div class="header">{$SUCCESS_TITLE}</div>{$HOME_SESSION_FLASH}</div></div>
@@ -19,7 +19,8 @@
                 {if isset($NAV_LINKS.forum.link)}<a class="chrdk-button chrdk-button-primary" href="{$NAV_LINKS.forum.link|escape:'html'}">Открыть форум <span aria-hidden="true">↗</span></a>{/if}
                 <a class="chrdk-button chrdk-button-secondary" href="#chrdk-updates">Последние новости <span aria-hidden="true">↓</span></a>
             </div>
-            <div class="chrdk-address"><span>АДРЕС СЕРВЕРА</span><code>mc.chrdk.space:25574</code></div>
+            <div class="chrdk-address"><span>АДРЕС СЕРВЕРА</span><button class="chrdk-copy-address" type="button" aria-label="Скопировать адрес сервера mc.chrdk.space"><code>mc.chrdk.space</code><span aria-hidden="true">КОПИРОВАТЬ ↗</span></button></div>
+            <span class="chrdk-copy-status" role="status" aria-live="polite"></span>
         </div>
         <div class="chrdk-hero-bottom" aria-hidden="true"><span>ЧЕРДАК / МИР ДЛЯ СВОИХ</span><span>ИССЛЕДУЙ · СОЗДАВАЙ · ОБЩАЙСЯ</span></div>
     </section>
@@ -67,4 +68,5 @@
         {/if}
     </div>
 </main>
+<script src="{$TEMPLATE.path|escape:'html'}js/chrdk-home.js?v=1" defer></script>
 {include file='footer.tpl'}

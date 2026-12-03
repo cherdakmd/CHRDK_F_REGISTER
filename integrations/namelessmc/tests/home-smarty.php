@@ -35,10 +35,11 @@ $smarty->assign([
     'WIDGETS_RIGHT' => ['<div>Новости GitHub</div>'],
 ]);
 $html = $smarty->fetch('index.tpl');
-foreach (['Твой мир.', 'mc.chrdk.space:25574', 'Пост сообщества', 'Содержимое форума', 'Левый виджет', 'Новости GitHub', '/forum?foo=1&amp;bar=2', 'chrdk-home.css?v=1'] as $expected) {
+foreach (['Твой мир.', 'mc.chrdk.space', 'chrdk-copy-address', 'Пост сообщества', 'Содержимое форума', 'Левый виджет', 'Новости GitHub', '/forum?foo=1&amp;bar=2', 'chrdk-home.css?v=2', 'chrdk-home.js?v=1'] as $expected) {
     if (!str_contains($html, $expected)) throw new RuntimeException('Missing: ' . $expected);
 }
 if (substr_count($html, 'Новости GitHub') !== 1) throw new RuntimeException('Widget rendered more than once');
+if (str_contains($html, 'mc.chrdk.space:25574')) throw new RuntimeException('Port should not be displayed');
 $smarty->assign('HOME_TYPE', 'custom');
 $smarty->assign('CUSTOM_HOME_CONTENT', '<p>Собственное содержание</p>');
 $smarty->assign('NAV_LINKS', []);
