@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 
 (async () => {
   const html = fs.readFileSync(process.argv[2], 'utf8')
-    .replace('</head>', `<style>body{margin:0;background:#101a14;color:#e5eadb;font-family:Arial,sans-serif}.ui.container{width:calc(100% - 36px);max-width:1127px;margin:auto}.fixture-navbar{background:#15221a;padding:18px;color:#edf0df}.ui.card{background:#1b2a20;border:1px solid #394f3d;color:#e5eadb}.ui.card>.content,.ui.card>.extra{padding:18px}.ui.card .header{font-size:18px;font-weight:bold}.ui.card a{color:#c5d79e}.ui.card .meta{color:#a0b09f}.ui.card .description{color:#edf0df}.ui.card .extra{border-top:1px solid #394f3d}.ui.button{background:#b9ce92;color:#142016;padding:8px 12px}.ui.popup{display:none}.ui.avatar{width:25px;height:25px}.right.floated{float:right}</style></head>`)
+    .replace('</head>', `<style>body{margin:0;background:#101a14;color:#e5eadb;font-family:Arial,sans-serif}.ui.container{width:calc(100% - 36px);max-width:1127px;margin:auto}.fixture-navbar{background:#15221a;padding:18px;color:#edf0df}.ui.card{background:#1b2a20;border:1px solid #394f3d;color:#e5eadb}.ui.card>.content,.ui.card>.extra{padding:18px}.ui.card .header{font-size:18px;font-weight:bold}.ui.card a{color:#c5d79e}.ui.card .meta{color:#a0b09f}.ui.card .description{color:#edf0df}.ui.card .extra{border-top:1px solid #394f3d}.ui.button{background:#b9ce92;color:#142016;padding:8px 12px}.ui.popup{display:none}.ui.avatar{width:25px;height:25px}.right.floated{float:right}button{background:white;color:black}code{background:#eee;color:#eee}</style></head>`)
     .replace('<div>Новости GitHub</div>', `<div class="ui fluid card chrdk-releases"><div class="content"><h4 class="ui header">Новости CHRDK</h4><div class="ui relaxed divided list"><article class="item"><div class="content"><a class="header">CHRDK игровые плагины 2.0.26-rc.64 — предварительный выпуск</a><div class="description">Предварительная версия · 2026-12-01</div></div></article><article class="item"><div class="content"><a class="header">CHRDK полный комплект 2.0.26-rc.64</a><div class="description">Предварительная версия · 2026-12-01</div></div></article></div><p>Публикация на GitHub не означает, что обновление установлено на сервере.</p></div></div>`);
   const css = fs.readFileSync('integrations/namelessmc/theme/home/chrdk-home.css');
   const script = fs.readFileSync('integrations/namelessmc/theme/home/chrdk-home.js');
@@ -35,6 +35,20 @@ const assert = require('node:assert/strict');
       const copy = page.locator('.chrdk-copy-address');
       assert.match(await copy.innerText(), /mc\.chrdk\.space/);
       assert.doesNotMatch(await copy.innerText(), /25574/);
+      const styles = await copy.evaluate(el => ({
+        background: getComputedStyle(el).backgroundColor,
+        text: getComputedStyle(el.querySelector('code')).color,
+        codeBackground: getComputedStyle(el.querySelector('code')).backgroundColor,
+        rect: el.getBoundingClientRect().toJSON(),
+      }));
+      assert.equal(styles.background, 'rgb(23, 41, 28)');
+      assert.equal(styles.text, 'rgb(240, 244, 232)');
+      assert.equal(styles.codeBackground, 'rgba(0, 0, 0, 0)');
+      assert.ok(styles.rect.width > 100 && styles.rect.height >= 34);
+      if (width === 1440) {
+        const heroHeight = await page.locator('.chrdk-hero').evaluate(el => el.getBoundingClientRect().height);
+        assert.ok(heroHeight < 360, `Desktop hero too tall: ${heroHeight}`);
+      }
       await copy.click();
       await page.waitForFunction(() => window.__copiedAddress === 'mc.chrdk.space');
       assert.equal(await page.locator('.chrdk-copy-status').innerText(), 'Адрес скопирован');

@@ -35,7 +35,7 @@ $smarty->assign([
     'WIDGETS_RIGHT' => ['<div>Новости GitHub</div>'],
 ]);
 $html = $smarty->fetch('index.tpl');
-foreach (['Твой мир.', 'mc.chrdk.space', 'chrdk-copy-address', 'Пост сообщества', 'Содержимое форума', 'Левый виджет', 'Новости GitHub', '/forum?foo=1&amp;bar=2', 'chrdk-home.css?v=2', 'chrdk-home.js?v=1'] as $expected) {
+foreach (['Твой мир.', 'mc.chrdk.space', 'chrdk-copy-address', 'Пост сообщества', 'Содержимое форума', 'Левый виджет', 'Новости GitHub', '/forum?foo=1&amp;bar=2', 'chrdk-home.css?v=3', 'chrdk-home.js?v=1'] as $expected) {
     if (!str_contains($html, $expected)) throw new RuntimeException('Missing: ' . $expected);
 }
 if (substr_count($html, 'Новости GitHub') !== 1) throw new RuntimeException('Widget rendered more than once');

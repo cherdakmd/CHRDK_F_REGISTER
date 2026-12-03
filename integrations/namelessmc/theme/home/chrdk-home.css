@@ -1,30 +1,31 @@
 /* CHRDKDark 2.2.5 homepage only. Other NamelessMC pages keep their own layout. */
 body#page-index .ui.masthead { display: none; }
 .chrdk-home { padding: 10px 0 48px; color: #e6eadb; }
-.chrdk-hero { min-height: 365px; position: relative; overflow: hidden; display: flex; align-items: center; border: 1px solid #3c503d; border-radius: 3px; background: linear-gradient(90deg, rgba(9,19,12,.98) 0%, rgba(9,19,12,.88) 32%, rgba(9,19,12,.2) 100%), linear-gradient(0deg, rgba(9,19,12,.75), transparent 45%), url('../img/chrdk-hero.png') center 46% / cover; }
-.chrdk-hero-inner { position: relative; max-width: 640px; padding: 45px 6% 66px; }
+.chrdk-hero { min-height: 300px; position: relative; overflow: hidden; display: flex; align-items: center; border: 1px solid #3c503d; border-radius: 3px; background: linear-gradient(90deg, rgba(9,19,12,.98) 0%, rgba(9,19,12,.88) 32%, rgba(9,19,12,.2) 100%), linear-gradient(0deg, rgba(9,19,12,.75), transparent 45%), url('../img/chrdk-hero.png') center 46% / cover; }
+.chrdk-hero-inner { position: relative; max-width: 640px; padding: 30px 6% 45px; }
 .chrdk-eyebrow { display: block; color: #b9c99d; font-size: 10px; font-weight: 800; letter-spacing: .18em; line-height: 1.5; }
 .chrdk-dot { display: inline-block; width: 7px; height: 7px; margin: 0 7px 1px 0; background: #c7d9a7; border-radius: 50%; }
-.chrdk-home .chrdk-hero h1 { margin: 14px 0 12px; font-family: Georgia, serif; font-size: clamp(40px, 4.5vw, 58px); line-height: 1.03; letter-spacing: -.045em; font-weight: 400; color: #f0f0df; }
+.chrdk-home .chrdk-hero h1 { margin: 10px 0 8px; font-family: Georgia, serif; font-size: clamp(36px, 4vw, 48px); line-height: 1.03; letter-spacing: -.045em; font-weight: 400; color: #f0f0df; }
 .chrdk-home .chrdk-hero h1 span, .chrdk-home h2 em { color: #cad9af; font-style: normal; }
-.chrdk-hero p { max-width: 380px; color: #c8d2c1; font-size: 15px; line-height: 1.7; }
-.chrdk-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
-.chrdk-home .chrdk-button { display: inline-flex; align-items: center; justify-content: center; gap: 20px; min-height: 46px; padding: 12px 16px; border: 1px solid transparent; border-radius: 3px; font-size: 12px; font-weight: 700; text-decoration: none; }
+.chrdk-hero p { max-width: 380px; color: #c8d2c1; font-size: 15px; line-height: 1.5; margin: 0; }
+.chrdk-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+.chrdk-home .chrdk-button { display: inline-flex; align-items: center; justify-content: center; gap: 20px; min-height: 40px; padding: 10px 14px; border: 1px solid transparent; border-radius: 3px; font-size: 12px; font-weight: 700; text-decoration: none; }
 .chrdk-home .chrdk-button-primary { background: #c9dba8; color: #142017; }
 .chrdk-home .chrdk-button-primary:hover { background: #e1ebce; color: #142017; }
 .chrdk-home .chrdk-button-secondary { border-color: #72836e; background: rgba(19,32,22,.75); color: #ecf0e4; }
 .chrdk-home .chrdk-button-secondary:hover { border-color: #bdcfa4; color: #fff; }
-.chrdk-address { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 14px; color: #9cac99; font-size: 10px; letter-spacing: .13em; }
-.chrdk-copy-address { display: inline-flex; align-items: center; gap: 9px; padding: 5px 8px; border: 1px solid #64775c; border-radius: 3px; background: rgba(15,27,18,.8); cursor: pointer; }
-.chrdk-copy-address code { color: #e2ead5; font-size: 12px; letter-spacing: 0; user-select: all; }
-.chrdk-copy-address span { color: #bdcead; font-size: 9px; font-weight: 700; letter-spacing: .08em; }
-.chrdk-copy-status { display: block; min-height: 16px; margin-top: 5px; color: #d4e3c5; font-size: 11px; }
-.chrdk-hero-bottom { position: absolute; bottom: 19px; left: 3%; right: 3%; display: flex; justify-content: space-between; gap: 15px; color: #9aac98; font-size: 9px; font-weight: 700; letter-spacing: .13em; }
+.chrdk-address { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; color: #9cac99; font-size: 10px; letter-spacing: .13em; }
+.chrdk-home button.chrdk-copy-address { appearance: none; display: inline-flex; align-items: center; gap: 10px; min-height: 34px; padding: 6px 10px; border: 1px solid #7b9270; border-radius: 3px; background: #17291c; color: #f0f4e8; font: inherit; cursor: pointer; }
+.chrdk-home .chrdk-copy-address code { padding: 0; background: transparent; color: #f0f4e8; font-size: 13px; font-weight: 700; letter-spacing: 0; user-select: all; }
+.chrdk-home .chrdk-copy-address span { color: #bdcead; font-size: 9px; font-weight: 700; letter-spacing: .08em; }
+.chrdk-copy-status { display: block; margin-top: 5px; color: #d4e3c5; font-size: 11px; }
+.chrdk-copy-status:empty { display: none; }
+.chrdk-hero-bottom { position: absolute; bottom: 12px; left: 3%; right: 3%; display: flex; justify-content: space-between; gap: 15px; color: #9aac98; font-size: 9px; font-weight: 700; letter-spacing: .13em; }
 .chrdk-intro { display: grid; grid-template-columns: 1.15fr 1fr auto; align-items: center; gap: 35px; padding: 29px 0; border-bottom: 1px solid #344739; }
 .chrdk-home h2 { margin: 8px 0 0; color: #edf0df; font-family: Georgia, serif; font-size: clamp(26px, 3vw, 36px); font-weight: 400; line-height: 1.15; letter-spacing: -.03em; }
 .chrdk-intro p, .chrdk-invitation p { margin: 0; color: #b1c0ae; line-height: 1.7; }
 .chrdk-intro > a, .chrdk-section-heading a { color: #cadbb6; font-size: 12px; font-weight: 700; white-space: nowrap; }
-.chrdk-home-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 350px); gap: 28px; padding-top: 34px; }
+.chrdk-home-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 350px); gap: 28px; padding-top: 28px; }
 .chrdk-home-grid.chrdk-home-grid-full { grid-template-columns: minmax(0, 1fr); }
 .chrdk-section-heading { display: flex; align-items: end; justify-content: space-between; gap: 15px; margin-bottom: 16px; }
 .chrdk-section-heading h2 { font-size: 29px; }
@@ -46,7 +47,7 @@ body.dark .chrdk-home .chrdk-releases p { color: #bdcdb8; line-height: 1.55; fon
 .chrdk-widgets-left { margin-top: 20px; }
 .chrdk-home a:focus-visible, .chrdk-home button:focus-visible { outline: 2px solid #e2d594; outline-offset: 3px; }
 @media (max-width: 900px) { .chrdk-intro { grid-template-columns: 1fr 1fr; } .chrdk-intro > a { grid-column: 1 / -1; } .chrdk-home-grid { grid-template-columns: minmax(0, 1fr) minmax(240px, 300px); gap: 20px; } }
-@media (max-width: 700px) { .chrdk-hero { min-height: 340px; background-position: 62% center; } .chrdk-hero-inner { padding: 40px 7% 64px; } .chrdk-hero-bottom span:last-child { display: none; } .chrdk-intro { grid-template-columns: 1fr; gap: 12px; padding: 25px 0; } .chrdk-intro > a { grid-column: auto; } .chrdk-home-grid { grid-template-columns: 1fr; padding-top: 26px; } .chrdk-invitation { align-items: start; flex-direction: column; } .chrdk-section-heading { flex-wrap: wrap; } .chrdk-home { padding-bottom: 42px; } }
+@media (max-width: 700px) { .chrdk-hero { min-height: 300px; background-position: 62% center; } .chrdk-hero-inner { padding: 28px 7% 45px; } .chrdk-hero-bottom span:last-child { display: none; } .chrdk-intro { grid-template-columns: 1fr; gap: 12px; padding: 25px 0; } .chrdk-intro > a { grid-column: auto; } .chrdk-home-grid { grid-template-columns: 1fr; padding-top: 26px; } .chrdk-invitation { align-items: start; flex-direction: column; } .chrdk-section-heading { flex-wrap: wrap; } .chrdk-home { padding-bottom: 42px; } }
 
 /* Gentle entrance and interaction; respect the visitor's reduced-motion preference. */
 @keyframes chrdk-enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
@@ -56,5 +57,5 @@ body.dark .chrdk-home .chrdk-releases p { color: #bdcdb8; line-height: 1.55; fon
 .chrdk-home-grid { animation-delay: .14s; }
 .chrdk-dot { animation: chrdk-glow 4s ease-in-out infinite; }
 .chrdk-home .chrdk-button, .chrdk-copy-address, .chrdk-home .chrdk-sidebar .ui.card { transition: transform .2s ease, border-color .2s ease, background-color .2s ease; }
-@media (hover: hover) { .chrdk-home .chrdk-button:hover, .chrdk-copy-address:hover { transform: translateY(-2px); } .chrdk-home .chrdk-sidebar .ui.card:hover { border-color: #718b69; } }
-@media (prefers-reduced-motion: reduce) { .chrdk-hero-inner, .chrdk-intro, .chrdk-home-grid, .chrdk-dot { animation: none; } .chrdk-home .chrdk-button, .chrdk-copy-address, .chrdk-home .chrdk-sidebar .ui.card { transition: none; } .chrdk-home .chrdk-button:hover, .chrdk-copy-address:hover { transform: none; } }
+@media (hover: hover) { .chrdk-home .chrdk-button:hover, .chrdk-home button.chrdk-copy-address:hover { transform: translateY(-2px); } .chrdk-home .chrdk-sidebar .ui.card:hover { border-color: #718b69; } }
+@media (prefers-reduced-motion: reduce) { .chrdk-hero-inner, .chrdk-intro, .chrdk-home-grid, .chrdk-dot { animation: none; } .chrdk-home .chrdk-button, .chrdk-copy-address, .chrdk-home .chrdk-sidebar .ui.card { transition: none; } .chrdk-home .chrdk-button:hover, .chrdk-home button.chrdk-copy-address:hover { transform: none; } }

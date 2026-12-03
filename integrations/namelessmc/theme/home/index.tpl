@@ -1,6 +1,6 @@
 {include file='header.tpl'}
 {include file='navbar.tpl'}
-<link rel="stylesheet" href="{$TEMPLATE.path|escape:'html'}css/chrdk-home.css?v=2">
+<link rel="stylesheet" href="{$TEMPLATE.path|escape:'html'}css/chrdk-home.css?v=3">
 
 {if isset($HOME_SESSION_FLASH)}
 <div class="ui success icon message"><i class="check icon"></i><div class="content"><div class="header">{$SUCCESS_TITLE}</div>{$HOME_SESSION_FLASH}</div></div>
@@ -24,12 +24,6 @@
         </div>
         <div class="chrdk-hero-bottom" aria-hidden="true"><span>ЧЕРДАК / МИР ДЛЯ СВОИХ</span><span>ИССЛЕДУЙ · СОЗДАВАЙ · ОБЩАЙСЯ</span></div>
     </section>
-
-    <div class="chrdk-intro">
-        <div><span class="chrdk-eyebrow">МЕСТО ВСТРЕЧИ</span><h2>Всё начинается <em>здесь.</em></h2></div>
-        <p>Следи за обновлениями, делись идеями и присоединяйся к жизни сообщества.</p>
-        {if isset($NAV_LINKS.forum.link)}<a href="{$NAV_LINKS.forum.link|escape:'html'}">На форум <span aria-hidden="true">↗</span></a>{/if}
-    </div>
 
     <div class="chrdk-home-grid{if !count($WIDGETS_RIGHT)} chrdk-home-grid-full{/if}" id="chrdk-updates">
         <section class="chrdk-main-column" aria-labelledby="chrdk-community-title">
