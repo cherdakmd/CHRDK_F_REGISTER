@@ -40,6 +40,8 @@ final class WebsiteBindingCoordinator {
     private final WebsiteCredentialWriter writer;
     private final Runnable afterConsume;
     private Attempt active;
+    // A fresh identity token invalidates all prior website evidence on each accepted bind.
+    private Object credentialEpoch=new Object();
     private boolean closed;
 
     WebsiteBindingCoordinator(Object identityMonitor,IdentityFence fence,WebsiteCredentialJournal journal) {
@@ -52,6 +54,9 @@ final class WebsiteBindingCoordinator {
         this.identityMonitor=Objects.requireNonNull(identityMonitor); this.fence=Objects.requireNonNull(fence);
         this.codes=Objects.requireNonNull(codes); this.writer=Objects.requireNonNull(writer);
         this.afterConsume=Objects.requireNonNull(afterConsume);
+    }
+    boolean owns(Object monitor,WebsiteCredentialJournal journal) {
+        return identityMonitor==monitor && writer.owns(monitor,journal);
     }
     /** Only verified game code may call this; never log or broadcast the returned secret. */
     String issue(CoreWebGateway.Principal principal) {
@@ -88,6 +93,7 @@ final class WebsiteBindingCoordinator {
             var principal=codes.consume(code);
             if (principal==null || !expectedName.equalsIgnoreCase(principal.playerName()) || !fence.current(principal))
                 return CompletableFuture.completedStage(false);
+            credentialEpoch=new Object();
             active=attempt=new Attempt(principal);
         }
         try {
@@ -120,6 +126,16 @@ final class WebsiteBindingCoordinator {
         } catch (RuntimeException | Error failure) {
             finish(attempt); throw failure;
         }
+    }
+    /** Memory-only stamp: the journal must still be verified separately off-lock. */
+    Object credentialStamp() {
+        if (!Thread.holdsLock(identityMonitor)) throw new IllegalStateException("Core monitor required");
+        return closed || active!=null ? null : credentialEpoch;
+    }
+    /** Requires the shared Core monitor and a stamp from this coordinator. */
+    boolean credentialStampValid(Object stamp) {
+        if (!Thread.holdsLock(identityMonitor)) throw new IllegalStateException("Core monitor required");
+        return stamp!=null && !closed && active==null && stamp==credentialEpoch;
     }
     private boolean viable(Attempt attempt) {
         synchronized (identityMonitor) {

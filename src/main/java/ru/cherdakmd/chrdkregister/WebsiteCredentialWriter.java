@@ -44,6 +44,10 @@ final class WebsiteCredentialWriter {
         });
     }
 
+    boolean owns(Object monitor,WebsiteCredentialJournal candidate) {
+        return identityMonitor==monitor && journal==candidate;
+    }
+
     /**
      * The caller's short in-memory check runs under identityMonitor
      * after the record is forced and before the pending marker is removed. It
