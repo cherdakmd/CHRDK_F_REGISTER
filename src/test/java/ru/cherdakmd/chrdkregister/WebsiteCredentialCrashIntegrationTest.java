@@ -16,7 +16,8 @@ class WebsiteCredentialCrashIntegrationTest {
         String java=Path.of(System.getProperty("java.home"),"bin","java").toString();
         String fixture=Path.of(fixtureClass.getProtectionDomain().getCodeSource().getLocation().toURI()).toString();
         String main=Path.of(WebsitePasswordHasher.class.getProtectionDomain().getCodeSource().getLocation().toURI()).toString();
-        Process child=new ProcessBuilder(java,"-cp",fixture+File.pathSeparator+main,
+        String gateway=Path.of(ru.cherdakmd.chrdkregister.api.CoreWebGateway.class.getProtectionDomain().getCodeSource().getLocation().toURI()).toString();
+        Process child=new ProcessBuilder(java,"-cp",fixture+File.pathSeparator+main+File.pathSeparator+gateway,
                 fixtureClass.getName(),target.toString(),phase)
                 .redirectErrorStream(true).redirectOutput(root.resolve(phase+".log").toFile()).start();
         try {
@@ -48,6 +49,21 @@ class WebsiteCredentialCrashIntegrationTest {
     }
     @Test void completedWriterSurvivesProcessExit() throws Exception {
         Path target=root.resolve("writer-normal"); runChild(WebsiteWriterCrashFixture.class,target,"normal",0);
+        assertFalse(Files.exists(target.resolve("website-write.pending")));
+        try (var journal=WebsiteCredentialJournal.openExisting(target)) {
+            assertTrue(WebsitePasswordHasher.verify("synthetic-website-password",journal.snapshot().get("alice").hash()));
+        }
+    }
+
+    @Test void bindingProcessInterruptedBeforeAndAfterReservationRequiresReview() throws Exception {
+        for (String phase:new String[]{"before-append","after-append","after-reserve"}) {
+            Path target=root.resolve("binding-"+phase); runChild(WebsiteBindingCrashFixture.class,target,phase,41);
+            assertTrue(Files.isRegularFile(target.resolve("website-write.pending")));
+            assertThrows(IOException.class,() -> WebsiteCredentialJournal.openExisting(target));
+        }
+    }
+    @Test void completedBindingSurvivesProcessExit() throws Exception {
+        Path target=root.resolve("binding-normal"); runChild(WebsiteBindingCrashFixture.class,target,"normal",0);
         assertFalse(Files.exists(target.resolve("website-write.pending")));
         try (var journal=WebsiteCredentialJournal.openExisting(target)) {
             assertTrue(WebsitePasswordHasher.verify("synthetic-website-password",journal.snapshot().get("alice").hash()));
