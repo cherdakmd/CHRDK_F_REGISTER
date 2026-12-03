@@ -25,6 +25,18 @@ jobs:
         run: python3 .github/scripts/prepare_papi.py
       - name: Compile and test candidate
         run: ./gradlew --no-daemon --no-configuration-cache -Pchrdk.papiJar=build/dependencies/PlaceholderAPI-2.12.3.jar :profile:test :profile:jar
+      - name: Report unit test failures
+        if: failure()
+        run: |
+          python3 - <<'PYTEST'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          for file in Path('profile/build/test-results/test').glob('TEST-*.xml'):
+              for case in ET.parse(file).iter('testcase'):
+                  for failure in case.findall('failure'):
+                      message = (case.get('name', '') + ': ' + failure.get('message', '')).replace('%', '%25').replace('\n', '%0A').replace('\r', '%0D')
+                      print(f'::error title=Profile unit test::{message}')
+          PYTEST
       - name: Check candidate with actual released RC64 plugins on disposable Purpur
         env:
           GH_TOKEN: ${{ github.token }}

@@ -74,6 +74,8 @@ public final class ProfileProbe extends JavaPlugin {
         String after = PlaceholderAPI.setPlaceholders(player, "%chrdkprofile_snapshot%");
         check(after.startsWith("{") && after.contains("\"v\":1") && after.contains("\"achievements\":0"), "No actual gameplay projection: " + after);
         check(!after.contains(name) && !after.contains(id.toString()) && !after.contains("password"), "Unexpected private field");
+        check(after.contains("\"blocks_mined\":0") && after.contains("\"mob_kills\":0")
+                && after.contains("\"playtime_seconds\":0"), "Missing Bukkit statistics in synthetic capture: " + after);
 
         // Drive the actual NamelessMC 3.4.2 registered Bukkit player providers with
         // a synthetic player and compare the placeholder field to PAPI's value.

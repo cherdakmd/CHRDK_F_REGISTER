@@ -38,14 +38,9 @@ final class ProfileExtras {
         // Bukkit stores mined blocks per material. If any lookup fails, omit the
         // total rather than presenting a partial sum as complete.
         try {
-            long total = 0;
-            for (Material material : Material.values()) {
-                if (material.isLegacy() || !material.isBlock() || material.isAir()) continue;
-                int value = player.getStatistic(Statistic.MINE_BLOCK, material);
-                if (value < 0) throw new IllegalStateException("invalid block statistic");
-                total = Math.addExact(total, value);
-            }
-            data.put("blocks_mined", total);
+            var blocks = java.util.Arrays.stream(Material.values())
+                    .filter(material -> !material.isLegacy() && material.isBlock() && !material.isAir()).toList();
+            data.put("blocks_mined", minedBlocks(player, blocks));
         } catch (RuntimeException | LinkageError ignored) { /* incomplete tally */ }
         if (!stats.isEmpty()) data.put("statistics", stats);
         try {
@@ -76,5 +71,15 @@ final class ProfileExtras {
             }
         } catch (RuntimeException | LinkageError ignored) { /* independent optional plugin */ }
         return data;
+    }
+
+    static long minedBlocks(Player player, Iterable<Material> blocks) {
+        long total = 0;
+        for (Material material : blocks) {
+            int value = player.getStatistic(Statistic.MINE_BLOCK, material);
+            if (value < 0) throw new IllegalStateException("invalid block statistic");
+            total = Math.addExact(total, value);
+        }
+        return total;
     }
 }

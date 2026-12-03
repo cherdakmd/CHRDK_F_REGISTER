@@ -41,13 +41,14 @@ final class ProfileExtrasTest {
             assertEquals(Map.of("name", "Гильдия", "role", "leader"), data.get("guild"));
             assertEquals(123, ((Map<?, ?>) data.get("statistics")).get("mob_kills"));
             assertFalse(((Map<?, ?>) data.get("statistics")).containsKey("deaths"));
-            assertEquals(12L, data.get("blocks_mined"));
+            // Bukkit's Material registry needs a running server; test the sum separately.
+            assertEquals(12L, ProfileExtras.minedBlocks(player, java.util.List.of(Material.STONE)));
             assertFalse(data.containsKey("balance")); assertFalse(data.containsKey("online"));
             when(player.getStatistic(Statistic.MINE_BLOCK, Material.STONE)).thenThrow(new IllegalStateException());
             when(core.rankId("Alice")).thenReturn("private_value");
             papi.when(() -> PlaceholderAPI.setPlaceholders(player, "%chrdkguilds_enabled%")).thenReturn("false");
             Map<String, Object> missing = ProfileExtras.capture(player, core, p -> OptionalInt.empty());
-            assertFalse(missing.containsKey("blocks_mined"));
+            assertThrows(IllegalStateException.class, () -> ProfileExtras.minedBlocks(player, java.util.List.of(Material.STONE)));
             assertFalse(missing.containsKey("rebirths"));
             assertFalse(missing.containsKey("guild"));
             assertFalse(missing.containsKey("paid_rank"));
