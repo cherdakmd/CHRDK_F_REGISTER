@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-npm ci --prefix web --ignore-scripts
 export CHROME_BIN="$(command -v google-chrome || command -v google-chrome-stable)"
-node integrations/namelessmc/tests/home-browser.cjs /tmp/chrdk-home-fixture.html
 curl --fail --silent --show-error --location -o /tmp/skinview3d.tgz https://registry.npmjs.org/skinview3d/-/skinview3d-3.0.0-alpha.1.tgz
 echo '3dfc53a7d1866c4a6825c985648395dc9d10eb2be80d220c7fd9cb5e8be9178e  /tmp/skinview3d.tgz' | sha256sum -c -
 tar -xzf /tmp/skinview3d.tgz -C /tmp package/bundles/skinview3d.bundle.js package/assets/minecraft.woff2

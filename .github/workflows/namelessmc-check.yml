@@ -50,7 +50,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-      - name: Browser smoke test on rendered fixture (desktop and mobile)
+      - name: Home browser fixture (desktop and mobile)
+        run: |
+          npm ci --prefix web --ignore-scripts
+          export CHROME_BIN="$(command -v google-chrome || command -v google-chrome-stable)"
+          set -o pipefail
+          node integrations/namelessmc/tests/home-browser.cjs /tmp/chrdk-home-fixture.html 2>&1 | tee /tmp/chrdk-home-browser.log || { echo "::error title=Home browser fixture::$(tail -20 /tmp/chrdk-home-browser.log | tr '\n' ' ')"; exit 1; }
+      - name: Skin browser fixture with actual skinview3d
+        if: ${{ !cancelled() }}
         run: |
           set -o pipefail
           bash integrations/namelessmc/tests/run-browser-checks.sh 2>&1 | tee /tmp/chrdk-browser-test.log || { echo "::error title=chrdk-browser-test::$(tail -25 /tmp/chrdk-browser-test.log | tr '\n' ' ')"; exit 1; }

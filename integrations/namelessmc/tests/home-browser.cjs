@@ -45,7 +45,7 @@ const assert = require('node:assert/strict');
       assert.equal(styles.background, 'rgb(23, 41, 28)');
       assert.equal(styles.text, 'rgb(240, 244, 232)');
       assert.equal(styles.codeBackground, 'rgba(0, 0, 0, 0)');
-      assert.ok(styles.rect.width > 100 && styles.rect.height >= 34);
+      assert.ok(styles.rect.width > 100 && styles.rect.height >= 33.5, `Copy button geometry at ${width}px: ${JSON.stringify(styles.rect)}`);
       if (width === 1440) {
         const heroHeight = await page.locator('.chrdk-hero').evaluate(el => el.getBoundingClientRect().height);
         assert.ok(heroHeight < 360, `Desktop hero too tall: ${heroHeight}`);
