@@ -45,23 +45,12 @@ jobs:
           bash integrations/namelessmc/tests/run-nameless-checks.sh 2>&1 | tee /tmp/chrdk-nameless-tests.log || { echo "::error title=Nameless test failure::$(tail -25 /tmp/chrdk-nameless-tests.log | tr '\n' ' ')"; exit 1; }
       - name: Build and verify theme
         run: |
-          python3 integrations/namelessmc/tests/theme-test.py /tmp/Nameless-2.2.5
-          python3 integrations/namelessmc/theme/build_theme.py /tmp/Nameless-2.2.5 /tmp/CHRDKDark
-          php -l /tmp/CHRDKDark/template.php
-          php -l /tmp/CHRDKDark/template_settings/settings.php
-          php integrations/namelessmc/tests/home-smarty.php /tmp/smarty-4.5.5 /tmp/chrdk-home-fixture.html
-          php integrations/namelessmc/tests/skin-smarty.php /tmp/smarty-4.5.5 /tmp/chrdk-skin-fixture
-          php integrations/namelessmc/tests/forum-news-smarty.php /tmp/smarty-4.5.5
+          set -o pipefail
+          bash integrations/namelessmc/tests/run-theme-checks.sh 2>&1 | tee /tmp/chrdk-theme-test.log || { echo "::error title=chrdk-theme-test::$(tail -25 /tmp/chrdk-theme-test.log | tr '\n' ' ')"; exit 1; }
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
       - name: Browser smoke test on rendered fixture (desktop and mobile)
         run: |
-          npm ci --prefix web --ignore-scripts
-          export CHROME_BIN="$(command -v google-chrome || command -v google-chrome-stable)"
-          node integrations/namelessmc/tests/home-browser.cjs /tmp/chrdk-home-fixture.html
-          curl --fail --silent --show-error --location -o /tmp/skinview3d.tgz https://registry.npmjs.org/skinview3d/-/skinview3d-3.0.0-alpha.1.tgz
-          echo '3dfc53a7d1866c4a6825c985648395dc9d10eb2be80d220c7fd9cb5e8be9178e  /tmp/skinview3d.tgz' | sha256sum -c -
-          tar -xzf /tmp/skinview3d.tgz -C /tmp package/bundles/skinview3d.bundle.js package/assets/minecraft.woff2
           set -o pipefail
-          node integrations/namelessmc/tests/skin-browser.cjs /tmp/chrdk-skin-fixture /tmp/package/bundles/skinview3d.bundle.js /tmp/chrdk-skin-fixture.png /tmp/package/assets/minecraft.woff2 2>&1 | tee /tmp/chrdk-skin-browser.log || { echo "::error title=Skin browser fixture::$(tail -20 /tmp/chrdk-skin-browser.log | tr '\n' ' ')"; exit 1; }
+          bash integrations/namelessmc/tests/run-browser-checks.sh 2>&1 | tee /tmp/chrdk-browser-test.log || { echo "::error title=chrdk-browser-test::$(tail -25 /tmp/chrdk-browser-test.log | tr '\n' ' ')"; exit 1; }
