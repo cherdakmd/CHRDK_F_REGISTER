@@ -66,5 +66,5 @@ with tempfile.TemporaryDirectory(prefix='chrdk-profile-ci-') as tmp:
         if 'CHRDK_PROFILE_PROBE_PASS' not in text or 'CHRDK_PROFILE_PROBE_FAIL' in text:
             raise RuntimeError('Synthetic profile integration probe failed or did not run')
     a.log.parent.mkdir(parents=True, exist_ok=True)
-    run_once(work, 'java', a.log, {'CHRDK_Core','CHRDK_Ranks','CHRDK_Skills','CHRDK_Achievements','CHRDK_Guilds','SkinsRestorer'}, 600, ready)
+    run_once(work, 'java', a.log, {'CHRDK_Core','CHRDK_Ranks','CHRDK_Skills','CHRDK_Achievements','CHRDK_Guilds'}, 600, ready)
 print('Isolated Purpur/official RC64 services/PAPI/profile probe passed with simulated Player/auth; includes synthetic Nameless sender provider; no real login, HTTP or website/API tested.')

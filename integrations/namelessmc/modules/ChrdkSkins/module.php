@@ -1,7 +1,10 @@
 <?php
 declare(strict_types=1);
 class ChrdkSkins_Module extends Module {
-    public function __construct() { parent::__construct($this, 'ChrdkSkins', 'CHRDK', '0.1.0-dev', '2.2.5'); }
+    public function __construct(Pages $pages) {
+        parent::__construct($this, 'ChrdkSkins', 'CHRDK', '0.1.0-dev', '2.2.5');
+        $pages->add('ChrdkSkins', '/chrdk-skin', 'pages/image.php');
+    }
     public function onInstall() {}
     public function onUninstall() {}
     public function onEnable() {}
@@ -16,6 +19,6 @@ class ChrdkSkins_Module extends Module {
         $id = $account->data()->identifier ?? null;
         if (!is_string($id)) return;
         $skin = ChrdkSkinSnapshot::read($id);
-        if ($skin !== null) $template->getEngine()->addVariables(['CHRDK_SKIN_TEXTURE' => $skin['texture'], 'CHRDK_SKIN_MODEL' => $skin['model']]);
+        if ($skin !== null) $template->getEngine()->addVariables(['CHRDK_SKIN_URL' => ChrdkSkinUrls::image($id, $skin['texture'], 'skin'), 'CHRDK_SKIN_MODEL' => $skin['model']]);
     }
 }

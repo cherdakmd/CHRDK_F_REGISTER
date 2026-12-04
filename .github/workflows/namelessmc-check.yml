@@ -27,7 +27,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.1'
-          extensions: curl, pdo_mysql
+          extensions: curl, gd, pdo_mysql
           coverage: none
       - name: Get pinned NamelessMC 2.2.5 source
         run: |
@@ -46,8 +46,10 @@ jobs:
           php integrations/namelessmc/tests/forum-news-parser.php
           for file in integrations/namelessmc/modules/ChrdkProfile/*.php; do php -l "$file"; done
           php integrations/namelessmc/tests/game-profile-widget.php /tmp/Nameless-2.2.5
-          for file in integrations/namelessmc/modules/ChrdkSkins/*.php; do php -l "$file"; done
+          for file in integrations/namelessmc/modules/ChrdkSkins/*.php integrations/namelessmc/modules/ChrdkSkins/pages/*.php; do php -l "$file"; done
           php integrations/namelessmc/tests/skin-snapshot.php /tmp/Nameless-2.2.5
+          php integrations/namelessmc/tests/skin-image.php
+          CHRDK_DISPOSABLE_MYSQL=true php integrations/namelessmc/tests/mysql-skin-snapshot.php
           php integrations/namelessmc/tests/game-profile-registration.php /tmp/Nameless-2.2.5
           CHRDK_DISPOSABLE_MYSQL=true php integrations/namelessmc/tests/mysql-game-profile-settings.php
           CHRDK_DISPOSABLE_MYSQL=true php integrations/namelessmc/tests/mysql-game-profile-widget.php /tmp/Nameless-2.2.5
@@ -67,6 +69,7 @@ jobs:
           php -l /tmp/CHRDKDark/template.php
           php -l /tmp/CHRDKDark/template_settings/settings.php
           php integrations/namelessmc/tests/home-smarty.php /tmp/smarty-4.5.5 /tmp/chrdk-home-fixture.html
+          php integrations/namelessmc/tests/skin-smarty.php /tmp/smarty-4.5.5
           php integrations/namelessmc/tests/forum-news-smarty.php /tmp/smarty-4.5.5
       - uses: actions/setup-node@v4
         with:
@@ -76,17 +79,3 @@ jobs:
           npm ci --prefix web --ignore-scripts
           export CHROME_BIN="$(command -v google-chrome || command -v google-chrome-stable)"
           node integrations/namelessmc/tests/home-browser.cjs /tmp/chrdk-home-fixture.html
-
-  skin-image-provider-check:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Inspect available public image service
-        shell: bash
-        run: |
-          set -u
-          hash=cb50beab76e56472637c304a54b330780e278decb017707bf7604e484e4d6c9f
-          for url in "https://textures.minecraft.net/texture/$hash" "https://mc-heads.net/skin/$hash" "https://mc-heads.net/avatar/$hash/64" "https://mc-heads.net/avatar/Notch/64"; do
-            result=$(curl --location --max-time 20 --max-filesize 1048576 -sS -o /dev/null -w 'http=%{http_code} mime=%{content_type} bytes=%{size_download}' "$url" 2>&1) || true
-            echo "::notice title=Public skin service diagnostic::$url $result"
-          done

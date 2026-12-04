@@ -3,6 +3,8 @@ declare(strict_types=1);
 require_once __DIR__ . '/../modules/ChrdkSkins/SkinSnapshot.php';
 require_once $argv[1] . '/core/classes/Avatars/AvatarSourceBase.php';
 require_once __DIR__ . '/../modules/ChrdkSkins/SkinAvatarSource.php';
+require_once __DIR__ . '/../modules/ChrdkSkins/SkinUrls.php';
+class URL { public static function getSelfURL(): string { return 'https://site.example'; } public static function build(string $path, string $params): string { return $path . '?' . $params; } }
 function checkSkin(bool $v, string $m): void { if (!$v) throw new RuntimeException($m); }
 class FakeStatement {
     public array $args = []; public $value = false;
@@ -34,7 +36,7 @@ $stmt = DB::getInstance()->pdo->stmt; $stmt->value = $json;
 checkSkin(ChrdkSkinSnapshot::read($uuid)['texture'] === $hash, 'read skin');
 checkSkin($stmt->args[0] === 1 && bin2hex($stmt->args[1]) === str_replace('-', '', $uuid) && $stmt->args[2] === 'chrdkprofile_snapshot' && $stmt->args[3] === 'Minecraft', 'pinned identity');
 $source = new ChrdkSkinAvatarSource(new OriginalAvatar());
-checkSkin($source->getAvatar($uuid, 'face', 128) === 'https://mc-heads.net/avatar/' . $hash . '/128', 'face URL');
+checkSkin($source->getAvatar($uuid, 'face', 128) === 'https://site.example/chrdk-skin?u=' . rawurlencode($uuid) . '&v=' . $hash . '&type=face&s=128', 'face URL');
 $stmt->value = false;
 $source = new ChrdkSkinAvatarSource(new OriginalAvatar());
 checkSkin(str_starts_with($source->getAvatar($uuid, 'face', 64), 'https://old.example/'), 'fallback on unverified/missing');

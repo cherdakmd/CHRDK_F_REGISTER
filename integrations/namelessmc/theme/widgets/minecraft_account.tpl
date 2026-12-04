@@ -26,8 +26,8 @@
     const skinViewer = new skinview3d.SkinViewer({
         canvas: document.getElementById("skin_container"),
     });
-    {if isset($CHRDK_SKIN_TEXTURE)}
-    skinViewer.loadSkin("https://mc-heads.net/skin/{$CHRDK_SKIN_TEXTURE|escape:'html'}", {
+    {if isset($CHRDK_SKIN_URL)}
+    skinViewer.loadSkin("{$CHRDK_SKIN_URL|escape:'javascript'}", {
         model: {if $CHRDK_SKIN_MODEL === 'slim'}"slim"{else}"default"{/if}
     }).catch(() => skinViewer.loadSkin("https://crafthead.net/skin/{$UUID|escape:'html'}"));
     {else}

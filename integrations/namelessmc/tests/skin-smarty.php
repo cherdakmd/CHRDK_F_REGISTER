@@ -1,0 +1,19 @@
+<?php
+declare(strict_types=1);
+$root = $argv[1] ?? '';
+require_once $root . '/libs/Smarty.class.php';
+$tmp = sys_get_temp_dir() . '/chrdk-skin-test-' . bin2hex(random_bytes(6));
+if (!mkdir($tmp,0700,true) || !mkdir($tmp.'/cache',0700,true)) throw new RuntimeException('fixture directories');
+copy(__DIR__ . '/../theme/widgets/minecraft_account.tpl', $tmp . '/widget.tpl');
+$smarty = new Smarty(); $sec = new Smarty_Security($smarty);
+$sec->php_modifiers = ['escape']; $sec->php_functions = ['isset']; $sec->secure_dir = [$tmp];
+$smarty->enableSecurity($sec); $smarty->setCompileDir($tmp.'/cache'); $smarty->setTemplateDir($tmp);
+$smarty->assign(['MINECRAFT_ACCOUNT'=>'Minecraft', 'LAST_SEEN_TEXT'=>'Seen', 'ALL_UNKNOWN'=>true, 'SERVER_UNKNOWN'=>true,
+ 'LAST_ONLINE_AGO'=>'now', 'ON'=>'on', 'MINECRAFT_FONT_URL'=>'/font', 'SKINVIEW_3D_JS_URL'=>'/skinview.js',
+ 'UUID'=>'00112233445566778899aabbccddeeff', 'USERNAME'=>"Steve';alert(1);//",
+ 'CHRDK_SKIN_URL'=>'https://example.org/chrdk-skin/?u=abc&v=def&type=skin&s=128', 'CHRDK_SKIN_MODEL'=>'slim']);
+$html=$smarty->fetch('widget.tpl');
+if (!str_contains($html, 'https://example.org/chrdk-skin/') || !str_contains($html, 'model: "slim"') || str_contains($html, "nameTag = 'Steve';alert")) throw new RuntimeException('skin model or JS escaping');
+$smarty->clearAssign('CHRDK_SKIN_URL'); $html=$smarty->fetch('widget.tpl');
+if (!str_contains($html, 'https://crafthead.net/skin/')) throw new RuntimeException('fallback missing');
+echo "Skin widget Smarty and Javascript escaping passed\n";
