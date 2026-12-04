@@ -40,5 +40,6 @@ checkSkin($source->getAvatar($uuid, 'face', 128) === 'https://site.example/chrdk
 $stmt->value = false;
 $source = new ChrdkSkinAvatarSource(new OriginalAvatar());
 checkSkin(str_starts_with($source->getAvatar($uuid, 'face', 64), 'https://old.example/'), 'fallback on unverified/missing');
-checkSkin(ChrdkSkinSnapshot::read('../evil') === null, 'invalid identity');
+checkSkin(ChrdkSkinSnapshot::read('../evil') === null && ChrdkSkinSnapshot::read(str_repeat('-',100) . str_replace('-', '', $uuid)) === null, 'invalid identity');
+checkSkin($source->fallbackUrl($uuid, 999) === 'https://old.example/' . rawurlencode($uuid) . '/256', 'bounded fallback');
 echo "Skin allowlist, binding, model and avatar fallback passed\n";

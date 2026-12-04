@@ -179,5 +179,20 @@ public final class ProfileProbe extends JavaPlugin {
         JsonObject placeholders = payload.getAsJsonObject("placeholders");
         check(placeholders.has("chrdkprofile_snapshot"), "Nameless omitted profile placeholder");
         check(after.equals(placeholders.get("chrdkprofile_snapshot").getAsString()), "Nameless altered profile payload");
+        // Apply another property with the real applier. This is a synthetic transition,
+        // not proof of SkinsRestorer's live command/reset or its configured storage.
+        String newHash = "b".repeat(64);
+        String classicJson = "{\"textures\":{\"SKIN\":{\"url\":\"https://textures.minecraft.net/texture/" + newHash + "\"}}}";
+        Object classicProperty = skinProperty.getMethod("of", String.class, String.class).invoke(null,
+                java.util.Base64.getEncoder().encodeToString(classicJson.getBytes(StandardCharsets.UTF_8)), "synthetic-signature");
+        skinApplier.getMethod("applySkin", Player.class, skinProperty).invoke(null, player, classicProperty);
+        String changed = PlaceholderAPI.setPlaceholders(player, "%chrdkprofile_snapshot%");
+        check(changed.contains("\"texture\":\"" + newHash + "\"") && changed.contains("\"model\":\"classic\"")
+                && !changed.contains(skinHash), "Changed classic skin did not replace slim skin: " + changed);
+        appliedProfile[0] = Bukkit.createProfile(id, name); // emulate a profile with no skin, not a live reset command
+        String absent = PlaceholderAPI.setPlaceholders(player, "%chrdkprofile_snapshot%");
+        check(!absent.contains("\"skin\"") && !absent.contains(newHash), "Absent skin retained stale field: " + absent);
+        ((Set<UUID>) field(access, "authenticatedPlayers")).remove(id);
+        check("unavailable".equals(PlaceholderAPI.setPlaceholders(player, "%chrdkprofile_snapshot%")), "Lost authentication retained snapshot");
     }
 }

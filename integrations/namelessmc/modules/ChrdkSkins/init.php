@@ -2,6 +2,7 @@
 require_once __DIR__ . '/SkinSnapshot.php';
 require_once __DIR__ . '/SkinAvatarSource.php';
 require_once __DIR__ . '/SkinUrls.php';
+require_once __DIR__ . '/SkinCache.php';
 require_once __DIR__ . '/SkinImages.php';
 require_once __DIR__ . '/module.php';
 $module = new ChrdkSkins_Module($pages);

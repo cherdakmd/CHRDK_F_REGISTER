@@ -4,8 +4,8 @@ declare(strict_types=1);
 /** Read only the current, verified Minecraft account's whitelisted skin snapshot. */
 final class ChrdkSkinSnapshot {
     public static function read(string $uuid): ?array {
+        if (!preg_match('/\A(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\z/iD', $uuid)) return null;
         $hex = strtolower(str_replace('-', '', $uuid));
-        if (!preg_match('/\A[0-9a-f]{32}\z/D', $hex)) return null;
         $canonical = substr($hex, 0, 8) . '-' . substr($hex, 8, 4) . '-' . substr($hex, 12, 4) . '-' . substr($hex, 16, 4) . '-' . substr($hex, 20);
         try {
             $pdo = DB::getInstance()->getPDO();

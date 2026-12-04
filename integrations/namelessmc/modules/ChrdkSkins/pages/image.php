@@ -11,12 +11,29 @@ if (!in_array($_SERVER['REQUEST_METHOD'] ?? '', ['GET', 'HEAD'], true) || !is_st
     || !is_string($size) || !ctype_digit($size) || strlen($size) > 4) {
     http_response_code(404); exit;
 }
+// Do not redirect malformed identifiers or take a redirect target from the request.
+if (!preg_match('/\A(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\z/iD', $uuid)) { http_response_code(404); exit; }
+$fallback = static function () use ($uuid, $size, $type): void {
+    if ($type === 'face') {
+        try {
+            $source = AvatarSource::getActiveSource();
+            $target = $source instanceof ChrdkSkinAvatarSource ? $source->fallbackUrl($uuid, (int)$size) : null;
+            if ($target !== null) {
+                header('Cache-Control: no-store');
+                header('Location: ' . $target, true, 302);
+                exit;
+            }
+        } catch (Throwable $e) { /* Retain the 404 fallback. */ }
+    }
+    http_response_code(404); exit;
+};
 $skin = ChrdkSkinSnapshot::read($uuid);
-if ($skin === null || !hash_equals($skin['texture'], $hash)) { http_response_code(404); exit; }
-$png = ChrdkSkinImages::fetch($hash);
-if ($png === null) { http_response_code(404); exit; }
-if ($type === 'face') $png = ChrdkSkinImages::face($png, (int)$size);
-if ($png === null) { http_response_code(404); exit; }
+if ($skin === null || !hash_equals($skin['texture'], $hash)) $fallback();
+try {
+    $png = ChrdkSkinImages::fetch($hash);
+    if ($png !== null && $type === 'face') $png = ChrdkSkinImages::face($png, (int)$size);
+} catch (Throwable $e) { $png = null; }
+if ($png === null) $fallback();
 header('Content-Type: image/png');
 header('X-Content-Type-Options: nosniff');
 // Recheck confirmed binding on every request, including after unlink or skin change.

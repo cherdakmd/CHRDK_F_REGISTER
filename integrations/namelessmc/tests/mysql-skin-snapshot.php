@@ -23,6 +23,14 @@ $db->prepare('INSERT INTO nl2_users_integrations VALUES (1,?,?,?)')->execute([1,
 skinDbCheck(ChrdkSkinSnapshot::read($canonical) === null, 'wrong server or placeholder must not match');
 $stmt->execute([1, hex2bin($hex), 'chrdkprofile_snapshot', $value, time()]);
 skinDbCheck(ChrdkSkinSnapshot::read($canonical) === ['texture'=>$hash,'model'=>'slim'], 'verified account UUID');
+$changedHash=str_repeat('b',64);
+$update=$db->prepare('UPDATE nl2_users_placeholders SET value=? WHERE server_id=1 AND name=?');
+$update->execute([json_encode(['v'=>1,'skin'=>['texture'=>$changedHash,'model'=>'classic']], JSON_THROW_ON_ERROR),'chrdkprofile_snapshot']);
+skinDbCheck(ChrdkSkinSnapshot::read($canonical) === ['texture'=>$changedHash,'model'=>'classic'], 'changed snapshot replaces old skin');
+$update->execute(['{"v":1}','chrdkprofile_snapshot']);
+skinDbCheck(ChrdkSkinSnapshot::read($canonical) === null, 'removed skin does not use stale snapshot');
+$update->execute([$value,'chrdkprofile_snapshot']);
+
 $db->exec('UPDATE nl2_users_integrations SET verified=0');
 skinDbCheck(ChrdkSkinSnapshot::read($hex) === null, 'unverified denied');
 $db->exec('UPDATE nl2_users_integrations SET verified=1, integration_id=2');

@@ -5,6 +5,7 @@ declare(strict_types=1);
 final class ChrdkSkinAvatarSource extends AvatarSourceBase {
     private AvatarSourceBase $fallback;
     private array $memo = [];
+    private array $issued = [];
     public function __construct(AvatarSourceBase $fallback) {
         $this->_name = 'CHRDK server skin';
         $this->_base_url = URL::getSelfURL();
@@ -19,6 +20,24 @@ final class ChrdkSkinAvatarSource extends AvatarSourceBase {
         if (!array_key_exists($uuid, $this->memo)) $this->memo[$uuid] = ChrdkSkinSnapshot::read($uuid);
         $skin = $this->memo[$uuid];
         if ($skin === null) return $this->fallback->getAvatar($uuid, $perspective, $size);
-        return ChrdkSkinUrls::image($uuid, $skin['texture'], 'face', $size);
+        $url = ChrdkSkinUrls::image($uuid, $skin['texture'], 'face', $size);
+        $this->issued[$url] = true;
+        return $url;
+    }
+    /** Only URLs issued in this request may bypass NamelessMC's remote HEAD check. */
+    public function isIssuedUrl(string $url): bool { return isset($this->issued[$url]); }
+
+    /** For a browser redirect, never accept a target supplied by the requester. */
+    public function fallbackUrl(string $uuid, int $size): ?string {
+        try {
+            $url = $this->fallback->getAvatar($uuid, 'face', max(8, min(256, $size)));
+            if (preg_match('/[\x00-\x20\x7f]/', $url)) return null;
+            $parts = parse_url($url);
+            if (!is_array($parts) || !in_array(strtolower($parts['scheme'] ?? ''), ['http', 'https'], true)
+                || empty($parts['host']) || isset($parts['user']) || isset($parts['pass'])) return null;
+            parse_str($parts['query'] ?? '', $query);
+            if (str_contains($parts['path'] ?? '', '/chrdk-skin') || (is_string($query['route'] ?? null) && str_contains($query['route'], '/chrdk-skin'))) return null;
+            return $url;
+        } catch (Throwable $e) { return null; }
     }
 }

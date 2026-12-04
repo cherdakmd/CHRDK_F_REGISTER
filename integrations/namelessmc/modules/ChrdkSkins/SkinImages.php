@@ -12,12 +12,13 @@ final class ChrdkSkinImages {
     }
     public static function fetch(string $hash): ?string {
         if (!self::validHash($hash) || !function_exists('curl_init')) return null;
-        $dir = ROOT_PATH . '/cache/chrdk-skins';
-        $file = $dir . '/' . $hash . '.png';
-        if (is_file($file) && !is_link($file) && filesize($file) <= self::LIMIT) {
-            $png = @file_get_contents($file);
-            if (is_string($png) && self::validPng($png)) return $png;
-        }
+        $cache = new ChrdkSkinCache(ROOT_PATH . '/cache/chrdk-skins');
+        return $cache->get($hash, [self::class, 'validPng'], [self::class, 'download']);
+    }
+
+    /** Only called by the bounded cache with a validated hash. */
+    public static function download(string $hash): ?string {
+        if (!self::validHash($hash) || !function_exists('curl_init')) return null;
         $curl = curl_init('https://textures.minecraft.net/texture/' . $hash);
         if ($curl === false) return null;
         $png = '';
@@ -32,19 +33,6 @@ final class ChrdkSkinImages {
         $ok = curl_exec($curl) !== false && (int)curl_getinfo($curl, CURLINFO_RESPONSE_CODE) === 200;
         curl_close($curl);
         if (!$ok || !self::validPng($png)) return null;
-        // Cache is content-addressed, bounded per file, optional, and never served directly.
-        if ((is_dir($dir) || @mkdir($dir, 0750)) && !is_link($dir)) {
-            $temp = @tempnam($dir, 'tmp-');
-            if (is_string($temp)) {
-                if (@file_put_contents($temp, $png, LOCK_EX) === strlen($png)) @rename($temp, $file);
-                @unlink($temp);
-            }
-            if (random_int(1, 100) === 1) {
-                foreach (glob($dir . '/*.png') ?: [] as $entry) {
-                    if (!is_link($entry) && is_file($entry) && filemtime($entry) < time() - 30 * 86400) @unlink($entry);
-                }
-            }
-        }
         return $png;
     }
 
