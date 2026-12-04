@@ -1,6 +1,6 @@
 <?php
 class ChrdkProfile_Module extends Module {
-    public function __construct() { parent::__construct($this, 'ChrdkProfile', 'CHRDK', '0.1.0-dev', '2.2.5'); }
+    public function __construct() { parent::__construct($this, 'ChrdkProfile', 'CHRDK', '1.0.0', '2.2.5'); }
     // Nameless 2.2.5 registers new placeholders with profile/forum visibility ON.
     // Seed this exact internal snapshot BEFORE enabling the server sender, and
     // forcibly keep it out of the generic profile/forum/leaderboard surfaces.
