@@ -11,6 +11,7 @@ php integrations/namelessmc/tests/skin-urls-upstream.php /tmp/Nameless-2.2.5
 php integrations/namelessmc/tests/skin-image.php /tmp/chrdk-skin-fixture.png
 php integrations/namelessmc/tests/skin-cache.php
 php integrations/namelessmc/tests/skin-mojang-origin.php
+bash integrations/namelessmc/tests/skin-site-diagnostic.sh
 python3 integrations/namelessmc/game-profile/patch_avatar_source.py /tmp/Nameless-2.2.5/core/classes/Avatars/AvatarSource.php /tmp/CHRDK-AvatarSource.php
 php -l /tmp/CHRDK-AvatarSource.php
 php integrations/namelessmc/tests/skin-avatar-upstream.php /tmp/Nameless-2.2.5 /tmp/CHRDK-AvatarSource.php
