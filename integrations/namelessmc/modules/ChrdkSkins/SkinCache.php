@@ -16,6 +16,11 @@ final class ChrdkSkinCache {
         $this->maxEntries = max(1, min(self::MAX_ENTRIES, $maxEntries));
     }
 
+    public function cached(string $hash, callable $valid): ?string {
+        if (!preg_match('/\A[a-f0-9]{32,64}\z/D', $hash) || !is_dir($this->dir) || is_link($this->dir)) return null;
+        return $this->read($this->dir . '/' . $hash . '.png.cache', $valid);
+    }
+
     public function get(string $hash, callable $valid, callable $load): ?string {
         if (!preg_match('/\A[a-f0-9]{32,64}\z/D', $hash)) return null;
         if ((!is_dir($this->dir) && !@mkdir($this->dir, 0750)) || is_link($this->dir)) return null;

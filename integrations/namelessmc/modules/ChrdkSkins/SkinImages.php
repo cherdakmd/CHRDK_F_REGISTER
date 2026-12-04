@@ -10,6 +10,10 @@ final class ChrdkSkinImages {
         $info = @getimagesizefromstring($png);
         return is_array($info) && ($info['mime'] ?? '') === 'image/png' && $info[0] === 64 && in_array($info[1], [32, 64], true);
     }
+    public static function cached(string $hash): ?string {
+        if (!self::validHash($hash)) return null;
+        return (new ChrdkSkinCache(ROOT_PATH . '/cache/chrdk-skins'))->cached($hash, [self::class, 'validPng']);
+    }
     public static function fetch(string $hash): ?string {
         if (!self::validHash($hash) || !function_exists('curl_init')) return null;
         $cache = new ChrdkSkinCache(ROOT_PATH . '/cache/chrdk-skins');

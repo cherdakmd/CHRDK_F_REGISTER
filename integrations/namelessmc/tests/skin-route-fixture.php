@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+session_start();
 require_once getenv('NAMELESS_TEST_ROOT') . '/core/classes/Avatars/AvatarSourceBase.php';
 require_once __DIR__ . '/../modules/ChrdkSkins/SkinAvatarSource.php';
 class ChrdkSkinSnapshot {
@@ -10,7 +11,14 @@ class ChrdkSkinSnapshot {
 }
 class ChrdkSkinImages {
     public static function validHash(string $hash): bool { return preg_match('/\A[a-f0-9]{32,64}\z/D', $hash) === 1; }
-    public static function fetch(string $hash): ?string { return ($_GET['fixture'] ?? '') === 'failed' ? null : 'mock-skin-png'; }
+    public static function fetch(string $hash): ?string {
+        if (session_status() === PHP_SESSION_ACTIVE) throw new RuntimeException('session lock held');
+        return ($_GET['fixture'] ?? '') === 'failed' ? null : 'mock-skin-png';
+    }
+    public static function cached(string $hash): ?string {
+        if (session_status() === PHP_SESSION_ACTIVE) throw new RuntimeException('session lock held');
+        return in_array($_GET['fixture'] ?? '', ['failed', 'head-miss'], true) ? null : 'mock-skin-png';
+    }
     public static function face(string $skin, int $size): ?string { return 'mock-face-png'; }
 }
 class URL { public static function getSelfURL(): string { return 'https://site.example/'; } }

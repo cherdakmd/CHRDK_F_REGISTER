@@ -10,7 +10,9 @@ $loader = static function(string $hash) use (&$loads, &$fail): ?string { $loads+
 $a = str_repeat('a',64); $b = str_repeat('b',64); $c = str_repeat('c',64); $d = str_repeat('d',64);
 try {
     cacheCheck($cache->get('../evil', $valid, $loader) === null && $loads === 0, 'reject invalid hash');
+    cacheCheck($cache->cached($a, $valid) === null && $loads === 0, 'cache-only lookup never loads');
     cacheCheck($cache->get($a, $valid, $loader) === 'image:' . $a && $loads === 1, 'download');
+    cacheCheck($cache->cached($a, $valid) === 'image:' . $a && $loads === 1, 'cache-only hit');
     cacheCheck($cache->get($a, $valid, $loader) === 'image:' . $a && $loads === 1, 'cache hit');
     cacheCheck($cache->get($b, $valid, $loader) === null && $loads === 1, 'global rate limit');
     $now += 2; $fail = true;

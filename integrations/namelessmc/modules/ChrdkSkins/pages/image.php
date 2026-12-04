@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 
+// Core starts a PHP session for all pages. This public image never modifies it;
+// release its lock before any database, PNG processing or potentially slow download.
+if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
+
 // Public image only for a currently verified UUID and its current snapshot.
 $uuid = $_GET['u'] ?? '';
 $hash = $_GET['v'] ?? '';
@@ -30,7 +34,8 @@ $fallback = static function () use ($uuid, $size, $type): void {
 $skin = ChrdkSkinSnapshot::read($uuid);
 if ($skin === null || !hash_equals($skin['texture'], $hash)) $fallback();
 try {
-    $png = ChrdkSkinImages::fetch($hash);
+    // HEAD must never cause network I/O; only GET is allowed to warm the cache.
+    $png = ($_SERVER['REQUEST_METHOD'] === 'HEAD') ? ChrdkSkinImages::cached($hash) : ChrdkSkinImages::fetch($hash);
     if ($png !== null && $type === 'face') $png = ChrdkSkinImages::face($png, (int)$size);
 } catch (Throwable $e) { $png = null; }
 if ($png === null) $fallback();

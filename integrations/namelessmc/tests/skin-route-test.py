@@ -36,6 +36,8 @@ try:
     assert (status, body) == (200, b'mock-face-png') and headers['Content-Type'] == 'image/png' and headers['Cache-Control'] == 'no-store'
     status, headers, body = request('HEAD')
     assert status == 200 and body == b'' and headers['Content-Length'] == str(len(b'mock-face-png'))
+    assert request('HEAD', fixture='head-miss')[0] == 302
+    assert request('HEAD', type='skin', fixture='head-miss')[0] == 404
     assert request(type='skin')[2] == b'mock-skin-png'
     for params in ({'fixture':'failed'}, {'fixture':'unlinked'}, {'v':'b'*64}):
         status, headers, body = request(**params)
