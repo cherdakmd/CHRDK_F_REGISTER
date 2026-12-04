@@ -30,7 +30,7 @@ class TemplateEngine {
     public function addVariable(string $k, $v): void { $this->smarty->assign($k,$v); }
     public function fetch(string $path): string { return $this->smarty->fetch($path . '.tpl'); }
 }
-class TemplateBase { public function __construct(private TemplateEngine $engine) {} public function getEngine(): TemplateEngine { return $this->engine; } public function addJSFiles(array $files): void {} }
+class TemplateBase { public static array $scripts=[]; public function __construct(private TemplateEngine $engine) {} public function getEngine(): TemplateEngine { return $this->engine; } public function addJSFiles(array $files): void { self::$scripts += $files; } }
 define('PAGE', 'profile');
 require_once $root.'/core/classes/Core/Module.php';
 require_once $root.'/core/classes/Widgets/AbstractWidget.php';
@@ -58,6 +58,7 @@ $run=static function(?Account $account) use ($module,$pages): string {
     $widget->initialise($profile_user); return $widget->display();
 };
 $html=$run(new Account($uuid,true));
+widgetCheck(isset(TemplateBase::$scripts['/modules/ChrdkSkins/assets/avatar-retry.js']), 'progressive avatar script registered');
 widgetCheck(str_contains($html, 'https://site.example/chrdk-skin/') && str_contains($html,$hash) && str_contains($html,'model: "slim"'), 'module hook must assign texture before core widget renders');
 widgetCheck($run(new Account($uuid,false)) === '' && $run(null) === '', 'unverified/unlinked core widget invisible');
 $db->exec("UPDATE nl2_users_placeholders SET value = '{\"v\":1}'");

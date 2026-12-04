@@ -48,7 +48,20 @@ const ready = async (port, child) => {
     let active=0, max=0, starts=0;
     for (const event of events) {active += event==='start' ? 1 : -1; max=Math.max(max,active); if (event==='start') starts++; assert.ok(active>=0 && active<=1);}
     assert.equal(active,0); assert.equal(max,1); assert.equal(starts,20);
-    console.log('Twenty cold avatar URLs progressively loaded with one simulated concurrent origin fetch (browser/PHP fixture).');
+    // A dynamically added forum avatar must also enter the bounded queue.
+    const source = n => `/chrdk-skin/?u=00112233445566778899aabbccddeeff&v=${n.toString(16).padStart(64,'0')}&type=face&s=64`;
+    await page.evaluate(src => { const img=document.createElement('img'); img.id='dynamic-avatar'; img.src=src; document.body.appendChild(img); }, source(21));
+    await page.waitForFunction(() => { const img=document.getElementById('dynamic-avatar'); return new URL(img.src).searchParams.get('fresh') === '1' && img.naturalWidth > 0; }, null, {timeout:10000});
+    // Changing an image to an unrelated source while the retry is in flight must win.
+    const wanted = (22).toString(16).padStart(64,'0');
+    const pending = page.waitForRequest(r => { const u=new URL(r.url()); return u.searchParams.get('v') === wanted && u.searchParams.get('retry') === '1'; }, {timeout:10000});
+    await page.evaluate(src => { const img=document.createElement('img'); img.id='changed-avatar'; img.src=src; document.body.appendChild(img); }, source(22));
+    await pending;
+    await page.evaluate(() => { document.getElementById('changed-avatar').src='https://old.example/changed.png'; });
+    await page.waitForTimeout(1500);
+    assert.equal(await page.locator('#changed-avatar').getAttribute('src'), 'https://old.example/changed.png');
+    assert.deepEqual(errors, []);
+    console.log('Twenty cold avatars and a dynamic avatar progressively loaded; changed image preserved (simulated origin).');
   } finally {
     if (browser) await browser.close();
     try { process.kill(-child.pid, 'SIGTERM'); } catch (_) {}
