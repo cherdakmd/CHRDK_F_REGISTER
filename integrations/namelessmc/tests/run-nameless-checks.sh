@@ -15,6 +15,7 @@ python3 integrations/namelessmc/game-profile/patch_avatar_source.py /tmp/Nameles
 php -l /tmp/CHRDK-AvatarSource.php
 php integrations/namelessmc/tests/skin-avatar-upstream.php /tmp/Nameless-2.2.5 /tmp/CHRDK-AvatarSource.php
 python3 integrations/namelessmc/tests/skin-route-test.py /tmp/Nameless-2.2.5
+python3 integrations/namelessmc/tests/skin-load-test.py /tmp/Nameless-2.2.5
 CHRDK_DISPOSABLE_MYSQL=true php integrations/namelessmc/tests/mysql-skin-snapshot.php
 CHRDK_DISPOSABLE_MYSQL=true php integrations/namelessmc/tests/mysql-skin-widget-upstream.php /tmp/Nameless-2.2.5 /tmp/smarty-4.5.5
 php integrations/namelessmc/tests/game-profile-registration.php /tmp/Nameless-2.2.5
