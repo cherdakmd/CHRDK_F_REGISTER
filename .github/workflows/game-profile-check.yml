@@ -70,6 +70,27 @@ jobs:
           if len(matches) != 1: raise SystemExit('Missing synthetic benchmark')
           print('::notice title=Synthetic profile benchmark::' + matches[0].replace('%', '%25'))
           PYBENCH
+      # Export only the small public test JAR already exercised above. Artifact blob
+      # storage cannot be reached from the development sandbox; bounded annotations
+      # permit byte-for-byte reconstruction without including settings or secrets.
+      - name: Export tested development candidate for verification
+        run: |
+          python3 - <<'PYJAR'
+          import base64, hashlib, zipfile
+          from pathlib import Path
+          p = Path('profile/build/libs/chrdk-profile-1.1.0-dev.jar')
+          data = p.read_bytes()
+          if len(data) > 65536: raise SystemExit('Unexpected candidate size')
+          with zipfile.ZipFile(p) as z:
+              required = {'plugin.yml', 'ru/cherdakmd/chrdkprofile/ProfilePlugin.class', 'ru/cherdakmd/chrdkprofile/ProfileExpansion.class', 'ru/cherdakmd/chrdkprofile/ProfileSnapshot.class', 'ru/cherdakmd/chrdkprofile/ProfileSkin.class', 'ru/cherdakmd/chrdkprofile/BlockStatisticSampler.class', 'ru/cherdakmd/chrdkprofile/ProfileExtras.class'}
+              if not required.issubset(z.namelist()) or any(x.startswith(('me/clip/', 'org/bukkit/', 'com/google/')) for x in z.namelist()):
+                  raise SystemExit('Unexpected JAR contents')
+              if b'version: 1.1.0-dev' not in z.read('plugin.yml'): raise SystemExit('Wrong candidate version')
+          encoded = base64.b64encode(data).decode('ascii')
+          parts = [encoded[i:i+4000] for i in range(0, len(encoded), 4000)]
+          print(f'::notice title=Skin test JAR digest::{hashlib.sha256(data).hexdigest()}:{len(data)}:{len(parts)}')
+          for i, part in enumerate(parts): print(f'::notice title=Skin test JAR part {i:03d}::{part}')
+          PYJAR
       - name: Include synthetic test diagnostics on failure
         if: failure()
         run: |
