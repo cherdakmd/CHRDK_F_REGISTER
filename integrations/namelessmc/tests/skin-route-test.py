@@ -43,6 +43,11 @@ try:
         status, headers, body = request(**params)
         assert status == 302 and headers['Location'] == 'https://old.example/00112233445566778899aabbccddeeff/128.png' and headers['Cache-Control'] == 'no-store'
     assert request(type='skin', fixture='failed')[0] == 404
+    assert request(fixture='busy')[0] == 302
+    status, headers, body = request(fixture='busy', retry='1')
+    assert status == 503 and headers['Retry-After'] == '1' and headers['Cache-Control'] == 'no-store'
+    assert request(fixture='failed', retry='1')[0] == 302
+    assert request(type='skin', fixture='busy', retry='1')[0] == 503
     assert request(u='-'*80+'00112233445566778899aabbccddeeff')[0] == 404
     assert request(v='../evil')[0] == 404 and request('POST')[0] == 404
     print('Skin image handler GET, HEAD, fallback and binding rejection passed (stub fixture)')

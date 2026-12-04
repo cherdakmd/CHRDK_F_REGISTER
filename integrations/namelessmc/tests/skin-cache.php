@@ -14,9 +14,9 @@ try {
     cacheCheck($cache->get($a, $valid, $loader) === 'image:' . $a && $loads === 1, 'download');
     cacheCheck($cache->cached($a, $valid) === 'image:' . $a && $loads === 1, 'cache-only hit');
     cacheCheck($cache->get($a, $valid, $loader) === 'image:' . $a && $loads === 1, 'cache hit');
-    cacheCheck($cache->get($b, $valid, $loader) === null && $loads === 1, 'global rate limit');
+    $status = null; cacheCheck($cache->get($b, $valid, $loader, $status) === null && $loads === 1 && $status === 'retry', 'global rate limit is retryable');
     $now += 2; $fail = true;
-    cacheCheck($cache->get($b, $valid, $loader) === null && $loads === 2, 'failed download');
+    cacheCheck($cache->get($b, $valid, $loader, $status) === null && $loads === 2 && $status === 'error', 'failed download not retryable');
     $now += 2; $fail = false;
     cacheCheck($cache->get($b, $valid, $loader) === null && $loads === 2, 'negative cache');
     $now += 61;
@@ -25,7 +25,7 @@ try {
     cacheCheck(count(glob($dir . '/*.png.cache')) === 2, 'bounded positive cache');
     $lock = fopen($dir . '/fetch.lock.cache', 'c'); flock($lock, LOCK_EX | LOCK_NB);
     $now += 2; $before = $loads;
-    cacheCheck($cache->get($d, $valid, $loader) === null && $loads === $before, 'busy fetch is non-blocking');
+    cacheCheck($cache->get($d, $valid, $loader, $status) === null && $loads === $before && $status === 'retry', 'busy fetch is non-blocking');
     flock($lock, LOCK_UN); fclose($lock);
     $fail = true; cacheCheck($cache->get($d, $valid, $loader) === null, 'failure cached');
     $now += 2; $e=str_repeat('e',64); $cache->get($e, $valid, $loader);

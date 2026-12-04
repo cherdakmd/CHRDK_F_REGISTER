@@ -21,20 +21,22 @@ final class ChrdkSkinCache {
         return $this->read($this->dir . '/' . $hash . '.png.cache', $valid);
     }
 
-    public function get(string $hash, callable $valid, callable $load): ?string {
+    public function get(string $hash, callable $valid, callable $load, ?string &$status = null): ?string {
+        // Retry denotes only short-lived lock/rate contention, not a failed origin.
+        $status = 'error';
         if (!preg_match('/\A[a-f0-9]{32,64}\z/D', $hash)) return null;
         if ((!is_dir($this->dir) && !@mkdir($this->dir, 0750)) || is_link($this->dir)) return null;
         $path = $this->dir . '/' . $hash . '.png.cache';
         $cached = $this->read($path, $valid);
-        if ($cached !== null) return $cached;
+        if ($cached !== null) { $status = 'ok'; return $cached; }
         $lockPath = $this->dir . '/fetch.lock.cache';
         if (is_link($lockPath)) return null;
         $lock = @fopen($lockPath, 'c');
         if (!$lock) return null;
-        if (!flock($lock, LOCK_EX | LOCK_NB)) { fclose($lock); return null; }
+        if (!flock($lock, LOCK_EX | LOCK_NB)) { fclose($lock); $status = 'retry'; return null; }
         try {
             $cached = $this->read($path, $valid);
-            if ($cached !== null) return $cached;
+            if ($cached !== null) { $status = 'ok'; return $cached; }
             $now = ($this->clock)();
             $miss = $this->dir . '/' . $hash . '.miss.cache';
             $lastMiss = !is_link($miss) && is_file($miss) ? @file_get_contents($miss) : false;
@@ -42,7 +44,7 @@ final class ChrdkSkinCache {
             $gate = $this->dir . '/last-fetch.cache';
             if (is_link($gate)) return null;
             $last = is_file($gate) ? @file_get_contents($gate) : false;
-            if (is_string($last) && is_numeric($last) && (float)$last > $now - self::FETCH_INTERVAL) return null;
+            if (is_string($last) && is_numeric($last) && (float)$last > $now - self::FETCH_INTERVAL) { $status = 'retry'; return null; }
             if (@file_put_contents($gate, (string)$now, LOCK_EX) === false) return null;
             $data = $load($hash);
             if (!is_string($data) || !$valid($data)) {
@@ -52,6 +54,7 @@ final class ChrdkSkinCache {
             // Return a validated image even if the optional write fails.
             if ($this->makeRoom('png')) $this->write($path, $data);
             if (!is_link($miss)) @unlink($miss);
+            $status = 'ok';
             return $data;
         } finally {
             flock($lock, LOCK_UN); fclose($lock);

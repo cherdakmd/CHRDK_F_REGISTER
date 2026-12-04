@@ -14,10 +14,11 @@ final class ChrdkSkinImages {
         if (!self::validHash($hash)) return null;
         return (new ChrdkSkinCache(ROOT_PATH . '/cache/chrdk-skins'))->cached($hash, [self::class, 'validPng']);
     }
-    public static function fetch(string $hash): ?string {
+    public static function fetch(string $hash, ?string &$status = null): ?string {
+        $status = 'error';
         if (!self::validHash($hash) || !function_exists('curl_init')) return null;
         $cache = new ChrdkSkinCache(ROOT_PATH . '/cache/chrdk-skins');
-        return $cache->get($hash, [self::class, 'validPng'], [self::class, 'download']);
+        return $cache->get($hash, [self::class, 'validPng'], [self::class, 'download'], $status);
     }
 
     /** Only called by the bounded cache with a validated hash. */

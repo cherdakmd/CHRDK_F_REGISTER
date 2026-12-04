@@ -1,0 +1,58 @@
+// Real browser + real PHP image handler/cache; identity and texture origin are mocked.
+const { chromium } = require('../../../web/node_modules/playwright-core');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const net = require('node:net');
+const {spawn} = require('node:child_process');
+const assert = require('node:assert/strict');
+const [namelessRoot, pngPath] = process.argv.slice(2);
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'chrdk-skin-browser-'));
+const reserve = () => new Promise((resolve, reject) => {
+  const socket = net.createServer(); socket.on('error', reject);
+  socket.listen(0, '127.0.0.1', () => { const port=socket.address().port; socket.close(() => resolve(port)); });
+});
+const ready = async (port, child) => {
+  for (let i=0;i<100;i++) {
+    if (child.exitCode !== null) throw new Error('PHP fixture server exited');
+    const ok=await new Promise(resolve => {
+      const s=net.connect(port, '127.0.0.1');
+      s.on('connect', () => {s.destroy(); resolve(true);});
+      s.on('error', () => resolve(false));
+    });
+    if (ok) return;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  throw new Error('PHP fixture server did not start');
+};
+(async () => {
+  const port=await reserve();
+  const fixture=path.resolve('integrations/namelessmc/tests/skin-load-fixture.php');
+  const child=spawn('php', ['-S', `127.0.0.1:${port}`, fixture], {
+    env: {...process.env, NAMELESS_TEST_ROOT:namelessRoot, CHRDK_FIXTURE_DIR:tmp, CHRDK_FIXTURE_PNG:pngPath, PHP_CLI_SERVER_WORKERS:'4'},
+    stdio: 'ignore', detached:true,
+  });
+  let browser;
+  try {
+    await ready(port,child);
+    browser=await chromium.launch({executablePath:process.env.CHROME_BIN, args:['--no-sandbox'], headless:true});
+    const page=await browser.newPage(); const errors=[];
+    page.on('pageerror', e => errors.push(e.message));
+    // No real external provider calls from this fixture.
+    await page.route('https://old.example/**', route => route.fulfill({status:200, contentType:'image/png', body:fs.readFileSync(pngPath)}));
+    await page.goto(`http://127.0.0.1:${port}/fixture-page`);
+    assert.equal(await page.locator('img').count(),20);
+    await page.waitForFunction(() => [...document.images].length === 20 && [...document.images].every(img => new URL(img.src).searchParams.get('fresh') === '1' && img.naturalWidth > 0), null, {timeout:45000});
+    assert.deepEqual(errors, []);
+    const events=fs.readFileSync(path.join(tmp,'loader-events.log'),'utf8').trim().split('\n');
+    let active=0, max=0, starts=0;
+    for (const event of events) {active += event==='start' ? 1 : -1; max=Math.max(max,active); if (event==='start') starts++; assert.ok(active>=0 && active<=1);}
+    assert.equal(active,0); assert.equal(max,1); assert.equal(starts,20);
+    console.log('Twenty cold avatar URLs progressively loaded with one simulated concurrent origin fetch (browser/PHP fixture).');
+  } finally {
+    if (browser) await browser.close();
+    try { process.kill(-child.pid, 'SIGTERM'); } catch (_) {}
+    await new Promise(resolve => { if (child.exitCode !== null) return resolve(); child.once('exit',resolve); setTimeout(resolve,3000); });
+    fs.rmSync(tmp,{recursive:true,force:true});
+  }
+})().catch(e => { console.error(e); process.exitCode=1; });

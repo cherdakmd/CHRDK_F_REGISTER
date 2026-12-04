@@ -11,6 +11,8 @@ class ChrdkSkins_Module extends Module {
     public function onDisable() {}
     public function getDebugInfo(): array { return []; }
     public function onPageLoad(User $user, Pages $pages, Cache $cache, $smarty, iterable $navs, Widgets $widgets, TemplateBase $template) {
+        // Harmless progressive enhancement: existing fallback stays visible until a retry succeeds.
+        $template->addJSFiles([URL::buildAssetPath('/modules/ChrdkSkins/assets/avatar-retry.js') => ['defer' => true]]);
         // Profile's core widget already validates the account; do it again here.
         global $profile_user;
         if (!defined('PAGE') || PAGE !== 'profile' || !isset($profile_user) || !($profile_user instanceof User)) return;

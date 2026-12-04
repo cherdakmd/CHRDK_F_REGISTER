@@ -11,7 +11,7 @@ class DB {
     public static function getInstance(): self { return self::$db ??= new self(); }
     public function getPDO(): PDO { return $this->pdo; }
 }
-class URL { public static function getSelfURL(): string { return 'https://site.example/'; } public static function build(string $path, string $params=''): string { return $path.'/?'.$params; } }
+class URL { public static function getSelfURL(): string { return 'https://site.example/'; } public static function build(string $path, string $params=''): string { return $path.'/?'.$params; } public static function buildAssetPath(string $path): string { return $path; } }
 class ProfileUtils { public static function formatUUID($value): string { return $value; } }
 class Cache { public function setCache(string $name): void {} public function isCached(string $key): bool { return false; } }
 class Language { public function get(string $group, string $key): string { return $key; } }
@@ -30,7 +30,7 @@ class TemplateEngine {
     public function addVariable(string $k, $v): void { $this->smarty->assign($k,$v); }
     public function fetch(string $path): string { return $this->smarty->fetch($path . '.tpl'); }
 }
-class TemplateBase { public function __construct(private TemplateEngine $engine) {} public function getEngine(): TemplateEngine { return $this->engine; } }
+class TemplateBase { public function __construct(private TemplateEngine $engine) {} public function getEngine(): TemplateEngine { return $this->engine; } public function addJSFiles(array $files): void {} }
 define('PAGE', 'profile');
 require_once $root.'/core/classes/Core/Module.php';
 require_once $root.'/core/classes/Widgets/AbstractWidget.php';

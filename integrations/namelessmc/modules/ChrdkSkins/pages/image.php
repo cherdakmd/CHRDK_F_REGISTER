@@ -33,12 +33,22 @@ $fallback = static function () use ($uuid, $size, $type): void {
 };
 $skin = ChrdkSkinSnapshot::read($uuid);
 if ($skin === null || !hash_equals($skin['texture'], $hash)) $fallback();
+$status = 'error';
 try {
     // HEAD must never cause network I/O; only GET is allowed to warm the cache.
-    $png = ($_SERVER['REQUEST_METHOD'] === 'HEAD') ? ChrdkSkinImages::cached($hash) : ChrdkSkinImages::fetch($hash);
+    $png = ($_SERVER['REQUEST_METHOD'] === 'HEAD') ? ChrdkSkinImages::cached($hash) : ChrdkSkinImages::fetch($hash, $status);
     if ($png !== null && $type === 'face') $png = ChrdkSkinImages::face($png, (int)$size);
 } catch (Throwable $e) { $png = null; }
-if ($png === null) $fallback();
+if ($png === null) {
+    // Only an opt-in browser retry sees 503. Ordinary images keep the old fallback.
+    if (($_GET['retry'] ?? '') === '1' && $status === 'retry' && $_SERVER['REQUEST_METHOD'] === 'GET') {
+        http_response_code(503);
+        header('Retry-After: 1');
+        header('Cache-Control: no-store');
+        exit;
+    }
+    $fallback();
+}
 header('Content-Type: image/png');
 header('X-Content-Type-Options: nosniff');
 // Recheck confirmed binding on every request, including after unlink or skin change.

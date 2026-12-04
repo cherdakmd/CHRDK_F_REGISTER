@@ -27,9 +27,22 @@
         canvas: document.getElementById("skin_container"),
     });
     {if isset($CHRDK_SKIN_URL)}
-    skinViewer.loadSkin("{$CHRDK_SKIN_URL|escape:'javascript'}", {
-        model: {if $CHRDK_SKIN_MODEL === 'slim'}"slim"{else}"default"{/if}
-    }).catch(() => skinViewer.loadSkin("https://crafthead.net/skin/{$UUID|escape:'url'|escape:'javascript'}"));
+    const chrdkSkinUrl = new URL("{$CHRDK_SKIN_URL|escape:'javascript'}", window.location.href);
+    chrdkSkinUrl.searchParams.set("retry", "1");
+    async function loadChrdkSkin() {
+        for (let attempt = 0; attempt < 4; attempt++) {
+            try {
+                await skinViewer.loadSkin(chrdkSkinUrl.href, {
+                    model: {if $CHRDK_SKIN_MODEL === 'slim'}"slim"{else}"default"{/if}
+                });
+                return;
+            } catch (_) {
+                if (attempt < 3) await new Promise(resolve => setTimeout(resolve, 1400));
+            }
+        }
+        try { await skinViewer.loadSkin("https://crafthead.net/skin/{$UUID|escape:'url'|escape:'javascript'}"); } catch (_) { /* previous source also unavailable */ }
+    }
+    void loadChrdkSkin();
     {else}
     skinViewer.loadSkin("https://crafthead.net/skin/{$UUID|escape:'url'|escape:'javascript'}");
     {/if}

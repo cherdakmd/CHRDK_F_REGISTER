@@ -11,9 +11,10 @@ class ChrdkSkinSnapshot {
 }
 class ChrdkSkinImages {
     public static function validHash(string $hash): bool { return preg_match('/\A[a-f0-9]{32,64}\z/D', $hash) === 1; }
-    public static function fetch(string $hash): ?string {
+    public static function fetch(string $hash, ?string &$status = null): ?string {
+        $status = ($_GET['fixture'] ?? '') === 'busy' ? 'retry' : 'error';
         if (session_status() === PHP_SESSION_ACTIVE) throw new RuntimeException('session lock held');
-        return ($_GET['fixture'] ?? '') === 'failed' ? null : 'mock-skin-png';
+        return in_array($_GET['fixture'] ?? '', ['failed', 'busy'], true) ? null : 'mock-skin-png';
     }
     public static function cached(string $hash): ?string {
         if (session_status() === PHP_SESSION_ACTIVE) throw new RuntimeException('session lock held');
