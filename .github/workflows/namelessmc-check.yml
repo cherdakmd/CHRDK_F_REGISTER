@@ -88,4 +88,5 @@ jobs:
           curl --fail --silent --show-error --location -o /tmp/skinview3d.tgz https://registry.npmjs.org/skinview3d/-/skinview3d-3.0.0-alpha.1.tgz
           echo '3dfc53a7d1866c4a6825c985648395dc9d10eb2be80d220c7fd9cb5e8be9178e  /tmp/skinview3d.tgz' | sha256sum -c -
           tar -xzf /tmp/skinview3d.tgz -C /tmp package/bundles/skinview3d.bundle.js
-          node integrations/namelessmc/tests/skin-browser.cjs /tmp/chrdk-skin-fixture /tmp/package/bundles/skinview3d.bundle.js /tmp/chrdk-skin-fixture.png
+          set -o pipefail
+          node integrations/namelessmc/tests/skin-browser.cjs /tmp/chrdk-skin-fixture /tmp/package/bundles/skinview3d.bundle.js /tmp/chrdk-skin-fixture.png 2>&1 | tee /tmp/chrdk-skin-browser.log || { echo "::error title=Skin browser fixture::$(tail -20 /tmp/chrdk-skin-browser.log | tr '\n' ' ')"; exit 1; }
