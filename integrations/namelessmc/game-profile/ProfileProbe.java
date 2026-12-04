@@ -71,6 +71,11 @@ public final class ProfileProbe extends JavaPlugin {
         setBlock.invoke(null, counter, Statistic.MINE_BLOCK, Material.DIRT, 8, null);
         setGeneral.invoke(null, counter, Statistic.MOB_KILLS, 17, null);
         setGeneral.invoke(null, counter, Statistic.PLAY_ONE_MINUTE, 72000, null);
+        var appliedProfile = Bukkit.createProfile(id, name);
+        var appliedTextures = appliedProfile.getTextures();
+        String skinHash = "a".repeat(64);
+        appliedTextures.setSkin(java.net.URI.create("https://textures.minecraft.net/texture/" + skinHash).toURL(), org.bukkit.profile.PlayerTextures.SkinModel.SLIM);
+        appliedProfile.setTextures(appliedTextures);
         Player player = (Player) Proxy.newProxyInstance(Player.class.getClassLoader(), new Class<?>[]{Player.class}, (proxy, m, args) -> switch (m.getName()) {
             case "getName" -> name;
             case "getUniqueId" -> id;
@@ -78,6 +83,7 @@ public final class ProfileProbe extends JavaPlugin {
             case "isOnline" -> true;
             case "hasMetadata" -> false;
             case "getServer" -> Bukkit.getServer();
+            case "getPlayerProfile" -> appliedProfile;
             case "getStatistic" -> args.length == 1
                     ? getGeneral.invoke(null, actualCounter, args[0])
                     : getBlock.invoke(null, actualCounter, args[0], args[1]);
@@ -127,6 +133,7 @@ public final class ProfileProbe extends JavaPlugin {
         check(!after.contains(name) && !after.contains(id.toString()) && !after.contains("password"), "Unexpected private field");
         check(after.contains("\"blocks_mined\":20") && after.contains("\"mob_kills\":17")
                 && after.contains("\"playtime_seconds\":3600"), "Missing real Bukkit statistics in synthetic capture: " + after);
+        check(after.contains("\"texture\":\"" + skinHash + "\"") && after.contains("\"model\":\"slim\""), "Applied profile skin missing: " + after);
         check(after.contains("\"name\":\"North\"") && after.contains("\"role\":\"leader\""), "Guild missing: " + after);
         long start = System.nanoTime();
         for (int i = 0; i < 30; i++) sampleBlocks.invoke(blockSampler, player, System.nanoTime());

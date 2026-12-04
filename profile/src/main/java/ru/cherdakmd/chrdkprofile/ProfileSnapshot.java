@@ -45,7 +45,7 @@ final class ProfileSnapshot {
             });
         } catch (RuntimeException | LinkageError ignored) { /* unavailable */ }
         // Never serialize arbitrary plugin-provided keys, even when capture changes.
-        if (extras != null) for (String key : List.of("statistics", "blocks_mined", "playtime_seconds", "rebirths", "paid_rank", "guild")) {
+        if (extras != null) for (String key : List.of("statistics", "blocks_mined", "playtime_seconds", "rebirths", "paid_rank", "guild", "skin")) {
             if (extras.containsKey(key)) out.put(key, extras.get(key));
         }
         return out.size() == 1 ? UNAVAILABLE : GSON.toJson(out);

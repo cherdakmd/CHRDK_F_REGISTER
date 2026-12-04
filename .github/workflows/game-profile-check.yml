@@ -58,7 +58,7 @@ jobs:
           python3 integrations/namelessmc/game-profile/purpur_probe.py --accept-eula \
             --server build/profile-probe/purpur.jar --zip build/profile-probe/chrdk-complete-2.0.26-rc.64.zip \
             --core build/profile-probe/chrdk-core-2.0.26-rc.64-nameless.1.jar --papi build/dependencies/PlaceholderAPI-2.12.3.jar --nameless build/profile-probe/nameless.jar \
-            --candidate profile/build/libs/chrdk-profile-1.0.0.jar --probe build/profile-probe/probe.jar --log build/profile-probe/server.log 2>&1 | tee build/profile-probe/harness.log
+            --candidate profile/build/libs/chrdk-profile-1.1.0-dev.jar --probe build/profile-probe/probe.jar --log build/profile-probe/server.log 2>&1 | tee build/profile-probe/harness.log
       - name: Report synthetic statistics benchmark
         run: |
           python3 - <<'PYBENCH'
@@ -91,5 +91,5 @@ jobs:
           name: chrdk-profile-candidate-NOT-RELEASE
           if-no-files-found: error
           path: |
-            profile/build/libs/chrdk-profile-1.0.0.jar
+            profile/build/libs/chrdk-profile-1.1.0-dev.jar
             profile/build/test-results/test/TEST-*.xml

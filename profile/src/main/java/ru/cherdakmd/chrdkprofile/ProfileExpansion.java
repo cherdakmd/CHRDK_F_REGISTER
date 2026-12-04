@@ -39,6 +39,8 @@ final class ProfileExpansion extends PlaceholderExpansion {
             var core = services.load(ChrdkRegisterApi.class);
             if (core == null || !core.isAuthenticated(player)) return ProfileSnapshot.UNAVAILABLE;
             var extras = ProfileExtras.capture(player, core, services.load(RebirthCountProvider.class), plugin.blocksMined(player));
+            var skin = ProfileSkin.read(player);
+            if (!skin.isEmpty()) extras.put("skin", skin);
             return ProfileSnapshot.build(player.getUniqueId(), services.load(ChrdkRanksApi.class),
                     services.load(ChrdkSkillsApi.class), services.load(ChrdkAchievementsApi.class), extras);
         } catch (RuntimeException | LinkageError e) {
