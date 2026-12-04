@@ -46,6 +46,8 @@ jobs:
           mkdir -p build/profile-probe
           gh release download complete-2.0.26-rc.64 --repo "$GITHUB_REPOSITORY" --pattern 'chrdk-complete-2.0.26-rc.64.zip' --dir build/profile-probe
           gh release download nameless-rc64-update-1.0 --repo "$GITHUB_REPOSITORY" --pattern 'chrdk-core-2.0.26-rc.64-nameless.1.jar' --dir build/profile-probe
+          gh release download 15.12.6 --repo SkinsRestorer/SkinsRestorer --pattern 'SkinsRestorer.jar' --dir build/profile-probe
+          echo 'a85b4a370f988741c9a38f4d0498262edacbf3220314790ac1c127461996359c  build/profile-probe/SkinsRestorer.jar' | sha256sum -c -
           curl --fail --location --retry 3 --max-time 180 https://api.purpurmc.org/v2/purpur/26.3/2658/download -o build/profile-probe/purpur.jar
           echo '54eae68933789d1f984d7ba29fe4b01d  build/profile-probe/purpur.jar' | md5sum -c -
           curl --fail --location --retry 3 --max-time 180 'https://ci.rkslot.nl/job/Nameless%20Plugin/1331/artifact/paper/target/Nameless-Plugin-Paper-3.4.2.jar' -o build/profile-probe/nameless.jar
@@ -57,7 +59,7 @@ jobs:
           jar --create --file build/profile-probe/probe.jar -C build/profile-probe/classes . -C build/profile-probe/meta plugin.yml
           python3 integrations/namelessmc/game-profile/purpur_probe.py --accept-eula \
             --server build/profile-probe/purpur.jar --zip build/profile-probe/chrdk-complete-2.0.26-rc.64.zip \
-            --core build/profile-probe/chrdk-core-2.0.26-rc.64-nameless.1.jar --papi build/dependencies/PlaceholderAPI-2.12.3.jar --nameless build/profile-probe/nameless.jar \
+            --core build/profile-probe/chrdk-core-2.0.26-rc.64-nameless.1.jar --papi build/dependencies/PlaceholderAPI-2.12.3.jar --nameless build/profile-probe/nameless.jar --skinsrestorer build/profile-probe/SkinsRestorer.jar \
             --candidate profile/build/libs/chrdk-profile-1.1.0-dev.jar --probe build/profile-probe/probe.jar --log build/profile-probe/server.log 2>&1 | tee build/profile-probe/harness.log
       - name: Report synthetic statistics benchmark
         run: |

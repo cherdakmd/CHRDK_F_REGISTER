@@ -41,7 +41,7 @@ public final class ProfileProbe extends JavaPlugin {
         });
     }
     @SuppressWarnings("unchecked") private void runProbe() throws Exception {
-        for (String name : new String[]{"PlaceholderAPI", "CHRDK_Core", "CHRDK_Ranks", "CHRDK_Skills", "CHRDK_Achievements", "CHRDK_Guilds", "ChrdkProfileBridge", "NamelessMC"}) {
+        for (String name : new String[]{"PlaceholderAPI", "CHRDK_Core", "CHRDK_Ranks", "CHRDK_Skills", "CHRDK_Achievements", "CHRDK_Guilds", "SkinsRestorer", "ChrdkProfileBridge", "NamelessMC"}) {
             check(Bukkit.getPluginManager().isPluginEnabled(name), name + " not enabled");
         }
         String name = "ProfileTest";
@@ -71,11 +71,8 @@ public final class ProfileProbe extends JavaPlugin {
         setBlock.invoke(null, counter, Statistic.MINE_BLOCK, Material.DIRT, 8, null);
         setGeneral.invoke(null, counter, Statistic.MOB_KILLS, 17, null);
         setGeneral.invoke(null, counter, Statistic.PLAY_ONE_MINUTE, 72000, null);
-        var appliedProfile = Bukkit.createProfile(id, name);
-        var appliedTextures = appliedProfile.getTextures();
+        var appliedProfile = new com.destroystokyo.paper.profile.PlayerProfile[]{Bukkit.createProfile(id, name)};
         String skinHash = "a".repeat(64);
-        appliedTextures.setSkin(java.net.URI.create("https://textures.minecraft.net/texture/" + skinHash).toURL(), org.bukkit.profile.PlayerTextures.SkinModel.SLIM);
-        appliedProfile.setTextures(appliedTextures);
         Player player = (Player) Proxy.newProxyInstance(Player.class.getClassLoader(), new Class<?>[]{Player.class}, (proxy, m, args) -> switch (m.getName()) {
             case "getName" -> name;
             case "getUniqueId" -> id;
@@ -83,7 +80,8 @@ public final class ProfileProbe extends JavaPlugin {
             case "isOnline" -> true;
             case "hasMetadata" -> false;
             case "getServer" -> Bukkit.getServer();
-            case "getPlayerProfile" -> appliedProfile;
+            case "getPlayerProfile" -> appliedProfile[0];
+            case "setPlayerProfile" -> { appliedProfile[0] = (com.destroystokyo.paper.profile.PlayerProfile) args[0]; yield null; }
             case "getStatistic" -> args.length == 1
                     ? getGeneral.invoke(null, actualCounter, args[0])
                     : getBlock.invoke(null, actualCounter, args[0], args[1]);
@@ -100,6 +98,16 @@ public final class ProfileProbe extends JavaPlugin {
                 yield null;
             }
         });
+        // Use the actual installed SkinsRestorer 15.12.6 Paper applier on a disposable Player.
+        var skins = Bukkit.getPluginManager().getPlugin("SkinsRestorer");
+        ClassLoader skinLoader = skins.getClass().getClassLoader();
+        Class<?> skinProperty = skinLoader.loadClass("net.skinsrestorer.api.property.SkinProperty");
+        String skinJson = "{\"textures\":{\"SKIN\":{\"url\":\"https://textures.minecraft.net/texture/" + skinHash + "\",\"metadata\":{\"model\":\"slim\"}}}}";
+        String encoded = java.util.Base64.getEncoder().encodeToString(skinJson.getBytes(StandardCharsets.UTF_8));
+        Object property = skinProperty.getMethod("of", String.class, String.class).invoke(null, encoded, "synthetic-signature");
+        Class<?> skinApplier = skinLoader.loadClass("net.skinsrestorer.bukkit.paper.PaperSkinApplier");
+        skinApplier.getMethod("applySkin", Player.class, skinProperty).invoke(null, player, property);
+        check(player.getPlayerProfile().getTextures().getSkin() != null, "SkinsRestorer did not apply texture");
         JavaPlugin core = (JavaPlugin) Bukkit.getPluginManager().getPlugin("CHRDK_Core");
         Object access = field(core, "accessManager"), store = field(access, "store");
         boolean registered = (boolean) method(store.getClass(), "registerPassword", String.class, UUID.class, String.class, String.class, long.class)
