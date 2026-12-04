@@ -29,9 +29,9 @@
     {if isset($CHRDK_SKIN_URL)}
     skinViewer.loadSkin("{$CHRDK_SKIN_URL|escape:'javascript'}", {
         model: {if $CHRDK_SKIN_MODEL === 'slim'}"slim"{else}"default"{/if}
-    }).catch(() => skinViewer.loadSkin("https://crafthead.net/skin/{$UUID|escape:'html'}"));
+    }).catch(() => skinViewer.loadSkin("https://crafthead.net/skin/{$UUID|escape:'url'|escape:'javascript'}"));
     {else}
-    skinViewer.loadSkin("https://crafthead.net/skin/{$UUID|escape:'html'}");
+    skinViewer.loadSkin("https://crafthead.net/skin/{$UUID|escape:'url'|escape:'javascript'}");
     {/if}
     skinViewer.width = 150;
     skinViewer.height = 200;

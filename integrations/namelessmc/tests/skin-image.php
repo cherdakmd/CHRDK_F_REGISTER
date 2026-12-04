@@ -9,6 +9,7 @@ $red = imagecolorallocatealpha($skin, 220, 0, 0, 0); imagefilledrectangle($skin,
 $blue = imagecolorallocatealpha($skin, 0, 0, 220, 0); imagesetpixel($skin, 40, 8, $blue);
 ob_start(); imagepng($skin); $png = ob_get_clean();
 skinCheck(ChrdkSkinImages::validPng($png), 'valid skin PNG');
+if (isset($argv[1])) file_put_contents($argv[1], $png);
 skinCheck(!ChrdkSkinImages::validPng('<svg></svg>') && !ChrdkSkinImages::validPng(str_repeat('a', 150000)), 'reject invalid/large');
 skinCheck(!ChrdkSkinImages::validHash('../evil') && !ChrdkSkinImages::validHash(str_repeat('f', 65)) && ChrdkSkinImages::validHash(str_repeat('f', 64)), 'strict hash');
 $face = ChrdkSkinImages::face($png, 32); skinCheck(is_string($face), 'face');
