@@ -23,6 +23,10 @@ $db->prepare('INSERT INTO nl2_users_integrations VALUES (1,?,?,?)')->execute([1,
 skinDbCheck(ChrdkSkinSnapshot::read($canonical) === null, 'wrong server or placeholder must not match');
 $stmt->execute([1, hex2bin($hex), 'chrdkprofile_snapshot', $value, time()]);
 skinDbCheck(ChrdkSkinSnapshot::read($canonical) === ['texture'=>$hash,'model'=>'slim'], 'verified account UUID');
+skinDbCheck(ChrdkSkinSnapshot::read($canonical, 1) !== null && ChrdkSkinSnapshot::read($canonical, 2) === null, 'binding belongs to the displayed website user');
+$db->prepare('INSERT INTO nl2_users_integrations VALUES (2,?,?,?)')->execute([1,$canonical,0]);
+skinDbCheck(ChrdkSkinSnapshot::read($canonical, 2) === null, 'another user verified same UUID must not authorize unverified account');
+$db->exec('DELETE FROM nl2_users_integrations WHERE user_id=2');
 $changedHash=str_repeat('b',64);
 $update=$db->prepare('UPDATE nl2_users_placeholders SET value=? WHERE server_id=1 AND name=?');
 $update->execute([json_encode(['v'=>1,'skin'=>['texture'=>$changedHash,'model'=>'classic']], JSON_THROW_ON_ERROR),'chrdkprofile_snapshot']);

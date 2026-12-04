@@ -5,6 +5,13 @@ import hashlib
 from pathlib import Path
 
 ORIGINAL_SHA256 = 'ec54a8fa667754080e5ac1d807b7537570f5a159af64f56d4cab6c064cd0ffe2'
+OLD_URL = '''            $url = self::getAvatarFromUUID($uuid, $size);
+'''
+NEW_URL = '''            $source = self::getActiveSource();
+            $url = $source instanceof ChrdkSkinAvatarSource
+                ? $source->getAvatarForUser($uuid, (int)($data->id ?? 0), self::getDefaultPerspective(), $size)
+                : self::getAvatarFromUUID($uuid, $size);
+'''
 OLD = '''            if (self::validImageUrl($url)) {
                 return $url;
             }
@@ -26,10 +33,10 @@ def main():
     if hashlib.sha256(data).hexdigest() != ORIGINAL_SHA256:
         parser.error('Not the exact upstream NamelessMC 2.2.5 AvatarSource.php; refusing to patch')
     text = data.decode('utf-8')
-    if text.count(OLD) != 1:
+    if text.count(OLD) != 1 or text.count(OLD_URL) != 1:
         parser.error('Unexpected upstream code')
     with args.output.open('x', encoding='utf-8', newline='\n') as f:
-        f.write(text.replace(OLD, NEW))
+        f.write(text.replace(OLD_URL, NEW_URL).replace(OLD, NEW))
     print('Created candidate:', args.output)
 
 if __name__ == '__main__':

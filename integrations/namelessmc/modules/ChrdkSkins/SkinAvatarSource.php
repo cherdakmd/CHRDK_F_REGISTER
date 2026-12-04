@@ -17,8 +17,13 @@ final class ChrdkSkinAvatarSource extends AvatarSourceBase {
         return $this->fallback->getUrlToFormat($perspective);
     }
     public function getAvatar(string $uuid, string $perspective, int $size = 128): string {
-        if (!array_key_exists($uuid, $this->memo)) $this->memo[$uuid] = ChrdkSkinSnapshot::read($uuid);
-        $skin = $this->memo[$uuid];
+        // UUID-only calls cannot prove which website user is being displayed.
+        return $this->fallback->getAvatar($uuid, $perspective, $size);
+    }
+    public function getAvatarForUser(string $uuid, int $userId, string $perspective, int $size = 128): string {
+        $key = $userId . ':' . $uuid;
+        if (!array_key_exists($key, $this->memo)) $this->memo[$key] = ChrdkSkinSnapshot::read($uuid, $userId);
+        $skin = $this->memo[$key];
         if ($skin === null) return $this->fallback->getAvatar($uuid, $perspective, $size);
         $url = ChrdkSkinUrls::image($uuid, $skin['texture'], 'face', $size);
         $this->issued[$url] = true;

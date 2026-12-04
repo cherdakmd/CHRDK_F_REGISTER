@@ -2,8 +2,8 @@
 const { chromium } = require('../../../web/node_modules/playwright-core');
 const fs = require('node:fs');
 const assert = require('node:assert/strict');
-const [prefix, bundlePath, imagePath] = process.argv.slice(2);
-const bundle = fs.readFileSync(bundlePath), image = fs.readFileSync(imagePath);
+const [prefix, bundlePath, imagePath, fontPath] = process.argv.slice(2);
+const bundle = fs.readFileSync(bundlePath), image = fs.readFileSync(imagePath), font = fs.readFileSync(fontPath);
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN, headless: true,
     args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
@@ -18,6 +18,7 @@ const bundle = fs.readFileSync(bundlePath), image = fs.readFileSync(imagePath);
         const url = route.request().url();
         if (url === 'https://skin-fixture.invalid/') return route.fulfill({status: 200, contentType: 'text/html; charset=utf-8', body: html});
         if (url === 'https://skin-fixture.invalid/skinview.js') return route.fulfill({status: 200, contentType: 'application/javascript', body: bundle});
+        if (url === 'https://skin-fixture.invalid/font') return route.fulfill({status: 200, contentType: 'font/woff2', body: font});
         if (url.startsWith('https://skin-fixture.invalid/chrdk-skin/')) {
           requestedSkin = true;
           return fail ? route.fulfill({status: 404, body: ''}) : route.fulfill({status: 200, contentType: 'image/png', body: image});
