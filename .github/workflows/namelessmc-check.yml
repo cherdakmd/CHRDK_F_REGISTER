@@ -46,6 +46,8 @@ jobs:
           php integrations/namelessmc/tests/forum-news-parser.php
           for file in integrations/namelessmc/modules/ChrdkProfile/*.php; do php -l "$file"; done
           php integrations/namelessmc/tests/game-profile-widget.php /tmp/Nameless-2.2.5
+          for file in integrations/namelessmc/modules/ChrdkSkins/*.php; do php -l "$file"; done
+          php integrations/namelessmc/tests/skin-snapshot.php /tmp/Nameless-2.2.5
           php integrations/namelessmc/tests/game-profile-registration.php /tmp/Nameless-2.2.5
           CHRDK_DISPOSABLE_MYSQL=true php integrations/namelessmc/tests/mysql-game-profile-settings.php
           CHRDK_DISPOSABLE_MYSQL=true php integrations/namelessmc/tests/mysql-game-profile-widget.php /tmp/Nameless-2.2.5
@@ -74,3 +76,26 @@ jobs:
           npm ci --prefix web --ignore-scripts
           export CHROME_BIN="$(command -v google-chrome || command -v google-chrome-stable)"
           node integrations/namelessmc/tests/home-browser.cjs /tmp/chrdk-home-fixture.html
+
+  skin-image-provider-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify skin hash rendering and cross-origin loading
+        run: |
+          set -euo pipefail
+          hash=cb50beab76e56472637c304a54b330780e278decb017707bf7604e484e4d6c9f
+          curl --fail --location --max-time 25 -sS "https://textures.minecraft.net/texture/$hash" -o /tmp/original.png
+          curl --fail --location --max-time 25 -sS -D /tmp/headers -H 'Origin: https://example.com' "https://mc-heads.net/skin/$hash" -o /tmp/skin.png
+          curl --fail --location --max-time 25 -sS "https://mc-heads.net/avatar/$hash/64" -o /tmp/avatar.png
+          python3 - <<'PY'
+          from pathlib import Path
+          original=Path('/tmp/original.png').read_bytes()
+          skin=Path('/tmp/skin.png').read_bytes()
+          avatar=Path('/tmp/avatar.png').read_bytes()
+          headers=Path('/tmp/headers').read_text(errors='replace').lower()
+          assert skin == original and skin.startswith(b'\x89PNG\r\n\x1a\n'), 'skin provider changed/failed texture'
+          assert avatar.startswith(b'\x89PNG\r\n\x1a\n'), 'no PNG avatar'
+          assert 'access-control-allow-origin: *' in headers or 'access-control-allow-origin: https://example.com' in headers, 'CORS unavailable'
+          print('Hash skin, avatar PNG and CORS confirmed')
+          PY
