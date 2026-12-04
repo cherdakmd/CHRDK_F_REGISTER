@@ -1,0 +1,54 @@
+name: Publish game profile 1.0.0
+on:
+  push:
+    branches: ['arena/a18c6cc7-chrdk-f-register']
+    paths: ['.github/workflows/game-profile-release-1.0.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Verify packaged assets and source
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'b1b473ec02e531c17661716018b60660e47f8487d9455736e6a95b47dd9906e0  deliverables/chrdk-profile-1.0.0.jar' | sha256sum -c -
+          echo '6ba62efae77e80aa91fa94dd62524ac21127d3d547fca2437346a33d12e1980c  deliverables/CHRDK-game-profile-1.0.0.zip' | sha256sum -c -
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          with ZipFile('deliverables/CHRDK-game-profile-1.0.0.zip') as z:
+              assert z.testzip() is None
+              assert z.read('server/chrdk-profile-1.0.0.jar') == Path('deliverables/chrdk-profile-1.0.0.jar').read_bytes()
+              for p in Path('integrations/namelessmc/modules/ChrdkProfile').glob('*.php'):
+                  assert z.read('site/modules/ChrdkProfile/' + p.name) == p.read_bytes()
+          PY
+          test "$(gh run view 47244095187 --json conclusion --jq .conclusion)" = success
+          test "$(gh run view 47244095237 --json conclusion --jq .conclusion)" = success
+      - name: Publish ordinary release, not full-bundle Latest
+        run: |
+          gh release create game-profile-1.0.0 \
+            deliverables/CHRDK-game-profile-1.0.0.zip deliverables/chrdk-profile-1.0.0.jar \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title 'CHRDK — игровой профиль 1.0.0' \
+            --notes-file integrations/namelessmc/game-profile/RELEASE-NOTES-1.0.md --latest=false
+      - name: Verify release state and asset digests
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/game-profile-1.0.0" > /tmp/chrdk-profile-release.json
+          python3 - <<'PY'
+          import json
+          r=json.load(open('/tmp/chrdk-profile-release.json'))
+          assert not r['draft'] and not r['prerelease']
+          assets={a['name']:a['digest'] for a in r['assets']}
+          assert assets['chrdk-profile-1.0.0.jar']=='sha256:b1b473ec02e531c17661716018b60660e47f8487d9455736e6a95b47dd9906e0'
+          assert assets['CHRDK-game-profile-1.0.0.zip']=='sha256:6ba62efae77e80aa91fa94dd62524ac21127d3d547fca2437346a33d12e1980c'
+          print('Release URL:',r['html_url'])
+          PY
