@@ -866,8 +866,11 @@ messages:
       "below-minimum": "сумма ниже минимума (%price% ₽)"
       "case-mismatch": "регистр ника не совпадает (strict-case-match)"
       "code-match": "имя сверено по платёжному коду"
+      "comment-match": "ник из комментария: %name%"
       "name-mismatch": "имя донатера не похоже на игровой ник"
       "not-successful": "транзакция не является успешным донатом"
+      "streamer-fallback": "ник %name% из комментария не найден — выдан стримеру %streamer%"
+      "streamer-not-configured": "ник %name% из комментария не найден, а donatepay.streamer-nickname не задан"
     "rejected": "<yellow>Платёж #%id% отклонён.</yellow>"
     "suggested": " → похоже на %name%"
 
