@@ -60,8 +60,19 @@ const ready = async (port, child) => {
     await page.evaluate(() => { document.getElementById('changed-avatar').src='https://old.example/changed.png'; });
     await page.waitForTimeout(1500);
     assert.equal(await page.locator('#changed-avatar').getAttribute('src'), 'https://old.example/changed.png');
+    // Deterministic temporary contention: two 503s followed by a successful retry.
+    const busyHash=(23).toString(16).padStart(64,'0'); let attempts=0;
+    await page.route('**/chrdk-skin/**', route => {
+      const u=new URL(route.request().url());
+      if (u.searchParams.get('v') === busyHash && u.searchParams.get('retry') === '1' && attempts++ < 2)
+        return route.fulfill({status:503, headers:{'Retry-After':'1'}, body:''});
+      return route.continue();
+    });
+    await page.evaluate(src => { const img=document.createElement('img'); img.id='busy-avatar'; img.src=src; document.body.appendChild(img); }, source(23));
+    await page.waitForFunction(() => { const img=document.getElementById('busy-avatar'); return new URL(img.src).searchParams.get('fresh') === '1' && img.naturalWidth > 0; }, null, {timeout:12000});
+    assert.equal(attempts, 3);
     assert.deepEqual(errors, []);
-    console.log('Twenty cold avatars and a dynamic avatar progressively loaded; changed image preserved (simulated origin).');
+    console.log('Twenty cold avatars and dynamic/busy avatars loaded; changed image preserved (simulated origin).');
   } finally {
     if (browser) await browser.close();
     try { process.kill(-child.pid, 'SIGTERM'); } catch (_) {}
