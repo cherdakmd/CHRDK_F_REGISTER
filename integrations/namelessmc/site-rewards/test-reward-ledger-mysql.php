@@ -59,7 +59,7 @@ $db->exec("UPDATE nl2_users_integrations SET identifier='00112233445566778899aab
 denied(fn() => ChrdkSiteRewardLedger::reserve($db, 3, 'registration'));
 // A failed claim insert rolls back account creation and does not grant an entitlement.
 $db->exec("UPDATE nl2_users_integrations SET identifier='22222233445566778899aabbccddeeff' WHERE user_id=3");
-$db->exec('ALTER TABLE nl2_chrdk_sr_claims ADD CONSTRAINT test_amount CHECK (amount < 10000)');
+$db->exec('ALTER TABLE nl2_chrdk_sr_claims ADD CONSTRAINT test_amount CHECK (site_user_id <> 3 OR amount < 10000)');
 try { ChrdkSiteRewardLedger::reserve($db, 3, 'registration'); throw new RuntimeException('expected SQL failure'); }
 catch (PDOException $e) {}
 ledgerCheck((int)$db->query('SELECT COUNT(*) FROM nl2_chrdk_sr_accounts WHERE site_user_id=3')->fetchColumn() === 0, 'failed reserve must roll back account');
