@@ -5,6 +5,8 @@ php integrations/namelessmc/tests/release-feed.php
 php integrations/namelessmc/tests/forum-news-parser.php
 for file in integrations/namelessmc/modules/ChrdkProfile/*.php; do php -l "$file"; done
 php integrations/namelessmc/tests/game-profile-widget.php /tmp/Nameless-2.2.5
+php -l integrations/namelessmc/site-rewards/RewardPolicy.php
+php integrations/namelessmc/site-rewards/test-reward-policy.php
 for file in integrations/namelessmc/modules/ChrdkSkins/*.php integrations/namelessmc/modules/ChrdkSkins/pages/*.php; do php -l "$file"; done
 php integrations/namelessmc/tests/skin-snapshot.php /tmp/Nameless-2.2.5
 php integrations/namelessmc/tests/skin-urls-upstream.php /tmp/Nameless-2.2.5
