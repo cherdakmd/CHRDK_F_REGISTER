@@ -345,6 +345,15 @@ public final class BankStore {
             if (!document.isJsonObject() || !document.getAsJsonObject().has("accounts")
                     || !document.getAsJsonObject().get("accounts").isJsonObject()) throw new IllegalArgumentException("Нет таблицы банковских счетов");
             var object = document.getAsJsonObject();
+            // This version only understands untagged legacy diamond data. Never
+            // silently treat an explicitly tagged future currency as diamonds,
+            // even if its schema was mistakenly kept at a legacy version.
+            // Leave the file untouched: an unsupported epoch is not corruption.
+            if (object.has("currencyEpoch")) {
+                available = false;
+                logger.severe("[bank] Обнаружена неизвестная денежная эпоха; банк остановлен без изменения файла. Нужна совместимая версия и сверка.");
+                return;
+            }
             if(object.has("schema")&&(!object.get("schema").isJsonPrimitive()||!object.get("schema").getAsJsonPrimitive().isNumber())) throw new IllegalArgumentException("bank schema type");
             int schema = object.has("schema") ? object.get("schema").getAsBigDecimal().intValueExact() : 1;
             if (schema != 1 && schema != 2 && schema != 3 && schema != 4 && schema != 5 && schema != 6 && schema != 7 && schema != 8 && schema != 9 && schema != SCHEMA_VERSION) throw new IllegalArgumentException("Неизвестная схема банка");

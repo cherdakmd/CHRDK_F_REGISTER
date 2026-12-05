@@ -140,6 +140,21 @@ class BankStoreTest {
     }
 
     @Test
+    void explicitlyTaggedCurrencyIsNotSilentlyReadAsDiamonds(@TempDir Path dir) throws Exception {
+        Path file=dir.resolve("bank.json");
+        for (String epoch : List.of("\"coins-v1\"", "\"diamonds-v0\"", "null", "true")) {
+            String original="{\"schema\":1,\"currencyEpoch\":"+epoch+",\"accounts\":{}}";
+            Files.writeString(file,original,StandardCharsets.UTF_8);
+            BankStore bank=store(dir);
+            assertFalse(bank.available(),"this binary must not consume any tagged currency");
+            assertEquals(-1L,bank.deposit(UUID.randomUUID(),"Example",10));
+            bank.flush();
+            assertEquals(original,Files.readString(file,StandardCharsets.UTF_8),"unsupported epoch is not rewritten");
+            assertFalse(Files.exists(dir.resolve("bank.json.corrupt")),"valid future data is not mislabelled as corruption");
+        }
+    }
+
+    @Test
     void amountParsingAcceptsSpacesAndSuffixes() {
         assertEquals(1_000L, BankService.parseAmount("1 000"));
         assertEquals(1_000L, BankService.parseAmount("1k"));
