@@ -51,6 +51,19 @@ jobs:
             find fishing/build/test-results -name '*.xml' -print -exec cat {} \; 2>/dev/null | head -c 10000 >> "$GITHUB_STEP_SUMMARY"
           fi
           exit "$result"
+      - name: Verify album currency guard tests ran
+        run: |
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          root = ET.parse(Path('fishing/build/test-results/test/TEST-ru.cherdakmd.chrdkfishing.bukkit.CoreAlbumBankCurrencyTest.xml')).getroot()
+          if int(root.get('tests', '0')) < 5 or any(int(root.get(k, '0')) for k in ('failures', 'errors', 'skipped')):
+              raise SystemExit('Album currency guard tests missing, failed or skipped')
+          names = {c.get('name', '').split('(')[0] for c in root.findall('testcase')}
+          required = {'wrongOrUnknownCurrencyNeverCallsReceiptsCreditOrSource', 'oldCoreWithoutCapabilityCannotReadOrCredit', 'setupRejectsBeforeCreatingRewardIdentityDatabaseOrLatch', 'setupRejectsServiceReplacementBeforeRegistrationOrFiles', 'currencyChangeAfterLostBankResponseStopsRecoveryWithoutSecondCredit'}
+          if not required.issubset(names): raise SystemExit(f'Missing tests: {sorted(required - names)}')
+          print(f'Album currency guard: {root.get("tests")} passed')
+          PY
       - name: Verify experimental JAR contents
         shell: bash
         run: |
@@ -71,7 +84,8 @@ jobs:
               }
               if missing := required - names:
                   raise SystemExit(f'Missing JAR entries: {sorted(missing)}')
-              forbidden = [name for name in names if name.startswith(('ru/cherdakmd/chrdkskills/', 'org/slf4j/'))]
+              forbidden = [name for name in names if name.startswith(('ru/cherdakmd/chrdkskills/', 'org/slf4j/'))
+                           or name == 'ru/cherdakmd/chrdkregister/api/BankCurrencyEpochProvider.class']
               if forbidden:
                   raise SystemExit(f'Unexpected shaded API classes: {forbidden[:10]}')
               descriptor = jar.read('plugin.yml').decode('utf-8')

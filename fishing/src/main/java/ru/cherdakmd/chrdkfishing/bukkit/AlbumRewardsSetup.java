@@ -22,6 +22,9 @@ final class AlbumRewardsSetup {
         if (service == null || !provider.isInstance(service) || !Boolean.TRUE.equals(api.getMethod("personalBankAvailable").invoke(service)))
             throw new IOException("Core bank/lineage unavailable");
         var bank = new CoreAlbumBank(services, api);
+        // Refuse before creating an album-rewards identity, database, or latch.
+        // The individual bank calls also recheck the running denomination.
+        if (!bank.legacyCurrencyAvailable(service)) throw new IOException("album rewards require verified legacy diamond bank");
         UUID registered = (UUID) provider.getMethod("incomeSourceLineage", String.class).invoke(service, CoreAlbumBank.SOURCE);
         Path identity = folder.resolve("album-rewards-lineage.txt"), database = folder.resolve("album-rewards.db");
         boolean hasIdentity = Files.exists(identity, LinkOption.NOFOLLOW_LINKS), hasDatabase = Files.exists(database, LinkOption.NOFOLLOW_LINKS);
@@ -44,8 +47,11 @@ final class AlbumRewardsSetup {
         }
         var journal = new AlbumRewardJournal(database, lineage, fresh);
         try {
-            if (fresh && !reconstruct && !Boolean.TRUE.equals(api.getMethod("registerIncomeSource", String.class, UUID.class)
-                    .invoke(service, CoreAlbumBank.SOURCE, lineage))) throw new IOException("album source registration failed");
+            if (fresh && !reconstruct) {
+                if (!bank.legacyCurrencyAvailable(service)) throw new IOException("album bank currency changed before registration");
+                if (!Boolean.TRUE.equals(api.getMethod("registerIncomeSource", String.class, UUID.class)
+                        .invoke(service, CoreAlbumBank.SOURCE, lineage))) throw new IOException("album source registration failed");
+            }
             if (reconstruct) journal.bootstrapFromBank(bank);
             if (!journal.reconciled(bank)) throw new IOException("album receipts mismatch or bank unavailable");
             if (resetBootstrapping && journal.hasUnsettled()) throw new IOException("unfinished album reward; manual recovery required");

@@ -10,13 +10,14 @@ import org.junit.jupiter.api.io.TempDir;
 import ru.cherdakmd.chrdkfishing.FishAlbum;
 import ru.cherdakmd.chrdkfishing.FishToken;
 import ru.cherdakmd.chrdkregister.api.IncomeSourceLineageProvider;
+import ru.cherdakmd.chrdkregister.api.BankCurrencyEpochProvider;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 /** Exercises Fishing's real SQLite setup against a fake Core API, not a live server. */
 class AlbumRewardsSetupIntegrationTest {
     @TempDir Path dir;
-    public interface Api extends IncomeSourceLineageProvider {
+    public interface Api extends IncomeSourceLineageProvider, BankCurrencyEpochProvider {
         boolean personalBankAvailable();
         boolean incomeSourceAvailable(String source, UUID lineage);
         Map<UUID, Map<String, Long>> incomeSourceReceipts(String source, UUID lineage);
@@ -27,6 +28,7 @@ class AlbumRewardsSetupIntegrationTest {
         var services = mock(ServicesManager.class); var bank = mock(Api.class);
         when(services.load(Api.class)).thenReturn(bank);
         when(bank.personalBankAvailable()).thenReturn(true);
+        when(bank.bankCurrencyEpoch()).thenReturn("diamonds-v0");
         when(bank.incomeSourceLineage("fishing-album")).thenReturn(lineage);
         when(bank.incomeSourceAvailable("fishing-album", lineage)).thenReturn(true);
         when(bank.incomeSourceReceipts("fishing-album", lineage)).thenReturn(Map.of(owner, Map.of(owner.toString(), 350L)));
