@@ -450,4 +450,8 @@ Java локально недоступна. На commit `d60e72af` [CI моде�
 Настоящий Core-адаптер, регистрация и восстановление, переход на монеты и
 ручной разбор отсутствуют; согласованный откат не обнаруживается. Производительность
 сверки всей истории не измерялась. Реальные данные и сервер не затрагивались.
-`git diff --check` прошёл; CI ожидается, Java локально недоступна.
+`git diff --check` прошёл; Java локально недоступна. На commit `49501915`
+[CI модели и SQLite](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47562028704)
+прошёл, включая обновлённые тесты выдачи и сверки; [CI GUI-просмотра](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47562028687)
+прошёл. Игровой job [Build](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47562028767)
+прошёл, общий workflow failed из-за отложенной wiki. Это не проверка на рабочем сервере.
