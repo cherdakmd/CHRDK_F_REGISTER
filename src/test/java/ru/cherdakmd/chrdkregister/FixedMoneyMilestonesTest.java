@@ -89,6 +89,21 @@ class FixedMoneyMilestonesTest {
             assertNotEquals(good,bad);Files.writeString(file,bad);assertThrows(IOException.class,this::journal);assertEquals(bad,Files.readString(file));
         }
     }
+    @Test void taggedCurrencySourceIsRejectedWithoutRewriting() throws Exception {
+        imported(); var file=dir.resolve("source/fixed-money.json");
+        var original=JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+        for(String epoch : List.of("coins-v1", "diamonds-v0", "")) {
+            var tagged=original.deepCopy(); tagged.addProperty("currencyEpoch",epoch);
+            String content=tagged.toString(); Files.writeString(file,content);
+            assertThrows(IOException.class,this::journal);
+            assertEquals(content,Files.readString(file),"unsupported journal must not be rewritten");
+        }
+        var tagged=original.deepCopy(); tagged.add("currencyEpoch",com.google.gson.JsonNull.INSTANCE);
+        String content=tagged.toString(); Files.writeString(file,content);
+        assertThrows(IOException.class,this::journal); assertEquals(content,Files.readString(file));
+        Files.writeString(file,original.toString());
+        assertEquals(FixedMoneyMilestones.State.LEGACY_DONE,journal().award(owner,"paid").state());
+    }
     @Test void quoteScalesOnlyDiamondComponent() {
         var rate=new DiamondExchangePolicy.Quote(15000,0,0,0,0,0);
         assertEquals(41500,FixedMoneyMilestones.quote(10,2,100,rate));

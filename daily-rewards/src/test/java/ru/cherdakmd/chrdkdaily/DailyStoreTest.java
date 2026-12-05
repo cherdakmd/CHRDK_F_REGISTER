@@ -82,6 +82,20 @@ class DailyStoreTest {
     }
 
     @Test
+    void taggedCurrencyIsQuarantinedWithoutRewriting(@TempDir Path dir) throws Exception {
+        var file=dir.resolve("daily-data.json");
+        for(String epoch : java.util.List.of("\"coins-v1\"", "\"diamonds-v0\"", "null", "true")) {
+            String content="{\"players\":{},\"currencyEpoch\":"+epoch+"}";
+            java.nio.file.Files.writeString(file,content);
+            DailyStore store=newStore(dir); store.load();
+            assertFalse(store.healthy());
+            assertFalse(store.canClaim(UUID.randomUUID(), 1000));
+            store.saveNow();
+            assertEquals(content,java.nio.file.Files.readString(file));
+        }
+    }
+
+    @Test
     void corruptedFileDoesNotCrashLoad(@TempDir Path dir) throws Exception {
         java.nio.file.Files.writeString(dir.resolve("daily-data.json"), "[}");
         DailyStore store = newStore(dir);

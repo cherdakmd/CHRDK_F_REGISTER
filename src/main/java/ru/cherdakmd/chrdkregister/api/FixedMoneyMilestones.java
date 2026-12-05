@@ -37,6 +37,9 @@ public final class FixedMoneyMilestones {
         try {
             if(!Files.isRegularFile(file)||Files.size(file)>32L*1024*1024)throw new IllegalArgumentException("capacity");
             var root=StrictFinancialJson.read(file); FinanceNumbers.requireIntegral(root);
+            // This binary only understands untagged legacy-diamond journals.
+            // Never reinterpret an explicitly tagged currency as old /bal units.
+            if(root.has("currencyEpoch")) throw new IOException("Unsupported currency epoch; source unchanged");
             for(String k:List.of("schema","source","lineage","imported","registered","awards"))
                 if(!root.has(k)||root.get(k).isJsonNull())throw new IllegalArgumentException("missing "+k);
             if(!root.get("schema").isJsonPrimitive()||!root.get("schema").getAsJsonPrimitive().isNumber()

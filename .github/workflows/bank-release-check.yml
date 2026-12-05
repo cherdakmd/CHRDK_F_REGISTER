@@ -2,7 +2,7 @@ name: Bank durability release checks
 on:
   push:
     branches: ['arena/**']
-    paths: ['src/**', 'build.gradle', 'gradle.properties', 'settings.gradle', '.github/workflows/bank-release-check.yml']
+    paths: ['src/**', 'daily-rewards/src/**', 'build.gradle', 'gradle.properties', 'settings.gradle', '.github/workflows/bank-release-check.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -24,6 +24,7 @@ jobs:
             --tests 'ru.cherdakmd.chrdkregister.BankStoreTest' \
             --tests 'ru.cherdakmd.chrdkregister.BankChargeTest' \
             --tests 'ru.cherdakmd.chrdkregister.EntitlementBankTest' \
+            --tests 'ru.cherdakmd.chrdkregister.FixedMoneyMilestonesTest' \
             --tests 'ru.cherdakmd.chrdkregister.ShopBankExchangeTest' \
             --tests 'ru.cherdakmd.chrdkregister.storage.SafeJsonWriterTest' \
             --tests 'ru.cherdakmd.chrdkregister.storage.StorageIoTest'
@@ -32,7 +33,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET
-          names=('BankCashTest','BankStoreTest','BankChargeTest','EntitlementBankTest','ShopBankExchangeTest',
+          names=('BankCashTest','BankStoreTest','BankChargeTest','EntitlementBankTest','FixedMoneyMilestonesTest','ShopBankExchangeTest',
                  'storage.SafeJsonWriterTest','storage.StorageIoTest')
           for name in names:
               path=Path('build/test-results/test') / f'TEST-ru.cherdakmd.chrdkregister.{name}.xml'
@@ -42,13 +43,30 @@ jobs:
                   raise SystemExit(f'Invalid or empty result: {name}')
               print(f'{name}: {count} passed')
           PY
+      - name: Run daily source currency and recovery tests
+        run: |
+          ./gradlew --no-daemon --no-configuration-cache -Pchrdk.papiJar=build/dependencies/PlaceholderAPI-2.12.3.jar :daily-rewards:test \
+            --tests 'ru.cherdakmd.chrdkdaily.DailyStoreTest' \
+            --tests 'ru.cherdakmd.chrdkdaily.DailyMoneyConversionTest' \
+            --tests 'ru.cherdakmd.chrdkdaily.DailyDeliveryTest'
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          for name in ('DailyStoreTest','DailyMoneyConversionTest','DailyDeliveryTest'):
+              path=Path('daily-rewards/build/test-results/test') / f'TEST-ru.cherdakmd.chrdkdaily.{name}.xml'
+              root=ET.parse(path).getroot()
+              if int(root.get('tests','0')) < 1 or any(int(root.get(k,'0')) for k in ('failures','errors','skipped')):
+                  raise SystemExit(f'Invalid or empty result: {name}')
+              print(f'{name}: {root.get("tests")} passed')
+          PY
       - name: Surface failures
         if: failure()
         run: |
           python3 - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET
-          for p in Path('build/test-results/test').glob('TEST-*.xml'):
+          reports = list(Path('build/test-results/test').glob('TEST-*.xml')) + list(Path('daily-rewards/build/test-results/test').glob('TEST-*.xml'))
+          for p in reports:
               for case in ET.parse(p).getroot().findall('testcase'):
                   for failure in case.findall('failure')+case.findall('error'):
                       message=(failure.text or failure.get('message','failure'))[:6000].replace('%','%25').replace('\n','%0A').replace('\r','%0D')

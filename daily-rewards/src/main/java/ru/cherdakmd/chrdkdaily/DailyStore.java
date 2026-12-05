@@ -43,6 +43,9 @@ public final class DailyStore {
             if(!Files.exists(file)) return;
             if(Files.size(file)>32L*1024*1024) throw new IOException("daily capacity");
             var row=DailyJson.read(file); ru.cherdakmd.chrdkregister.api.FinanceNumbers.requireIntegral(row);
+            // Untagged legacy data only: a future tagged currency must not be
+            // interpreted as diamonds, even if the legacy schema number remains.
+            if(row.has("currencyEpoch")) throw new IOException("unsupported daily currency epoch");
             if(!row.has("players")||!row.get("players").isJsonObject()) throw new IOException("daily players");
             if(!row.has("schema")) {
                 if(row.has("totals")||row.has("pending")||row.has("lineage")||row.has("moneyMinor")||row.has("moneyRegistered")) throw new IOException("downgraded daily");
@@ -72,7 +75,7 @@ public final class DailyStore {
                 for(String k:List.of("lastClaimDay","streak","totalClaims")) number(p.get(k));for(String k:List.of("streak","totalClaims"))Math.toIntExact(number(p.get(k)));
             }
             validate(data);
-        } catch(Exception e) {healthy=false;logger.log(java.util.logging.Level.SEVERE,"DailyRewards: повреждён источник, выдачи остановлены; daily-data.json не перезаписывается",e);}
+        } catch(Exception e) {healthy=false;logger.log(java.util.logging.Level.SEVERE,"DailyRewards: источник повреждён или его формат/валюта не поддерживается; выдачи остановлены, daily-data.json не перезаписывается",e);}
     }
     private static long number(JsonElement v) {if(v==null||!v.isJsonPrimitive()||!v.getAsJsonPrimitive().isNumber())throw new IllegalArgumentException("daily number");return v.getAsBigDecimal().longValueExact();}
     private static void validate(Data d) {
