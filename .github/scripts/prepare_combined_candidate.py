@@ -18,7 +18,7 @@ import tempfile
 from pack_release import pack
 from release_spec import archive_name
 from verify_fishing_bundle import verify_bundle
-from verify_release import expected_plugins, verify
+from verify_release import INDEPENDENT_MODULES, STANDALONE_MODULES, expected_plugins, verify
 
 RC = re.compile(r"\d+\.\d+\.\d+-rc\.[1-9]\d*\Z")
 SHA = re.compile(r"[0-9a-f]{40}\Z")
@@ -33,6 +33,9 @@ def prepare(root: Path, output: Path, version: str, commit: str) -> Path:
     modules = re.findall(r"^include\s+['\"]([^'\"]+)['\"]", (root / "settings.gradle").read_text(), re.M)
     if len(modules) != len(set(modules)) or "fishing" in modules or "vk" in modules or "max" in modules:
         raise ValueError("duplicate or unexpected module in root build")
+    # Match the same module policy as the full release verifier; independently
+    # versioned plugins are not candidates for the equal-version rehearsal ZIP.
+    modules = [m for m in modules if m not in INDEPENDENT_MODULES and m not in STANDALONE_MODULES]
     names = [archive_name(root, module) for module in ["core", *modules]] + ["chrdk-fishing"]
     if len(set(names)) != len(names):
         raise ValueError("duplicate candidate archive name")
