@@ -4,6 +4,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 import ru.cherdakmd.chrdkregister.api.ApiAuthStage;
 import ru.cherdakmd.chrdkregister.api.ChrdkRegisterApi;
+import ru.cherdakmd.chrdkregister.api.BankCurrencyEpochProvider;
 import ru.cherdakmd.chrdkregister.api.IncomeSourceLineageProvider;
 import ru.cherdakmd.chrdkregister.api.ShopLineageProvider;
 
@@ -14,7 +15,7 @@ import java.util.Optional;
  * Тонкая обёртка над {@link AccessManager}: аддоны видят только стабильный контракт.
  */
 final class ChrdkRegisterApiImpl implements ChrdkRegisterApi, IncomeSourceLineageProvider, ShopLineageProvider,
-        ru.cherdakmd.chrdkregister.api.FishingSnapshotChargeProvider {
+        BankCurrencyEpochProvider, ru.cherdakmd.chrdkregister.api.FishingSnapshotChargeProvider {
 
     private final RegisterPlugin plugin;
     private final java.util.Set<String> blocked = java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -221,6 +222,9 @@ final class ChrdkRegisterApiImpl implements ChrdkRegisterApi, IncomeSourceLineag
         return bank.settleCharge(payment, collectingDebt);
     }
     @Override public boolean personalBankAvailable() { return auctionBankReady(); }
+    @Override public String bankCurrencyEpoch() {
+        return auctionBankReady() && bank.available() ? BankCurrencyEpochProvider.LEGACY_DIAMONDS : null;
+    }
     @Override public boolean registerIncomeSource(String source, java.util.UUID lineage) { return auctionBankReady() && bank.registerIncomeSource(source, lineage); }
     @Override public boolean incomeSourceAvailable(String source, java.util.UUID lineage) { return auctionBankReady() && bank.incomeSourceAvailable(source, lineage); }
     @Override public java.util.UUID incomeSourceLineage(String source) { return auctionBankReady() ? bank.incomeSourceLineage(source) : null; }

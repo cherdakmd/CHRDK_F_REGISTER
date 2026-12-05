@@ -22,6 +22,7 @@ jobs:
           ./gradlew --no-daemon --no-configuration-cache -Pchrdk.papiJar=build/dependencies/PlaceholderAPI-2.12.3.jar :test \
             --tests 'ru.cherdakmd.chrdkregister.BankCashTest' \
             --tests 'ru.cherdakmd.chrdkregister.BankStoreTest' \
+            --tests 'ru.cherdakmd.chrdkregister.BankCurrencyEpochTest' \
             --tests 'ru.cherdakmd.chrdkregister.BankChargeTest' \
             --tests 'ru.cherdakmd.chrdkregister.EntitlementBankTest' \
             --tests 'ru.cherdakmd.chrdkregister.FixedMoneyMilestonesTest' \
@@ -38,7 +39,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET
-          names=('BankCashTest','BankStoreTest','BankChargeTest','EntitlementBankTest','FixedMoneyMilestonesTest','MilestoneFinanceTest','PaidActionStoreTest','PaidActionsLegacyTransitionTest','ChargeJournalTest','ChargeLineageAdoptTest','ShopBankExchangeTest',
+          names=('BankCashTest','BankStoreTest','BankCurrencyEpochTest','BankChargeTest','EntitlementBankTest','FixedMoneyMilestonesTest','MilestoneFinanceTest','PaidActionStoreTest','PaidActionsLegacyTransitionTest','ChargeJournalTest','ChargeLineageAdoptTest','ShopBankExchangeTest',
                  'storage.SafeJsonWriterTest','storage.StorageIoTest')
           for name in names:
               path=Path('build/test-results/test') / f'TEST-ru.cherdakmd.chrdkregister.{name}.xml'
@@ -46,7 +47,10 @@ jobs:
               count=int(root.get('tests','0'))
               if count < 1 or any(int(root.get(k,'0')) for k in ('failures','errors','skipped')):
                   raise SystemExit(f'Invalid or empty result: {name}')
-              required={'MilestoneFinanceTest':{'taggedJournalRefusesLoadAndLegacyCopyWithoutWriting'},
+              required={'BankCurrencyEpochTest':{'emptyAndPersistedLegacyBanksReportDiamondsWhenReady',
+                            'absentDisabledOrOffThreadBankDoesNotClaimAnEpoch',
+                            'taggedOrFailedBankNeverClaimsLegacyOrCoins'},
+                        'MilestoneFinanceTest':{'taggedJournalRefusesLoadAndLegacyCopyWithoutWriting'},
                         'PaidActionStoreTest':{'taggedCurrencyCannotLoadOrPublishAndNeverRewrites',
                             'characterizeLegacyRefundThenMinorWithoutReceiptConversion'},
                         'PaidActionsLegacyTransitionTest':{'emptyAuthoritativeReceiptsConvertBeforeRefundAndReplayOnce',
