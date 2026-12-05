@@ -6,6 +6,9 @@ on:
       - 'integrations/namelessmc/**'
       - 'web/src/main/resources/site/hero.png'
       - '.github/workflows/namelessmc-check.yml'
+      # Reward-only changes have their own focused workflow; do not rerun
+      # unrelated profile/skin checks. Mixed changes still run this workflow.
+      - '!integrations/namelessmc/site-rewards/**'
   workflow_dispatch:
 permissions:
   contents: read
