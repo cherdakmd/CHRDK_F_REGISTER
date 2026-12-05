@@ -33,7 +33,7 @@ $db->exec('DELETE FROM nl2_chrdk_sr_metadata');
 denied(fn() => ChrdkSiteRewardLedger::reserve($db, 1, 'registration'));
 ledgerCheck((int)$db->query('SELECT COUNT(*) FROM nl2_chrdk_sr_accounts')->fetchColumn() === 0, 'invalid metadata must not create accounts');
 ledgerCheck((int)$db->query('SELECT COUNT(*) FROM nl2_chrdk_sr_claims')->fetchColumn() === 0, 'invalid metadata must not create claims');
-$db->exec("INSERT INTO nl2_chrdk_sr_metadata VALUES (1,2,'coins-v1')");
+$db->exec("INSERT INTO nl2_chrdk_sr_metadata VALUES (1,3,'coins-v1')");
 denied(fn() => ChrdkSiteRewardLedger::reserve($db, 4, 'daily'));
 denied(fn() => ChrdkSiteRewardLedger::reserve($db, 5, 'daily'));
 denied(fn() => ChrdkSiteRewardLedger::reserve($db, 6, 'daily'));
@@ -46,6 +46,7 @@ ledgerCheck(ChrdkSiteRewardLedger::reserve($db, 1, 'registration')['status'] ===
 $day1 = reserved($db, 1, 'daily');
 ledgerCheck($day1['amount'] === 1000 && $day1['amount_minor'] === 100000 && $day1['currency_epoch'] === 'coins-v1'
     && $day1['day'] === 1 && $day1['artifact'] === 'dyhanie-gor', 'first daily');
+ledgerCheck((int)$db->query("SELECT COUNT(*) FROM nl2_chrdk_sr_delivery WHERE state='PENDING'")->fetchColumn() === 3, 'registration coin and daily coin/artifact reserved separately');
 ledgerCheck(ChrdkSiteRewardLedger::reserve($db, 1, 'daily')['status'] === 'cooldown', 'same-time double click');
 setDbTime($db, $t + 86399);
 ledgerCheck(ChrdkSiteRewardLedger::reserve($db, 1, 'daily')['wait_seconds'] === 1, 'cooldown boundary');
@@ -83,12 +84,29 @@ catch (PDOException $e) {}
 ledgerCheck((int)$db->query('SELECT COUNT(*) FROM nl2_chrdk_sr_accounts WHERE site_user_id=3')->fetchColumn() === 0, 'failed reserve must roll back account');
 $db->exec('ALTER TABLE nl2_chrdk_sr_claims DROP CHECK test_amount');
 ledgerCheck(reserved($db, 3, 'registration')['amount'] === 10000, 'retry after rollback');
+// Reject the second (artifact) insert after the coin task has been inserted.
+$db->exec("UPDATE nl2_chrdk_sr_delivery SET state='REVIEW' WHERE component='artifact'");
+$db->exec("ALTER TABLE nl2_chrdk_sr_delivery ADD CONSTRAINT test_no_pending_artifact CHECK (component <> 'artifact' OR state <> 'PENDING')");
+$tasksBefore=(int)$db->query('SELECT COUNT(*) FROM nl2_chrdk_sr_delivery')->fetchColumn();
+try { ChrdkSiteRewardLedger::reserve($db, 3, 'daily'); throw new RuntimeException('expected artifact task failure'); }
+catch (PDOException $e) {}
+ledgerCheck((int)$db->query('SELECT COUNT(*) FROM nl2_chrdk_sr_delivery')->fetchColumn() === $tasksBefore, 'coin task rolled back with artifact failure');
+ledgerCheck((int)$db->query("SELECT COUNT(*) FROM nl2_chrdk_sr_claims WHERE site_user_id=3 AND claim_kind='daily'")->fetchColumn() === 0, 'claim rolled back with artifact failure');
+ledgerCheck((int)$db->query('SELECT last_day FROM nl2_chrdk_sr_accounts WHERE site_user_id=3')->fetchColumn() === 0, 'artifact failure did not advance day');
+$db->exec('ALTER TABLE nl2_chrdk_sr_delivery DROP CHECK test_no_pending_artifact');
 // A missing amount column must roll back the whole reservation, not just its insert.
 $db->exec('ALTER TABLE nl2_chrdk_sr_claims RENAME COLUMN amount_minor TO test_old_amount');
 try { ChrdkSiteRewardLedger::reserve($db, 3, 'daily'); throw new RuntimeException('expected missing-column SQL failure'); }
 catch (PDOException $e) {}
 ledgerCheck((int)$db->query('SELECT last_day FROM nl2_chrdk_sr_accounts WHERE site_user_id=3')->fetchColumn() === 0, 'missing column did not advance day');
 ledgerCheck((int)$db->query("SELECT COUNT(*) FROM nl2_chrdk_sr_claims WHERE site_user_id=3 AND claim_kind='daily'")->fetchColumn() === 0, 'missing column did not reserve');
+$db->exec('ALTER TABLE nl2_chrdk_sr_claims RENAME COLUMN test_old_amount TO amount_minor');
+$db->exec('DROP TEMPORARY TABLE nl2_chrdk_sr_delivery');
+try { ChrdkSiteRewardLedger::reserve($db, 3, 'daily'); throw new RuntimeException('expected missing delivery table'); }
+catch (PDOException $e) {}
+ledgerCheck((int)$db->query('SELECT last_day FROM nl2_chrdk_sr_accounts WHERE site_user_id=3')->fetchColumn() === 0, 'failed task insertion did not advance day');
+ledgerCheck((int)$db->query("SELECT COUNT(*) FROM nl2_chrdk_sr_claims WHERE site_user_id=3 AND claim_kind='daily'")->fetchColumn() === 0, 'failed task insertion rolled back claim');
+ledgerCheck((int)$db->query("SELECT COUNT(*) FROM nl2_chrdk_sr_milestones WHERE game_uuid=UNHEX('22222233445566778899aabbccddeeff')")->fetchColumn() === 0, 'failed task insertion did not reserve artifact');
 $db->exec('DROP TEMPORARY TABLE nl2_chrdk_sr_metadata');
 denied(fn() => ChrdkSiteRewardLedger::reserve($db, 1, 'registration'));
 $db->exec('SET timestamp = 0');

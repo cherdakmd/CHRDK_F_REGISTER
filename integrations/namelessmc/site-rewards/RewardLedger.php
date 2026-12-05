@@ -9,7 +9,7 @@ require_once __DIR__ . '/RewardPolicy.php';
  * enforce CSRF and derive userId from the session, NEVER from request parameters.
  */
 final class ChrdkSiteRewardLedger {
-    private const SCHEMA_VERSION = 2;
+    public const SCHEMA_VERSION = 3;
     public const CURRENCY_EPOCH = 'coins-v1';
     private const MINOR_PER_COIN = 100;
 
@@ -93,6 +93,11 @@ final class ChrdkSiteRewardLedger {
             }
             $q = $pdo->prepare('INSERT INTO nl2_chrdk_sr_claims (claim_id, site_user_id, game_uuid, claim_kind, cycle_no, day_no, currency_epoch, amount_minor, artifact_id, claimed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
             $q->execute([$id, $userId, $uuid, $kind, $cycle, $day, self::CURRENCY_EPOCH, $amountMinor, $artifact, $now]);
+            // Freeze independent coin/item tasks in the very same transaction.
+            // Reserving a task is not executing it or confirming delivery.
+            $q = $pdo->prepare("INSERT INTO nl2_chrdk_sr_delivery (claim_id, component, state) VALUES (?, ?, 'PENDING')");
+            $q->execute([$id, 'coin']);
+            if ($artifact !== null) $q->execute([$id, 'artifact']);
             if ($artifact !== null) {
                 $q = $pdo->prepare('INSERT INTO nl2_chrdk_sr_milestones (game_uuid, cycle_no, day_no, claim_id) VALUES (?, ?, ?, ?)');
                 $q->execute([$uuid, $cycle, $day, $id]);
