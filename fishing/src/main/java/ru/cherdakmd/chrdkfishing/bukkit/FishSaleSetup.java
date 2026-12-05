@@ -24,6 +24,9 @@ final class FishSaleSetup {
         if (service == null || !provider.isInstance(service)
                 || !Boolean.TRUE.equals(api.getMethod("personalBankAvailable").invoke(service)))
             throw new IOException("Core bank/lineage service unavailable");
+        // Refuse before creating the sale identity, journal or registration.
+        if (!CoreSaleBank.legacyCurrencyAvailable(services, api, service))
+            throw new IOException("fish sales require verified legacy diamond bank");
         // Resolve required capabilities before creating any persistent source state.
         api.getMethod("incomeSourceReceipts", String.class, UUID.class);
         api.getMethod("incomeReceipts", String.class, UUID.class, UUID.class);
@@ -64,8 +67,12 @@ final class FishSaleSetup {
         }
         FishSaleJournal journal = new FishSaleJournal(database, fresh);
         try {
-            if (fresh && !Boolean.TRUE.equals(api.getMethod("registerIncomeSource", String.class, UUID.class)
-                    .invoke(service, generation.saleSource(), lineage))) throw new IOException("sale source registration failed");
+            if (fresh) {
+                if (!CoreSaleBank.legacyCurrencyAvailable(services, api, service))
+                    throw new IOException("sale bank currency changed before registration");
+                if (!Boolean.TRUE.equals(api.getMethod("registerIncomeSource", String.class, UUID.class)
+                        .invoke(service, generation.saleSource(), lineage))) throw new IOException("sale source registration failed");
+            }
             var bank = new CoreSaleBank(services, api, lineage, generation.saleSource());
             if (!journal.historyMatchesAll(bank.allReceipts())) throw new IOException("sale history mismatch or bank unavailable");
             return new FishSaleEngine(journal, bank, codec, key, authenticated, coreLoader, dishTextures);

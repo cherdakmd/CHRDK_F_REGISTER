@@ -51,7 +51,7 @@ jobs:
             find fishing/build/test-results -name '*.xml' -print -exec cat {} \; 2>/dev/null | head -c 10000 >> "$GITHUB_STEP_SUMMARY"
           fi
           exit "$result"
-      - name: Verify album currency guard tests ran
+      - name: Verify fishing income currency guard tests ran
         run: |
           python3 - <<'PY'
           import xml.etree.ElementTree as ET
@@ -63,6 +63,13 @@ jobs:
           required = {'wrongOrUnknownCurrencyNeverCallsReceiptsCreditOrSource', 'oldCoreWithoutCapabilityCannotReadOrCredit', 'setupRejectsBeforeCreatingRewardIdentityDatabaseOrLatch', 'setupRejectsServiceReplacementBeforeRegistrationOrFiles', 'currencyChangeAfterLostBankResponseStopsRecoveryWithoutSecondCredit'}
           if not required.issubset(names): raise SystemExit(f'Missing tests: {sorted(required - names)}')
           print(f'Album currency guard: {root.get("tests")} passed')
+          root = ET.parse(Path('fishing/build/test-results/test/TEST-ru.cherdakmd.chrdkfishing.bukkit.CoreSaleBankCurrencyTest.xml')).getroot()
+          if int(root.get('tests', '0')) < 5 or any(int(root.get(k, '0')) for k in ('failures', 'errors', 'skipped')):
+              raise SystemExit('Sale currency guard tests missing, failed or skipped')
+          names = {c.get('name', '').split('(')[0] for c in root.findall('testcase')}
+          required = {'unknownOrCoinCurrencyNeverReadsOrPaysEitherSaleSource', 'missingCapabilityAndServiceReplacementFailClosed', 'legacyCurrencyReadsAndCreditsWhenSourceIsRegistered', 'currencyChangeAfterReceiptLookupCannotStartCreditOrConfirmOldReceipt', 'setupRejectsCurrencyBeforeSaleFilesOrRegistration'}
+          if not required.issubset(names): raise SystemExit(f'Missing tests: {sorted(required - names)}')
+          print(f'Sale currency guard: {root.get("tests")} passed')
           PY
       - name: Verify experimental JAR contents
         shell: bash

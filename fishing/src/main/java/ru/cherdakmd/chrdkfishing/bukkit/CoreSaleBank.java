@@ -36,9 +36,18 @@ final class CoreSaleBank implements FishSaleJournal.Bank {
                 || !Map.class.isAssignableFrom(allReceipts.getReturnType()) || credited.getReturnType() != long.class || credit.getReturnType() != boolean.class)
             throw new NoSuchMethodException("unsupported Core sale API");
     }
+    /** Runtime denomination only, not proof of the journal's provenance or coordinated backup. */
+    static boolean legacyCurrencyAvailable(ServicesManager services, Class<?> api, Object expected) throws ReflectiveOperationException {
+        if (expected == null || !api.isInstance(expected) || services.load(api) != expected) return false;
+        Class<?> provider = Class.forName("ru.cherdakmd.chrdkregister.api.BankCurrencyEpochProvider", false, api.getClassLoader());
+        Method epoch = provider.getMethod("bankCurrencyEpoch");
+        if (epoch.getReturnType() != String.class) throw new NoSuchMethodException("unsupported bank currency capability");
+        return provider.isInstance(expected) && "diamonds-v0".equals(epoch.invoke(expected));
+    }
     private Object ready() throws ReflectiveOperationException {
         Object service = services.load(api);
-        if (service == null || !Boolean.TRUE.equals(available.invoke(service, source, lineage))) return null;
+        if (!legacyCurrencyAvailable(services, api, service)
+                || !Boolean.TRUE.equals(available.invoke(service, source, lineage))) return null;
         return service;
     }
     private static String id(String key) {
@@ -91,6 +100,9 @@ final class CoreSaleBank implements FishSaleJournal.Bank {
         Object service = ready();
         if (service == null) return false;
         long prior = (long) credited.invoke(service, source, lineage, id, owner);
+        // Never start a credit or acknowledge an old receipt if the service or
+        // its reported denomination changed since the initial lookup.
+        if (!legacyCurrencyAvailable(services, api, service)) return false;
         if (prior == amount) return true;
         if (prior != 0) return false;
         return Boolean.TRUE.equals(credit.invoke(service, source, lineage, id, owner, amount));

@@ -14,6 +14,7 @@ import ru.cherdakmd.chrdkfishing.FishSaleJournal;
 import ru.cherdakmd.chrdkfishing.FishToken;
 import ru.cherdakmd.chrdkfishing.FishingModel;
 import ru.cherdakmd.chrdkregister.BankStore;
+import ru.cherdakmd.chrdkregister.api.BankCurrencyEpochProvider;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -30,7 +31,7 @@ class FishingBankRecoveryIntegrationTest {
     private BankStore initialize() {
         var bank = reload(); assertTrue(bank.registerIncomeSource(SOURCE, lineage)); return bank;
     }
-    public interface Api {
+    public interface Api extends BankCurrencyEpochProvider {
         boolean incomeSourceAvailable(String source, UUID lineage);
         Map<String, Long> incomeReceipts(String source, UUID lineage, UUID owner);
         Map<UUID, Map<String, Long>> incomeSourceReceipts(String source, UUID lineage);
@@ -39,6 +40,8 @@ class FishingBankRecoveryIntegrationTest {
     }
     private CoreSaleBank adapter(BankStore bank) throws Exception {
         Api api = new Api() {
+            // Synthetic wrapper asserts the denomination; BankStore alone cannot certify provenance.
+            public String bankCurrencyEpoch() { return "diamonds-v0"; }
             public boolean incomeSourceAvailable(String s, UUID l) { return bank.incomeSourceAvailable(s, l); }
             public Map<String, Long> incomeReceipts(String s, UUID l, UUID o) { return bank.incomeReceipts(s, l, o); }
             public Map<UUID, Map<String, Long>> incomeSourceReceipts(String s, UUID l) { return bank.incomeSourceReceipts(s, l); }
