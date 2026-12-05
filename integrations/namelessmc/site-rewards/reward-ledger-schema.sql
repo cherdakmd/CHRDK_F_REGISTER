@@ -1,0 +1,28 @@
+-- EXPERIMENTAL: disposable test databases only. No production migration yet.
+CREATE TABLE nl2_chrdk_sr_accounts (
+    site_user_id INT UNSIGNED NOT NULL PRIMARY KEY,
+    game_uuid BINARY(16) NOT NULL UNIQUE,
+    registration_claimed TINYINT UNSIGNED NOT NULL DEFAULT 0,
+    last_claim BIGINT UNSIGNED NULL,
+    last_day TINYINT UNSIGNED NOT NULL DEFAULT 0,
+    cycle_no INT UNSIGNED NOT NULL DEFAULT 1
+) ENGINE=InnoDB;
+CREATE TABLE nl2_chrdk_sr_claims (
+    claim_id BINARY(16) NOT NULL PRIMARY KEY,
+    site_user_id INT UNSIGNED NOT NULL,
+    game_uuid BINARY(16) NOT NULL,
+    claim_kind VARCHAR(16) CHARACTER SET ascii NOT NULL,
+    cycle_no INT UNSIGNED NOT NULL,
+    day_no TINYINT UNSIGNED NOT NULL,
+    amount BIGINT UNSIGNED NOT NULL,
+    artifact_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+    claimed_at BIGINT UNSIGNED NOT NULL,
+    KEY owner_claims (site_user_id, claimed_at)
+) ENGINE=InnoDB;
+CREATE TABLE nl2_chrdk_sr_milestones (
+    game_uuid BINARY(16) NOT NULL,
+    cycle_no INT UNSIGNED NOT NULL,
+    day_no TINYINT UNSIGNED NOT NULL,
+    claim_id BINARY(16) NOT NULL UNIQUE,
+    PRIMARY KEY (game_uuid, cycle_no, day_no)
+) ENGINE=InnoDB;

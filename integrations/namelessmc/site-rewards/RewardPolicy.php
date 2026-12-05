@@ -14,6 +14,20 @@ final class ChrdkSiteRewardPolicy {
         2000, 2100, 2200, 2300, 2400, 2500, 2600, 2700, 2900, 3100,
         3400, 3900, 4700, 6300, 9000, 13900, 22300, 36600, 60600, 100000,
     ];
+    // Proposals use IDs from the published RC.64 catalog, not vanilla lookalikes.
+    // A caller MUST enforce durable milestone uniqueness per cycle before delivery.
+    private const ARTIFACTS = [
+        1 => 'dyhanie-gor',
+        5 => 'nochnoj-svetlyak',
+        7 => 'ruka-rudokopa',
+        14 => 'kamen-stojkosti',
+        30 => 'oskolok-vechnosti',
+    ];
+
+    public static function artifactForDay(int $day): ?string {
+        if ($day < 1 || $day > count(self::AMOUNTS)) throw new InvalidArgumentException('Invalid reward day');
+        return self::ARTIFACTS[$day] ?? null;
+    }
 
     public static function amount(int $day): int {
         if ($day < 1 || $day > count(self::AMOUNTS)) throw new InvalidArgumentException('Invalid reward day');

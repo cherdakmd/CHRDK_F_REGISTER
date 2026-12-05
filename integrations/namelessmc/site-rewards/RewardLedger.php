@@ -1,0 +1,102 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__ . '/RewardPolicy.php';
+
+/**
+ * EXPERIMENTAL, NOT CONNECTED TO A WEBSITE OR SERVER.
+ * Reserves a fixed obligation, but does NOT issue money or deliver items.
+ * A future HTTP controller must independently authenticate the website session,
+ * enforce CSRF and derive userId from the session, NEVER from request parameters.
+ */
+final class ChrdkSiteRewardLedger {
+    /** @return array{status: string, claim_id?: string, amount?: int, day?: int, artifact?: ?string, wait_seconds?: int} */
+    public static function reserve(PDO $pdo, int $userId, string $kind): array {
+        if ($pdo->inTransaction() || $userId < 1 || !in_array($kind, ['registration', 'daily'], true)
+            || (int) $pdo->getAttribute(PDO::ATTR_ERRMODE) !== PDO::ERRMODE_EXCEPTION) {
+            throw new InvalidArgumentException('Invalid request or database state');
+        }
+        $pdo->beginTransaction();
+        try {
+            // Serialize requests and protect account existence, then lock the actual
+            // binding against concurrent unlink/relink, never a client-supplied UUID.
+            $q = $pdo->prepare('SELECT id FROM nl2_users WHERE id = ? FOR UPDATE');
+            $q->execute([$userId]);
+            if ($q->fetchColumn() === false) throw new RuntimeException('Account unavailable');
+            $q = $pdo->prepare('SELECT ui.identifier FROM nl2_users_integrations ui JOIN nl2_integrations i ON i.id = ui.integration_id WHERE ui.user_id = ? AND i.name = ? AND i.enabled = 1 AND ui.verified = 1 FOR UPDATE');
+            $q->execute([$userId, 'Minecraft']);
+            $rows = $q->fetchAll(PDO::FETCH_COLUMN);
+            if (count($rows) !== 1 || !is_string($rows[0])) throw new RuntimeException('Verified Minecraft binding required');
+            $identifier = $rows[0];
+            if (!preg_match('/\A(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\z/iD', $identifier)) {
+                throw new RuntimeException('Invalid Minecraft binding');
+            }
+            $uuid = hex2bin(str_replace('-', '', strtolower($identifier)));
+            if ($uuid === false) throw new RuntimeException('Invalid Minecraft binding');
+
+            // Either uniqueness key can conflict. Never transfer existing reward
+            // history to a different user or UUID after unlink/relink.
+            $q = $pdo->prepare('INSERT INTO nl2_chrdk_sr_accounts (site_user_id, game_uuid) VALUES (?, ?) ON DUPLICATE KEY UPDATE site_user_id = site_user_id');
+            $q->execute([$userId, $uuid]);
+            $q = $pdo->prepare('SELECT site_user_id, game_uuid, registration_claimed, last_claim, last_day, cycle_no FROM nl2_chrdk_sr_accounts WHERE site_user_id = ? OR game_uuid = ? FOR UPDATE');
+            $q->execute([$userId, $uuid]);
+            $accounts = $q->fetchAll(PDO::FETCH_ASSOC);
+            if (count($accounts) !== 1 || (int)$accounts[0]['site_user_id'] !== $userId
+                || !is_string($accounts[0]['game_uuid']) || !hash_equals($uuid, $accounts[0]['game_uuid'])) {
+                throw new RuntimeException('Reward identity requires review');
+            }
+            $account = $accounts[0];
+            $registered = self::number($account['registration_claimed']);
+            $lastDay = self::number($account['last_day']);
+            $cycle = self::number($account['cycle_no']);
+            $last = $account['last_claim'] === null ? null : self::number($account['last_claim']);
+            $now = self::number($pdo->query('SELECT UNIX_TIMESTAMP()')->fetchColumn());
+            if ($registered > 1 || $cycle < 1 || $cycle >= 4294967295) throw new RuntimeException('Invalid reward state');
+            // Validate stored state even for a registration request.
+            $next = ChrdkSiteRewardPolicy::evaluate($last, $lastDay, $now);
+            if ($kind === 'registration' && $registered === 1) {
+                $pdo->commit(); return ['status' => 'already_claimed'];
+            }
+            if ($kind === 'daily' && !$next['available']) {
+                $pdo->commit(); return ['status' => 'cooldown', 'wait_seconds' => $next['wait_seconds']];
+            }
+
+            $id = random_bytes(16);
+            $day = $kind === 'daily' ? $next['day'] : 0;
+            $amount = $kind === 'daily' ? $next['amount'] : ChrdkSiteRewardPolicy::REGISTRATION;
+            if ($kind === 'daily' && $lastDay === 30) $cycle++;
+            $artifact = $kind === 'daily' ? ChrdkSiteRewardPolicy::artifactForDay($day) : null;
+            if ($artifact !== null) {
+                $q = $pdo->prepare('SELECT claim_id FROM nl2_chrdk_sr_milestones WHERE game_uuid = ? AND cycle_no = ? AND day_no = ? FOR UPDATE');
+                $q->execute([$uuid, $cycle, $day]);
+                if ($q->fetchColumn() !== false) $artifact = null;
+            }
+            $q = $pdo->prepare('INSERT INTO nl2_chrdk_sr_claims (claim_id, site_user_id, game_uuid, claim_kind, cycle_no, day_no, amount, artifact_id, claimed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+            $q->execute([$id, $userId, $uuid, $kind, $cycle, $day, $amount, $artifact, $now]);
+            if ($artifact !== null) {
+                $q = $pdo->prepare('INSERT INTO nl2_chrdk_sr_milestones (game_uuid, cycle_no, day_no, claim_id) VALUES (?, ?, ?, ?)');
+                $q->execute([$uuid, $cycle, $day, $id]);
+            }
+            if ($kind === 'registration') {
+                $q = $pdo->prepare('UPDATE nl2_chrdk_sr_accounts SET registration_claimed = 1 WHERE site_user_id = ?');
+                $q->execute([$userId]);
+            } else {
+                $q = $pdo->prepare('UPDATE nl2_chrdk_sr_accounts SET last_claim = ?, last_day = ?, cycle_no = ? WHERE site_user_id = ?');
+                $q->execute([$now, $day, $cycle, $userId]);
+            }
+            $pdo->commit();
+            return ['status'=>'reserved', 'claim_id'=>bin2hex($id), 'amount'=>$amount, 'day'=>$day, 'artifact'=>$artifact];
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
+    }
+
+    private static function number(mixed $value): int {
+        if (!is_int($value) && !(is_string($value) && preg_match('/\A(?:0|[1-9][0-9]{0,17})\z/D', $value))) {
+            throw new RuntimeException('Invalid reward state');
+        }
+        $result = (int)$value;
+        if ($result < 0) throw new RuntimeException('Invalid reward state');
+        return $result;
+    }
+}

@@ -16,6 +16,16 @@ check(ChrdkSiteRewardPolicy::REGISTRATION === 10000, 'separate one-time reward')
 for ($i = 1; $i < count($all); $i++) check($all[$i] > $all[$i-1], 'rewards must increase every day');
 invalid(fn() => ChrdkSiteRewardPolicy::amount(0));
 invalid(fn() => ChrdkSiteRewardPolicy::amount(31));
+$milestones = [1=>'dyhanie-gor', 5=>'nochnoj-svetlyak', 7=>'ruka-rudokopa', 14=>'kamen-stojkosti', 30=>'oskolok-vechnosti'];
+$registry = file_get_contents(__DIR__ . '/../../../artifacts/src/main/java/ru/cherdakmd/chrdkartifacts/ArtifactRegistry.java');
+check(is_string($registry), 'artifact registry unavailable');
+for ($day = 1; $day <= 30; $day++) {
+    $id = ChrdkSiteRewardPolicy::artifactForDay($day);
+    check($id === ($milestones[$day] ?? null), 'artifact milestone schedule');
+    if ($id !== null) check(str_contains($registry, 'register("' . $id . '", GOOD,'), 'artifact missing or not good');
+}
+invalid(fn() => ChrdkSiteRewardPolicy::artifactForDay(0));
+invalid(fn() => ChrdkSiteRewardPolicy::artifactForDay(31));
 
 $first = ChrdkSiteRewardPolicy::evaluate(null, 0, 1000000);
 check($first === ['available'=>true, 'day'=>1, 'amount'=>1000, 'wait_seconds'=>0, 'reset'=>false], 'first day');
