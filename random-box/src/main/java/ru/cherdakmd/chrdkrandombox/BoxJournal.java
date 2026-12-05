@@ -19,6 +19,7 @@ public final class BoxJournal implements AutoCloseable {
     private static final int MAX_GRANT = 10_000;
     private static final String UNRESOLVED_INDEX = "CREATE UNIQUE INDEX one_unresolved_opening ON openings(owner) WHERE state <> 'DELIVERED'";
     private final Connection db;
+    private final UUID lineage;
     public enum State { PENDING, EXECUTING, REVIEW, DELIVERED }
     public record Reward(String id, String payload) {
         public Reward {
@@ -33,7 +34,7 @@ public final class BoxJournal implements AutoCloseable {
 
     /** Explicit creation only; missing journal is an error unless allowCreate is true. */
     public BoxJournal(Path path, UUID lineage, boolean allowCreate) throws SQLException {
-        Objects.requireNonNull(path); Objects.requireNonNull(lineage);
+        Objects.requireNonNull(path); this.lineage = Objects.requireNonNull(lineage);
         boolean fresh = false;
         try {
             if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS)) {
@@ -182,6 +183,44 @@ public final class BoxJournal implements AutoCloseable {
         }
     }
     public Opening opening(UUID request) throws Exception { Objects.requireNonNull(request); return transaction(() -> find(request)); }
+    public UUID lineage() { return lineage; }
+
+    /**
+     * Compare a complete, independent Core source receipt snapshot with all openings.
+     * Caller must hold exclusive ownership of the source across the bank snapshot and
+     * this journal transaction. A null, stale or partial snapshot is not proof.
+     */
+    public boolean coinHistoryMatches(Map<UUID, Map<String, Long>> receipts) throws Exception {
+        if (receipts == null) return false;
+        return transaction(() -> {
+            Map<UUID, Opening> coins = new HashMap<>();
+            try (var q = db.prepareStatement("SELECT request,owner,sequence,chance,reward_id,payload,state FROM openings"); var rows = q.executeQuery()) {
+                while (rows.next()) {
+                    Opening opening = read(rows);
+                    String payload = opening.reward().payload();
+                    if (!payload.startsWith(BoxCoinDelivery.EPOCH + ":")) continue;
+                    if (BoxCoinDelivery.amount(payload) < 1 || coins.put(opening.request(), opening) != null) return false;
+                }
+            }
+            for (var owner : receipts.entrySet()) {
+                if (owner.getKey() == null || owner.getValue() == null || owner.getValue().isEmpty()) return false;
+                for (var row : owner.getValue().entrySet()) {
+                    UUID request;
+                    try { request = canonicalUuid(row.getKey()); } catch (IllegalArgumentException | NullPointerException invalid) { return false; }
+                    Opening opening = coins.get(request);
+                    if (row.getValue() == null || opening == null || !owner.getKey().equals(opening.owner())
+                            || opening.state() == State.PENDING || row.getValue() != BoxCoinDelivery.amount(opening.reward().payload())) return false;
+                }
+            }
+            for (var opening : coins.values()) {
+                if (opening.state() == State.DELIVERED) {
+                    var ownerReceipts = receipts.get(opening.owner());
+                    if (ownerReceipts == null || !Long.valueOf(BoxCoinDelivery.amount(opening.reward().payload())).equals(ownerReceipts.get(opening.request().toString()))) return false;
+                }
+            }
+            return true;
+        });
+    }
     /** Persist one fixed outcome and key consumption together; a retry returns the existing record without rerolling. */
     public Opening open(UUID request, UUID owner, BoxOdds.CurseCurve curve, Selector selector) throws Exception {
         Objects.requireNonNull(request); Objects.requireNonNull(owner); Objects.requireNonNull(curve); Objects.requireNonNull(selector);
