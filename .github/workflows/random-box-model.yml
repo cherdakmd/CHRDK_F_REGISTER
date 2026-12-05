@@ -1,0 +1,24 @@
+name: Random box draft odds model
+on:
+  push:
+    branches: [main, 'arena/**']
+    paths: ['random-box/**', '.github/workflows/random-box-model.yml']
+  pull_request:
+    paths: ['random-box/**', '.github/workflows/random-box-model.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Compile and test pure odds model
+        run: |
+          mkdir -p "$RUNNER_TEMP/random-box"
+          javac -d "$RUNNER_TEMP/random-box" random-box/src/main/java/ru/cherdakmd/chrdkrandombox/BoxOdds.java random-box/src/test/java/ru/cherdakmd/chrdkrandombox/BoxOddsTest.java
+          java -cp "$RUNNER_TEMP/random-box" ru.cherdakmd.chrdkrandombox.BoxOddsTest
