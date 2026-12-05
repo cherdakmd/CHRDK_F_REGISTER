@@ -140,6 +140,110 @@ class GeneratorPayoutCoordinatorTest {
         assertEquals(50, reload().payoutState(owner).money());
     }
 
+    @Test void missingCompletedHistoryStopsBeforePreparingOrAcceptingAndCanRecover() throws Exception {
+        var store = fresh(); var journal = journal(); var actual = ledger(journal);
+        store.addMoney(owner, 10); assertTrue(GeneratorPayoutCoordinator.run(store, owner, actual));
+        store.addMoney(owner, 20); assertTrue(GeneratorPayoutCoordinator.run(store, owner, actual));
+        store.addMoney(owner, 30); store.flush();
+        var before = Files.readString(dir.resolve("generator.json"));
+        var accepts = new java.util.concurrent.atomic.AtomicInteger();
+        var truncated = new GeneratorPayoutCoordinator.Ledger() {
+            public Map<String, Long> reservations(UUID id) {
+                var rows = new java.util.HashMap<>(actual.reservations(id));
+                rows.remove(GeneratorPayoutCoordinator.key(owner, 0)); return rows;
+            }
+            public boolean accept(String key, long amount) { accepts.incrementAndGet(); return true; }
+        };
+        assertFalse(GeneratorPayoutCoordinator.run(reload(), owner, truncated));
+        assertEquals(0, accepts.get()); assertEquals(before, Files.readString(dir.resolve("generator.json")));
+        assertEquals(30, journal.totals().get(owner));
+        assertTrue(GeneratorPayoutCoordinator.run(reload(), owner, actual));
+        assertEquals(60, journal.totals().get(owner)); assertEquals(0, reload().payoutState(owner).money());
+    }
+
+    @Test void rolledBackJournalFileDoesNotConsumeCurrentGeneratorFunds() throws Exception {
+        var store=fresh(); var journal=journal(); var actual=ledger(journal);
+        store.addMoney(owner, 10); assertTrue(GeneratorPayoutCoordinator.run(store, owner, actual));
+        Path file=dir.resolve("awards/milestone-awards.json"); String old=Files.readString(file);
+        store.addMoney(owner, 20); assertTrue(GeneratorPayoutCoordinator.run(store, owner, actual));
+        String full=Files.readString(file); store.addMoney(owner, 30); store.flush();
+        String source=Files.readString(dir.resolve("generator.json"));
+        Files.writeString(file, old);
+        var restored=new MilestoneStore(dir.resolve("awards"), "generator-payouts");
+        assertFalse(GeneratorPayoutCoordinator.run(reload(), owner, ledger(restored)));
+        assertEquals(source, Files.readString(dir.resolve("generator.json"))); assertEquals(old, Files.readString(file));
+        Files.writeString(file, full);
+        var recovered=new MilestoneStore(dir.resolve("awards"), "generator-payouts");
+        assertTrue(GeneratorPayoutCoordinator.run(reload(), owner, ledger(recovered)));
+        assertEquals(60, recovered.totals().get(owner)); assertEquals(0, reload().payoutState(owner).money());
+    }
+
+    @Test void noncanonicalOrInvalidPayoutHistoryNeverPrepares() throws Exception {
+        var store = fresh(); var journal = journal(); var actual = ledger(journal);
+        store.addMoney(owner, 10); assertTrue(GeneratorPayoutCoordinator.run(store, owner, actual));
+        store.addMoney(owner, 5); store.flush(); String before=Files.readString(dir.resolve("generator.json"));
+        String prefix="payout-v2:"+owner+":";
+        for (var bad : java.util.List.of(Map.of(prefix+"00",10L), Map.of(prefix+"-1",10L),
+                Map.of(prefix+"+0",10L), Map.of(prefix+"1",10L), Map.of(prefix+"0",0L),
+                Map.of(prefix+"0",1_000_001L), Map.of(prefix+"9223372036854775808",10L))) {
+            var accepts = new java.util.concurrent.atomic.AtomicInteger();
+            var broken = new GeneratorPayoutCoordinator.Ledger() {
+                public Map<String, Long> reservations(UUID id) { return bad; }
+                public boolean accept(String key, long amount) { accepts.incrementAndGet(); return true; }
+            };
+            assertFalse(GeneratorPayoutCoordinator.run(reload(), owner, broken), bad.toString());
+            assertEquals(0, accepts.get()); assertEquals(before, Files.readString(dir.resolve("generator.json")));
+        }
+        var missing = new GeneratorPayoutCoordinator.Ledger() {
+            public Map<String, Long> reservations(UUID id) { return null; }
+            public boolean accept(String key, long amount) { fail("must not accept"); return false; }
+        };
+        assertFalse(GeneratorPayoutCoordinator.run(reload(), owner, missing));
+        assertEquals(before, Files.readString(dir.resolve("generator.json")));
+    }
+
+    @Test void acceptedWithoutExactDurableReservationKeepsPendingUntilVerified() throws Exception {
+        var store = fresh(); var journal = journal(); var actual = ledger(journal); store.addMoney(owner, 100);
+        for (var mode : java.util.List.of("missing", "wrong", "unavailable")) {
+            var fake = new GeneratorPayoutCoordinator.Ledger() {
+                int reads;
+                public Map<String, Long> reservations(UUID id) {
+                    if (++reads == 1 || mode.equals("missing")) return Map.of();
+                    if (mode.equals("unavailable")) return null;
+                    return Map.of(GeneratorPayoutCoordinator.key(owner, 0), 99L);
+                }
+                public boolean accept(String key, long amount) { return true; }
+            };
+            assertFalse(GeneratorPayoutCoordinator.run(store, owner, fake), mode);
+            var state=reload().payoutState(owner);
+            assertEquals(100, state.money()); assertEquals(100, state.pending()); assertEquals(0, state.sequence());
+            assertTrue(journal.totals().isEmpty());
+        }
+        assertTrue(GeneratorPayoutCoordinator.run(reload(), owner, actual));
+        assertEquals(100, journal.totals().get(owner)); assertEquals(0, reload().payoutState(owner).money());
+        assertTrue(GeneratorPayoutCoordinator.run(reload(), owner, actual)); assertEquals(100, journal.totals().get(owner));
+    }
+
+    @Test void lostHistoryDuringAcceptKeepsNewPayoutPending() throws Exception {
+        var store = fresh(); var journal = journal(); var actual = ledger(journal);
+        store.addMoney(owner, 10); assertTrue(GeneratorPayoutCoordinator.run(store, owner, actual));
+        store.addMoney(owner, 20);
+        var changed = new GeneratorPayoutCoordinator.Ledger() {
+            int reads;
+            public Map<String, Long> reservations(UUID id) {
+                var rows = new java.util.HashMap<>(actual.reservations(id));
+                if (++reads > 1) rows.remove(GeneratorPayoutCoordinator.key(owner, 0));
+                return rows;
+            }
+            public boolean accept(String key, long amount) { return actual.accept(key, amount); }
+        };
+        assertFalse(GeneratorPayoutCoordinator.run(store, owner, changed));
+        assertEquals(20, reload().payoutState(owner).money()); assertEquals(20, reload().payoutState(owner).pending());
+        assertEquals(30, journal.totals().get(owner));
+        assertTrue(GeneratorPayoutCoordinator.run(reload(), owner, actual));
+        assertEquals(30, journal.totals().get(owner)); assertEquals(0, reload().payoutState(owner).money());
+    }
+
     @Test void failedGeneratorCheckpointNeverReservesMoney() throws Exception {
         var store = fresh();
         var journal = journal();

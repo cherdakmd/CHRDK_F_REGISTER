@@ -113,14 +113,20 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET
-          required={'GeneratorStoreTest':'taggedCurrencyQuarantinesGeneratorWithoutRewriting',
-                    'GeneratorContainerStoreTest':'taggedCurrencyIsAlreadyRejectedByStrictContainerSchema'}
+          required={'GeneratorStoreTest':{'taggedCurrencyQuarantinesGeneratorWithoutRewriting'},
+                    'GeneratorContainerStoreTest':{'taggedCurrencyIsAlreadyRejectedByStrictContainerSchema'},
+                    'GeneratorPayoutCoordinatorTest':{'missingCompletedHistoryStopsBeforePreparingOrAcceptingAndCanRecover',
+                        'rolledBackJournalFileDoesNotConsumeCurrentGeneratorFunds',
+                        'noncanonicalOrInvalidPayoutHistoryNeverPrepares',
+                        'acceptedWithoutExactDurableReservationKeepsPendingUntilVerified',
+                        'lostHistoryDuringAcceptKeepsNewPayoutPending'}}
           for name in ('GeneratorStoreTest','GeneratorContainerStoreTest','GeneratorPayoutCoordinatorTest','GeneratorContainerSaleTest'):
               root=ET.parse(Path('generator/build/test-results/test') / f'TEST-ru.cherdakmd.chrdkgenerator.{name}.xml').getroot()
               if int(root.get('tests','0')) < 1 or any(int(root.get(k,'0')) for k in ('failures','errors','skipped')):
                   raise SystemExit(f'Invalid or empty result: {name}')
               found={c.get('name','').split('(')[0] for c in root.findall('testcase')}
-              if name in required and required[name] not in found: raise SystemExit(f'Missing guard test: {name}')
+              if name in required and not required[name].issubset(found):
+                  raise SystemExit(f'Missing guard tests in {name}: {sorted(required[name]-found)}')
               print(f'{name}: {root.get("tests")} passed')
           PY
       - name: Surface failures

@@ -25,18 +25,7 @@ final class GeneratorPayoutCoordinator {
         var state = store.payoutState(owner);
         if (state == null) return false;
         Map<String, Long> reservations = ledger.reservations(owner);
-        String newPrefix = "payout-v2:" + owner + ":";
-        for (var entry : reservations.entrySet()) {
-            if (!entry.getKey().startsWith(newPrefix)) continue;
-            String suffix = entry.getKey().substring(newPrefix.length());
-            if (!suffix.matches("[0-9]{1,19}")) return false;
-            long sequence;
-            try { sequence = Long.parseLong(suffix); }
-            catch (NumberFormatException error) { return false; }
-            if (!state.legacyReconciled() || sequence > state.sequence()
-                    || (sequence == state.sequence() && state.pending() == 0)
-                    || entry.getValue() == null || entry.getValue() <= 0) return false;
-        }
+        if (!matchesHistory(owner, state, reservations)) return false;
         if (!state.legacyReconciled()) {
             // Ранее событие payout:<owner>:<UTC day> резервировалось до списания
             // копилки. Если day ещё не записан, списываем именно замороженную
@@ -68,6 +57,37 @@ final class GeneratorPayoutCoordinator {
         Long frozen = reservations.get(event);
         if (frozen != null && frozen.longValue() != state.pending()) return false;
         if (!ledger.accept(event, state.pending())) return false;
+        // accept confirms a durable reservation, not a bank credit. Never
+        // consume the source amount unless the fresh journal snapshot proves
+        // both that reservation's exact amount and all preceding sequences.
+        Map<String, Long> confirmed = ledger.reservations(owner);
+        if (!matchesHistory(owner, state, confirmed)
+                || !Long.valueOf(state.pending()).equals(confirmed.get(event))) return false;
         return store.finishPayout(owner, state.sequence(), state.pending());
+    }
+
+    private static boolean matchesHistory(UUID owner, GeneratorStore.PayoutState state, Map<String, Long> receipts) {
+        if (receipts == null) return false;
+        String prefix = "payout-v2:" + owner + ":";
+        long completed = 0;
+        for (var entry : receipts.entrySet()) {
+            String key = entry.getKey();
+            if (key == null) return false;
+            if (!key.startsWith(prefix)) continue;
+            String suffix = key.substring(prefix.length());
+            long sequence;
+            try { sequence = Long.parseLong(suffix); }
+            catch (NumberFormatException error) { return false; }
+            Long amount = entry.getValue();
+            if (!state.legacyReconciled() || sequence < 0 || !Long.toString(sequence).equals(suffix)
+                    || sequence > state.sequence() || amount == null || amount <= 0 || amount > MAX_OBLIGATION)
+                return false;
+            if (sequence == state.sequence()) {
+                if (state.pending() == 0 || amount.longValue() != state.pending()) return false;
+            } else completed++;
+        }
+        // Keys are unique, canonical, and bounded to [0, sequence): count
+        // equality therefore proves every completed reservation is present.
+        return completed == state.sequence();
     }
 }
