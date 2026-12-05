@@ -23,20 +23,24 @@ final class BoxPreviewProtectionTest {
         return view;
     }
     @Test void cancelsClicksInBothInventoriesForPreview() throws Exception {
-        var event=mock(InventoryClickEvent.class); when(event.getView()).thenReturn(view(previewHolder(UUID.randomUUID())));
+        var event=mock(InventoryClickEvent.class); var previewView=view(previewHolder(UUID.randomUUID()));
+        when(event.getView()).thenReturn(previewView);
         var plugin=mock(BoxPreviewPlugin.class, CALLS_REAL_METHODS);
         plugin.click(event);
         verify(event).setCancelled(true);
     }
     @Test void cancelsDragAndLeavesOtherInventoriesAlone() throws Exception {
-        var event=mock(InventoryDragEvent.class); when(event.getView()).thenReturn(view(previewHolder(UUID.randomUUID())));
+        var event=mock(InventoryDragEvent.class); var previewView=view(previewHolder(UUID.randomUUID()));
+        when(event.getView()).thenReturn(previewView);
         var plugin=mock(BoxPreviewPlugin.class, CALLS_REAL_METHODS);
         plugin.drag(event); verify(event).setCancelled(true);
-        var other=mock(InventoryDragEvent.class); when(other.getView()).thenReturn(view(mock(InventoryHolder.class)));
+        var other=mock(InventoryDragEvent.class); var otherHolder=mock(InventoryHolder.class); var otherView=view(otherHolder);
+        when(other.getView()).thenReturn(otherView);
         plugin.drag(other); verify(other,never()).setCancelled(anyBoolean());
     }
     @Test void wrongOwnerCannotStartAnimation() throws Exception {
-        var event=mock(InventoryClickEvent.class); when(event.getView()).thenReturn(view(previewHolder(UUID.randomUUID())));
+        var event=mock(InventoryClickEvent.class); var previewView=view(previewHolder(UUID.randomUUID()));
+        when(event.getView()).thenReturn(previewView);
         Player player=mock(Player.class); when(player.getUniqueId()).thenReturn(UUID.randomUUID());
         when(event.getWhoClicked()).thenReturn(player); when(event.getRawSlot()).thenReturn(49);
         var plugin=mock(BoxPreviewPlugin.class, CALLS_REAL_METHODS); plugin.click(event);
