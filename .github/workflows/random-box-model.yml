@@ -20,7 +20,7 @@ jobs:
       - name: Compile and test pure odds model
         run: |
           mkdir -p "$RUNNER_TEMP/random-box"
-          javac -d "$RUNNER_TEMP/random-box" random-box/src/main/java/ru/cherdakmd/chrdkrandombox/*.java random-box/src/test/java/ru/cherdakmd/chrdkrandombox/*.java
+          javac -d "$RUNNER_TEMP/random-box" src/main/java/ru/cherdakmd/chrdkregister/api/BankCurrencyEpochProvider.java random-box/src/main/java/ru/cherdakmd/chrdkrandombox/*.java random-box/src/test/java/ru/cherdakmd/chrdkrandombox/*.java
           java -cp "$RUNNER_TEMP/random-box" ru.cherdakmd.chrdkrandombox.BoxOddsTest
           java -cp "$RUNNER_TEMP/random-box" ru.cherdakmd.chrdkrandombox.RouletteFramesTest
       - name: Test isolated SQLite journal
@@ -33,5 +33,6 @@ jobs:
           java -cp "$RUNNER_TEMP/random-box:$RUNNER_TEMP/sqlite.jar:$RUNNER_TEMP/slf4j.jar:$RUNNER_TEMP/slf4j-nop.jar" ru.cherdakmd.chrdkrandombox.BoxJournalTest
           java -cp "$RUNNER_TEMP/random-box:$RUNNER_TEMP/sqlite.jar:$RUNNER_TEMP/slf4j.jar:$RUNNER_TEMP/slf4j-nop.jar" ru.cherdakmd.chrdkrandombox.BoxJournalIntegrityTest
           java -cp "$RUNNER_TEMP/random-box:$RUNNER_TEMP/sqlite.jar:$RUNNER_TEMP/slf4j.jar:$RUNNER_TEMP/slf4j-nop.jar" ru.cherdakmd.chrdkrandombox.BoxCoinDeliveryTest
+          java -cp "$RUNNER_TEMP/random-box:$RUNNER_TEMP/sqlite.jar:$RUNNER_TEMP/slf4j.jar:$RUNNER_TEMP/slf4j-nop.jar" ru.cherdakmd.chrdkrandombox.CoreCoinBankTest
       - name: Test browser mock logic (no Minecraft server)
         run: node random-box/preview/test-preview.cjs
