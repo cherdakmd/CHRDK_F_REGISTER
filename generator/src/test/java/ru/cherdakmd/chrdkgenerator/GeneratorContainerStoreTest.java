@@ -138,6 +138,19 @@ class GeneratorContainerStoreTest {
         assertEquals(new GeneratorContainerStore.Stack("COAL", 4), open().view(owner, 0).slots().get(36));
     }
 
+    @Test void taggedCurrencyIsAlreadyRejectedByStrictContainerSchema() throws Exception {
+        var store=open();assertTrue(store.create(owner,0,core,100));
+        var file=dir.resolve("generator-containers.json");var original=com.google.gson.JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+        for(String value:java.util.List.of("\"coins-v1\"","\"diamonds-v0\"","null","true","{}")) {
+            var tagged=original.deepCopy();tagged.add("currencyEpoch",com.google.gson.JsonParser.parseString(value));
+            String content=tagged.toString();Files.writeString(file,content);
+            var reader=new GeneratorContainerStore(dir,Logger.getAnonymousLogger());reader.load();
+            assertFalse(reader.healthy());assertFalse(reader.create(owner,1,UUID.randomUUID(),100));
+            assertEquals(content,Files.readString(file));
+        }
+        Files.writeString(file,original.toString());assertTrue(open().healthy());
+    }
+
     @Test void damagedDataStaysInQuarantine() throws Exception {
         var store = open();
         assertTrue(store.create(owner, 0, core, 100));

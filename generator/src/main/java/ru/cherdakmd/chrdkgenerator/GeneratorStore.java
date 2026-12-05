@@ -198,6 +198,7 @@ public final class GeneratorStore {
             }
             var row = GeneratorJson.read(file);
             FinanceNumbers.requireIntegral(row);
+            if (row.has("currencyEpoch")) throw new IOException("unsupported generator currency epoch");
             for (String key : List.of("schema", "lineage", "registered", "players")) {
                 if (!row.has(key) || row.get(key).isJsonNull()) {
                     throw new IOException("missing generator " + key);
@@ -362,7 +363,7 @@ public final class GeneratorStore {
         } catch (Exception exception) {
             healthy = false;
             logger.log(Level.SEVERE,
-                    "CHRDK_Generator: повреждён источник, выдачи остановлены; generator.json не перезаписывается",
+                    "CHRDK_Generator: источник повреждён или его формат/валюта не поддерживается; выдачи остановлены, generator.json не перезаписывается",
                     exception);
         }
     }

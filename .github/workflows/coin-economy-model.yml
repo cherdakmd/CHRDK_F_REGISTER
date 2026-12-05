@@ -26,5 +26,6 @@ jobs:
           java -cp "$RUNNER_TEMP/coin-model" ru.cherdakmd.coinmigration.MilestoneMoneyConversionTest
           java -cp "$RUNNER_TEMP/coin-model" ru.cherdakmd.coinmigration.QuestMoneyConversionTest
           java -cp "$RUNNER_TEMP/coin-model" ru.cherdakmd.coinmigration.GuildBaseScenarioTest
+          java -cp "$RUNNER_TEMP/coin-model" ru.cherdakmd.coinmigration.GeneratorOutstandingAuditTest
       - name: Test limited offline balance census
         run: python3 -m unittest discover -s coin-economy -p 'test_*.py' -v

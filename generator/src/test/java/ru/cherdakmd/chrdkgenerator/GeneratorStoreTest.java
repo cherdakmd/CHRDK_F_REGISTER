@@ -34,6 +34,21 @@ class GeneratorStoreTest {
     }
 
     @Test
+    void taggedCurrencyQuarantinesGeneratorWithoutRewriting(@TempDir Path dir) throws Exception {
+        var store=ready(dir);var owner=UUID.randomUUID();
+        store.install(owner,UUID.randomUUID(),"world",0,64,0,1,1);store.addMoney(owner,42);store.flush();
+        var file=dir.resolve("generator.json");var original=com.google.gson.JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+        for(String value:java.util.List.of("\"coins-v1\"","\"diamonds-v0\"","null","true","{}")) {
+            var tagged=original.deepCopy();tagged.add("currencyEpoch",com.google.gson.JsonParser.parseString(value));
+            String content=tagged.toString();Files.writeString(file,content);
+            var reader=newStore(dir);reader.load();assertFalse(reader.healthy());reader.saveNow();
+            assertThrows(IllegalStateException.class,reader::flush);assertEquals(content,Files.readString(file));
+        }
+        Files.writeString(file,original.toString());var reader=newStore(dir);reader.load();
+        assertTrue(reader.healthy());assertEquals(42,reader.payoutState(owner).money());
+    }
+
+    @Test
     void resetForPlayerWithoutGeneratorCreatesDurableEpochForFutureInstall(@TempDir Path dir) throws Exception {
         var store = ready(dir);
         UUID owner = UUID.randomUUID(), epoch = UUID.randomUUID();

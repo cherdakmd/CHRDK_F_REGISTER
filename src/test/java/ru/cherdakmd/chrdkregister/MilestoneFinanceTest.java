@@ -204,6 +204,26 @@ class MilestoneFinanceTest {
         assertEquals(9,MilestoneStore.openIn(dir,"skill-crystals").totals().get(owner));
     }
 
+    @Test void taggedJournalRefusesLoadAndLegacyCopyWithoutWriting() throws Exception {
+        var legacy=new MilestoneStore(dir,SOURCE);legacy.initialize(Map.of(owner,Set.of("level:10")));
+        var file=dir.resolve("milestone-awards.json");
+        var original=JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+        for(String epoch:List.of("\"coins-v1\"","\"diamonds-v0\"","null","true","{}")) {
+            var tagged=original.deepCopy();tagged.add("currencyEpoch",JsonParser.parseString(epoch));
+            String content=tagged.toString();Files.writeString(file,content);
+            assertThrows(IOException.class,()->new MilestoneStore(dir,SOURCE));
+            assertThrows(IOException.class,()->MilestoneStore.openIn(dir,SOURCE));
+            assertEquals(content,Files.readString(file));
+            assertFalse(Files.exists(dir.resolve(SOURCE).resolve("milestone-awards.json")));
+        }
+        Files.writeString(file,original.toString());
+        assertTrue(MilestoneStore.openIn(dir,SOURCE).claimed(owner).contains("level:10"));
+        var target=dir.resolve(SOURCE).resolve("milestone-awards.json");
+        var tagged=JsonParser.parseString(Files.readString(target)).getAsJsonObject();tagged.addProperty("currencyEpoch","coins-v1");
+        String content=tagged.toString();Files.writeString(target,content);
+        assertThrows(IOException.class,()->MilestoneStore.openIn(dir,SOURCE));
+        assertEquals(content,Files.readString(target));
+    }
     @Test void legacyJournalIsClaimedCopyByItsSourceAndLeftInPlace() throws Exception {
         var legacy=new MilestoneStore(dir,SOURCE); legacy.initialize(Map.of(owner,Set.of("level:10")));
         legacy.reserve(owner,"level:25",17);

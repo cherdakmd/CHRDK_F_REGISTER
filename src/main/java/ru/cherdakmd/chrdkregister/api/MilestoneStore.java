@@ -43,7 +43,10 @@ public final class MilestoneStore {
             if(Files.size(legacy)>32L*1024*1024) throw new IllegalArgumentException("award capacity");
             String legacySource;
             try {
-                legacySource=StrictFinancialJson.read(legacy).get("source").getAsString();
+                var legacyRoot=StrictFinancialJson.read(legacy);
+                legacySource=legacyRoot.get("source").getAsString();
+                if(source.equals(legacySource)&&legacyRoot.has("currencyEpoch"))
+                    throw new IOException("Unsupported award currency epoch; source unchanged");
             } catch(RuntimeException error) {
                 throw new IOException("Повреждён milestone-awards.json; не сбрасывайте журнал наград",error);
             }
@@ -65,6 +68,7 @@ public final class MilestoneStore {
         try {
             if (Files.size(file)>32L*1024*1024) throw new IllegalArgumentException("award capacity");
             var object=StrictFinancialJson.read(file); FinanceNumbers.requireIntegral(object);
+            if(object.has("currencyEpoch")) throw new IOException("Unsupported award currency epoch; source unchanged");
             for(String key:List.of("schema","source","lineage","imported","registered","awards"))
                 if(!object.has(key)||object.get(key).isJsonNull()) throw new IllegalArgumentException("missing "+key);
             if(!object.get("schema").isJsonPrimitive()||!object.get("schema").getAsJsonPrimitive().isNumber()

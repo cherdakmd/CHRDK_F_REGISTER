@@ -2,7 +2,7 @@ name: Bank durability release checks
 on:
   push:
     branches: ['arena/**']
-    paths: ['src/**', 'daily-rewards/src/**', 'quests/src/**', 'guilds/src/**', 'build.gradle', 'gradle.properties', 'settings.gradle', '.github/workflows/bank-release-check.yml']
+    paths: ['src/**', 'daily-rewards/src/**', 'quests/src/**', 'guilds/src/**', 'generator/src/**', 'build.gradle', 'gradle.properties', 'settings.gradle', '.github/workflows/bank-release-check.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -25,6 +25,7 @@ jobs:
             --tests 'ru.cherdakmd.chrdkregister.BankChargeTest' \
             --tests 'ru.cherdakmd.chrdkregister.EntitlementBankTest' \
             --tests 'ru.cherdakmd.chrdkregister.FixedMoneyMilestonesTest' \
+            --tests 'ru.cherdakmd.chrdkregister.MilestoneFinanceTest' \
             --tests 'ru.cherdakmd.chrdkregister.ShopBankExchangeTest' \
             --tests 'ru.cherdakmd.chrdkregister.storage.SafeJsonWriterTest' \
             --tests 'ru.cherdakmd.chrdkregister.storage.StorageIoTest'
@@ -33,7 +34,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET
-          names=('BankCashTest','BankStoreTest','BankChargeTest','EntitlementBankTest','FixedMoneyMilestonesTest','ShopBankExchangeTest',
+          names=('BankCashTest','BankStoreTest','BankChargeTest','EntitlementBankTest','FixedMoneyMilestonesTest','MilestoneFinanceTest','ShopBankExchangeTest',
                  'storage.SafeJsonWriterTest','storage.StorageIoTest')
           for name in names:
               path=Path('build/test-results/test') / f'TEST-ru.cherdakmd.chrdkregister.{name}.xml'
@@ -41,6 +42,10 @@ jobs:
               count=int(root.get('tests','0'))
               if count < 1 or any(int(root.get(k,'0')) for k in ('failures','errors','skipped')):
                   raise SystemExit(f'Invalid or empty result: {name}')
+              if name == 'MilestoneFinanceTest':
+                  found={c.get('name','').split('(')[0] for c in root.findall('testcase')}
+                  if 'taggedJournalRefusesLoadAndLegacyCopyWithoutWriting' not in found:
+                      raise SystemExit('Missing milestone epoch guard test')
               print(f'{name}: {count} passed')
           PY
       - name: Run daily source currency and recovery tests
@@ -93,6 +98,26 @@ jobs:
                       raise SystemExit('Missing currency epoch guard test')
               print(f'{name}: {root.get("tests")} passed')
           PY
+      - name: Run generator payout and source regression tests
+        run: |
+          ./gradlew --no-daemon --no-configuration-cache -Pchrdk.papiJar=build/dependencies/PlaceholderAPI-2.12.3.jar :generator:test \
+            --tests 'ru.cherdakmd.chrdkgenerator.GeneratorStoreTest' \
+            --tests 'ru.cherdakmd.chrdkgenerator.GeneratorContainerStoreTest' \
+            --tests 'ru.cherdakmd.chrdkgenerator.GeneratorPayoutCoordinatorTest' \
+            --tests 'ru.cherdakmd.chrdkgenerator.GeneratorContainerSaleTest'
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          required={'GeneratorStoreTest':'taggedCurrencyQuarantinesGeneratorWithoutRewriting',
+                    'GeneratorContainerStoreTest':'taggedCurrencyIsAlreadyRejectedByStrictContainerSchema'}
+          for name in ('GeneratorStoreTest','GeneratorContainerStoreTest','GeneratorPayoutCoordinatorTest','GeneratorContainerSaleTest'):
+              root=ET.parse(Path('generator/build/test-results/test') / f'TEST-ru.cherdakmd.chrdkgenerator.{name}.xml').getroot()
+              if int(root.get('tests','0')) < 1 or any(int(root.get(k,'0')) for k in ('failures','errors','skipped')):
+                  raise SystemExit(f'Invalid or empty result: {name}')
+              found={c.get('name','').split('(')[0] for c in root.findall('testcase')}
+              if name in required and required[name] not in found: raise SystemExit(f'Missing guard test: {name}')
+              print(f'{name}: {root.get("tests")} passed')
+          PY
       - name: Surface failures
         if: failure()
         run: |
@@ -100,7 +125,8 @@ jobs:
           from pathlib import Path
           import xml.etree.ElementTree as ET
           reports = (list(Path('build/test-results/test').glob('TEST-*.xml')) + list(Path('daily-rewards/build/test-results/test').glob('TEST-*.xml'))
-                     + list(Path('quests/build/test-results/test').glob('TEST-*.xml')) + list(Path('guilds/build/test-results/test').glob('TEST-*.xml')))
+                     + list(Path('quests/build/test-results/test').glob('TEST-*.xml')) + list(Path('guilds/build/test-results/test').glob('TEST-*.xml'))
+                     + list(Path('generator/build/test-results/test').glob('TEST-*.xml')))
           for p in reports:
               for case in ET.parse(p).getroot().findall('testcase'):
                   for failure in case.findall('failure')+case.findall('error'):
