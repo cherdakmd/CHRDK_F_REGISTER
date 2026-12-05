@@ -8,6 +8,8 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -15,6 +17,7 @@ import java.util.UUID;
 public final class BoxJournal implements AutoCloseable {
     private static final int APPLICATION_ID = 1128813138;
     private static final int MAX_GRANT = 10_000;
+    private static final String UNRESOLVED_INDEX = "CREATE UNIQUE INDEX one_unresolved_opening ON openings(owner) WHERE state <> 'DELIVERED'";
     private final Connection db;
     public enum State { PENDING, EXECUTING, REVIEW, DELIVERED }
     public record Reward(String id, String payload) {
@@ -50,7 +53,7 @@ public final class BoxJournal implements AutoCloseable {
                     s.execute("CREATE TABLE grants (source TEXT NOT NULL, event_id TEXT NOT NULL, owner TEXT NOT NULL, amount INTEGER NOT NULL CHECK(amount BETWEEN 1 AND 10000), PRIMARY KEY(source,event_id)) STRICT");
                     s.execute("CREATE INDEX grants_by_owner ON grants(owner)");
                     s.execute("CREATE TABLE openings (request TEXT PRIMARY KEY NOT NULL, owner TEXT NOT NULL, sequence INTEGER NOT NULL CHECK(sequence>0), chance INTEGER NOT NULL CHECK(chance BETWEEN 0 AND 10000), reward_id TEXT NOT NULL, payload TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('PENDING','EXECUTING','REVIEW','DELIVERED')), UNIQUE(owner,sequence)) STRICT");
-                    s.execute("CREATE UNIQUE INDEX one_unresolved_opening ON openings(owner) WHERE state <> 'DELIVERED'");
+                    s.execute(UNRESOLVED_INDEX);
                     try (var insert = db.prepareStatement("INSERT INTO meta VALUES(1,?)")) { insert.setString(1,lineage.toString()); insert.executeUpdate(); }
                     s.execute("PRAGMA application_id=" + APPLICATION_ID); s.execute("PRAGMA user_version=1"); s.execute("COMMIT");
                 } catch (SQLException e) { try { s.execute("ROLLBACK"); } catch (SQLException rollback) { e.addSuppressed(rollback); } throw e; }
@@ -63,11 +66,62 @@ public final class BoxJournal implements AutoCloseable {
                 }
                 s.executeQuery("SELECT source,event_id,owner,amount FROM grants LIMIT 0").close();
                 s.executeQuery("SELECT request,owner,sequence,chance,reward_id,payload,state FROM openings LIMIT 0").close();
-                try (var rs = s.executeQuery("SELECT sql FROM sqlite_master WHERE type='index' AND name='one_unresolved_opening'")) {
-                    if (!rs.next() || rs.getString(1) == null || !rs.getString(1).contains("WHERE state <> 'DELIVERED'")) throw new SQLException("missing unresolved index");
+                // Read the entire ledger under one SQLite write lock: no new grant or
+                // opening can appear between the independent balance/history scans.
+                s.execute("BEGIN IMMEDIATE");
+                try {
+                    try (var rs = s.executeQuery("SELECT sql FROM sqlite_master WHERE type='index' AND name='one_unresolved_opening'")) {
+                        if (!rs.next() || !UNRESOLVED_INDEX.equals(rs.getString(1))) throw new SQLException("invalid unresolved index");
+                    }
+                    validateHistory(); s.execute("COMMIT");
+                }
+                catch (SQLException | RuntimeException e) {
+                    try { s.execute("ROLLBACK"); } catch (SQLException rollback) { e.addSuppressed(rollback); }
+                    throw e;
                 }
             }
         } catch (SQLException | RuntimeException e) { try { db.close(); } catch (SQLException close) { e.addSuppressed(close); } throw e; }
+    }
+
+    private static UUID canonicalUuid(String value) {
+        UUID parsed = UUID.fromString(value);
+        if (!parsed.toString().equals(value)) throw new IllegalArgumentException("noncanonical UUID");
+        return parsed;
+    }
+
+    /** Checks internal consistency only, not source authorization, delivery, or backup freshness. */
+    private void validateHistory() throws SQLException {
+        try {
+            Map<UUID, Long> granted = new HashMap<>();
+            try (var s = db.createStatement(); var rows = s.executeQuery("SELECT source,event_id,owner,amount FROM grants")) {
+                while (rows.next()) {
+                    sourceId(rows.getString(1)); sourceId(rows.getString(2));
+                    UUID owner = canonicalUuid(rows.getString(3));
+                    long amount = rows.getLong(4);
+                    if (rows.wasNull() || amount < 1 || amount > MAX_GRANT) throw new IllegalArgumentException("invalid grant");
+                    granted.put(owner, Math.addExact(granted.getOrDefault(owner, 0L), amount));
+                }
+            }
+            UUID owner = null; long sequence = 0; boolean unresolved = false;
+            try (var s = db.createStatement(); var rows = s.executeQuery("SELECT request,owner,sequence,chance,reward_id,payload,state FROM openings ORDER BY owner,sequence")) {
+                while (rows.next()) {
+                    canonicalUuid(rows.getString(1)); UUID nextOwner = canonicalUuid(rows.getString(2));
+                    if (!nextOwner.equals(owner)) { owner = nextOwner; sequence = 0; unresolved = false; }
+                    if (unresolved) throw new IllegalArgumentException("opening follows unresolved outcome");
+                    long actual = rows.getLong(3);
+                    if (rows.wasNull() || actual != Math.addExact(sequence, 1L)) throw new IllegalArgumentException("opening sequence gap");
+                    sequence = actual;
+                    if (sequence > granted.getOrDefault(owner, 0L)) throw new IllegalArgumentException("openings exceed grants");
+                    long chance = rows.getLong(4);
+                    if (rows.wasNull() || chance < 0 || chance > BoxOdds.BASIS_POINTS) throw new IllegalArgumentException("invalid chance");
+                    new Reward(rows.getString(5), rows.getString(6));
+                    State state = State.valueOf(rows.getString(7));
+                    unresolved = state != State.DELIVERED;
+                }
+            }
+        } catch (IllegalArgumentException | ArithmeticException | NullPointerException invalid) {
+            throw new SQLException("box history inconsistent; recovery required", invalid);
+        }
     }
 
     private synchronized <T> T transaction(Work<T> action) throws Exception {
