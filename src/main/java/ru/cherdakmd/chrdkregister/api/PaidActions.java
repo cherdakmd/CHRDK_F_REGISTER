@@ -20,6 +20,10 @@ public final class PaidActions {
     private final PaidActionStore store;
     private final ChargeJournal journal;
     private int refundCursor;
+    // Only the narrowly guarded legacy upgrade may write while the public
+    // service is paused; this does not make the service itself available.
+    private boolean upgradingLegacy;
+    private boolean legacyWarning;
     public PaidActions(JavaPlugin plugin, Supplier<ChrdkRegisterApi> api, Supplier<Messages> messages, String source) throws IOException {
         this(plugin,api,messages,source,false);
     }
@@ -34,7 +38,7 @@ public final class PaidActions {
         var initial=new ChargeJournal(plugin.getDataFolder().toPath(),source,store.lineage());
         if (initial.pending()!=null && !ChargeInventory.valid(initial.pending())) throw new IOException("Неверный предметный план услуги");
         journal=new ChargeJournal(plugin.getDataFolder().toPath(),source,store.lineage());
-        store.bind(this::paused);
+        store.bind(() -> !upgradingLegacy && paused());
         recover(null);
     }
     /** До первого обязательства пустой журнал вправе принять зарегистрированный lineage банка.
@@ -57,11 +61,38 @@ public final class PaidActions {
         }
     }
     public PaidActionStore store() { return store; }
-    public boolean paused() {
+    public boolean paused() { return !store.minor() || storagePaused(); }
+    private boolean storagePaused() {
         if (!store.healthy() || !journal.healthy() || journal.pending()!=null) return true;
         var core=api.get(); if(core==null) return true;
         long bankSequence=core.bankChargeSequence(source,store.lineage());
         return sequenceMismatchRequiresPause(store.registered(), bankSequence, journal.nextSequence()-1, registrationRecoverable());
+    }
+    /** Only a complete, empty receipt snapshot permits automatic unit upgrade.
+     * Existing untagged receipts are ambiguous: never guess their units. */
+    private boolean upgradeLegacyIfSafe() throws IOException {
+        if (store.minor()) return true;
+        if (storagePaused()) return false;
+        var core=api.get();
+        if (core==null || !core.personalBankAvailable()) return false;
+        if (!core.incomeSourceAvailable(source,store.lineage())) {
+            if (!registrationRecoverable() || !core.registerIncomeSource(source,store.lineage())) return false;
+        }
+        if (core.bankChargeSequence(source,store.lineage()) != journal.nextSequence()-1) return false;
+        var receipts=core.incomeSourceReceipts(source,store.lineage());
+        if (receipts==null || !receipts.isEmpty()) {
+            if (!legacyWarning) {
+                legacyWarning=true;
+                plugin.getLogger().warning("Источник " + source + ": старые возвраты приостановлены; требуется сверка единиц банковых квитанций. Не удаляйте журналы.");
+            }
+            return false;
+        }
+        synchronized (store) {
+            upgradingLegacy=true;
+            try { store.enableMinor(); } finally { upgradingLegacy=false; }
+        }
+        legacyWarning=false;
+        return true;
     }
     /** Незарегистрированный источник можно заново зарегистрировать только при пустом локальном журнале.
      * Положительная последовательность банка никогда не является потерянным ACK: локальная история утрачена. */
@@ -177,10 +208,12 @@ public final class PaidActions {
                 if (player!=null && p!=null && p.payment().payer().equals(player.getUniqueId()) && p.payment().cash()>0) lock(player);
                 return false;
             }
-            if (paused()) return false;
-            // READY доказывает: native-вызов ещё не начинался. После restart услуга уже не нужна — полный refund.
+            if (storagePaused() || !upgradeLegacyIfSafe()) return false;
+            // Upgrade before any refund; otherwise a whole-unit receipt may
+            // later be interpreted as minor units and paid a second time.
+            // READY proves the native call never began; it may be refunded.
             for (var a:store.actions()) if (a.phase()==PaidActionStore.Phase.READY) store.refundReady(a.id());
-            flushRefunds(); if(journal.pending()==null)store.enableMinor(); return true;
+            flushRefunds(); return true;
         } catch (Exception error) { failure(player,error); return false; }
     }
     /** Явный операторский отказ от потерянной истории, только для нового журнала генератора.
@@ -214,8 +247,7 @@ public final class PaidActions {
         var rows=new ArrayList<>(store.refunds().entrySet()); if (rows.isEmpty()) return;
         for (int i=0;i<Math.min(16,rows.size());i++) {
             var row=rows.get(Math.floorMod(refundCursor++,rows.size()));
-            if(store.minor()) api.get().creditEntitlementMinor(source,store.lineage(),row.getKey().toString(),row.getKey(),row.getValue());
-            else api.get().creditEntitlement(source,store.lineage(),row.getKey().toString(),row.getKey(),row.getValue());
+            api.get().creditEntitlementMinor(source,store.lineage(),row.getKey().toString(),row.getKey(),row.getValue());
         }
     }
     public boolean admin(CommandSender sender,String[] args) {
