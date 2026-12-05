@@ -23,6 +23,21 @@ class PaidActionStoreTest {
         if (method.getName().equals("bankChargeStatus")) return b.bankChargeStatus((BankCharge)args[0]);
         throw new AssertionError("Offline bank-only recovery accessed "+method.getName());
     }); }
+    @Test void characterizeLegacyRefundThenMinorWithoutReceiptConversion() throws Exception {
+        // Characterization of an unresolved compatibility hazard, not the desired result.
+        // Bank schema 10 accepts legacy whole-unit credits, while enableMinor scales
+        // the source. The same receipt has no per-receipt unit tag.
+        registered(); var file=dir.resolve("paid-actions.json");
+        var json=com.google.gson.JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+        json.addProperty("schema",1); Files.writeString(file,json.toString());
+        var source=load(); var action=action(); publish(source,action); assertTrue(source.refundReady(action.id()));
+        var bank=bank(); assertTrue(bank.registerIncomeSource("teleports",source.lineage()));
+        assertTrue(bank.creditEntitlement("teleports",source.lineage(),payer.toString(),payer,5));
+        assertEquals(500,bank.balanceMinor(payer));
+        source.enableMinor(); assertEquals(500L,source.refunds().get(payer));
+        assertTrue(bank.creditEntitlementMinor("teleports",source.lineage(),payer.toString(),payer,500));
+        assertEquals(995,bank.balanceMinor(payer),"characterizes over-credit; do not deploy this sequence");
+    }
     @Test void previewDoesNotPublishAndRestartReadyCanRefundOnlyOnce() throws Exception {
         var s=registered(); var a=action(); String after=s.preview(a); assertTrue(s.actions().isEmpty());
         s.publish(s.snapshot(),after); s=load(); assertTrue(s.occupied(payer)); assertTrue(s.occupied(actor));
