@@ -706,5 +706,12 @@ capability: вместо угадывания валюты Fishing может н
 банка, замены сервиса, смены валюты во время операции и отказа до создания
 файлов. Тест существующей синтетической связки SQLite с настоящим `BankStore`
 явно задаёт валюту тестовой обёрткой, а не утверждает доказанность происхождения
-файлов. `git diff --check` прошёл; локальный Gradle недоступен, CI ожидается.
-Релиз, миграцию и установку на сервер не выполняли.
+файлов. `git diff --check` прошёл; локальный Gradle недоступен. На commit
+`6ff03051` [Fishing CI](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47579647974),
+[банк](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47579648088),
+[модель монет](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47579648042),
+[PvP](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47579648039) и
+[Build](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47579648026)
+прошли. [Combined rehearsal](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47579648003)
+ещё выполняется; этап интеграционных тестов Core/Fishing с синтетическими данными
+уже прошёл. Релиз, миграцию и установку на сервер не выполняли.
