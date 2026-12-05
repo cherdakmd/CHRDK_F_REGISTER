@@ -85,9 +85,10 @@ def census(text):
 
 def read_snapshot(path):
     # Do not follow a symlink or read a device; no writes, locks or backups.
-    if not hasattr(os, 'O_NOFOLLOW'):
-        raise ValueError('safe no-follow reading unsupported')
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | getattr(os, 'O_CLOEXEC', 0))
+    if not hasattr(os, 'O_NOFOLLOW') or not hasattr(os, 'O_NONBLOCK'):
+        raise ValueError('safe no-follow nonblocking reading unsupported')
+    # O_NONBLOCK prevents opening a FIFO from hanging before fstat can reject it.
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, 'O_CLOEXEC', 0))
     with os.fdopen(fd, 'rb') as stream:
         before = os.fstat(stream.fileno())
         if not stat.S_ISREG(before.st_mode) or before.st_size > MAX_BYTES:
