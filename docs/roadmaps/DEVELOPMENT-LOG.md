@@ -730,7 +730,11 @@ capability: вместо угадывания валюты Fishing может н
 сервиса, нормальной алмазной операции, смены режима между вызовами, отказа до
 создания файлов и сохранения ожидающей покупки удочки без списания/выдачи.
 Тестовые классы банковского API не упаковываются в JAR. `git diff --check`
-прошёл; локальный Gradle недоступен, CI ожидается. Проверка не подтверждает
+прошёл; локальный Gradle недоступен. На commit `4aacfa94` [Fishing CI](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47584430082),
+[модель монет](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47584430112)
+и [Build](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47584430117)
+прошли. [Combined rehearsal](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47584430087)
+ещё выполняется; её тесты Core и Fishing уже прошли. Проверка не подтверждает
 валюту данных, не предотвращает смену после проверки, не обеспечивает общую
 блокировку/восстановление и не переводит банк в монеты. Релиз, миграция и
 установка на рабочий сервер не проводились.
