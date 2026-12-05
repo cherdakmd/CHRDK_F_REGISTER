@@ -78,7 +78,25 @@ public final class BoxJournalTest {
                 var next=store.open(second,secondOwner,BoxOdds.DEFAULT_CURVE,n -> new BoxJournal.Reward("xp","amount=100"));
                 check(next.sequence()==2 && next.curseChance()==5450,"next opening chance");
             }
-            System.out.println("Random box journal: grants, rollback, retries, restart quarantine and 8-way race OK");
+            UUID engineOwner=UUID.randomUUID(), engineRequest=UUID.randomUUID();
+            try (var store = new BoxJournal(path,lineage,false)) {
+                var entries=java.util.List.of(new BoxOdds.Entry("prize",BoxOdds.Category.PRIZE,3),new BoxOdds.Entry("curse",BoxOdds.Category.CURSE,2));
+                var draws=new AtomicInteger();
+                var tickets=new BoxEngine.Tickets() {
+                    public int nextCategory() { draws.incrementAndGet(); return 5499; }
+                    public long nextEntry(long bound) { check(bound==2,"conditional curse weight"); return 1; }
+                };
+                var engine=new BoxEngine(store,BoxOdds.DEFAULT_CURVE,entries,java.util.Map.of("prize","item=book","curse","effect=slow"),tickets);
+                denied(() -> engine.open(UUID.randomUUID(),engineOwner));
+                check(draws.get()==0,"no draw without key");
+                store.grant("site","engine-1",engineOwner,1);
+                var selected=engine.open(engineRequest,engineOwner);
+                check(selected.reward().id().equals("curse") && selected.reward().payload().equals("effect=slow") && selected.curseChance()==5500,"selection frozen");
+                var changedEngine=new BoxEngine(store,BoxOdds.DEFAULT_CURVE,entries,java.util.Map.of("prize","changed","curse","changed"),tickets);
+                check(changedEngine.open(engineRequest,engineOwner).equals(selected) && draws.get()==1,"retry preserves frozen payload");
+                denied(() -> new BoxEngine(store,BoxOdds.DEFAULT_CURVE,entries,java.util.Map.of("prize","only one"),tickets));
+            }
+            System.out.println("Random box journal: grants, rollback, retries, restart quarantine, draw adapter and 8-way race OK");
         } finally {
             try (var files=Files.list(dir)) { for (var file:files.toList()) Files.deleteIfExists(file); }
             Files.deleteIfExists(dir);
