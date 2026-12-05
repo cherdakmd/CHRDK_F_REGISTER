@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Read-only comparison of one DailyRewards money source and one bank snapshot.
 
-This limited tool does not validate all state, infer snapshot freshness, perform
-currency conversion or authorize migration. Both files must be offline copies.
+This limited tool does not validate all state, infer receipt units or snapshot
+freshness, perform currency conversion or authorize migration. Both files must
+be offline copies.
 """
 import argparse
 import json
@@ -16,8 +17,10 @@ MAX_LONG = 9_223_372_036_854_775_807
 
 def _document(text):
     value = json.loads(text, object_pairs_hook=_unique_pairs, parse_constant=_reject_constant)
-    if not isinstance(value, dict):
-        raise ValueError('invalid document')
+    # Reject every explicit epoch, including null: this tool only surveys
+    # untagged legacy-shaped files, which still do NOT prove historic units.
+    if not isinstance(value, dict) or 'currencyEpoch' in value:
+        raise ValueError('invalid document or unsupported currency epoch')
     return value
 
 
@@ -82,18 +85,24 @@ def compare(bank_text, daily_text):
         if not isinstance(row, dict) or type(row.get('executing')) is not bool:
             raise ValueError('invalid legacy phase')
         uncertain_legacy += int(row['executing'])
-    behind = sum(1 for owner, amount in paid.items() if amount > totals.get(owner, 0))
-    orphan = sum(1 for owner in paid if owner not in totals)
-    pending_amount = None if behind else sum(amount - paid.get(owner, 0) for owner, amount in totals.items())
+    # schema 10's Entitlement.credited has no per-receipt unit marker. Even
+    # base=-1 and the matching source/lineage do not rule out legacy whole-unit
+    # writes or a partial restore. Never subtract or compare numeric amounts.
+    receipt_owners, journal_owners = set(paid), set(totals)
     return {
         'status': 'LIMITED_COMPARISON_ONLY_NOT_MIGRATION_APPROVAL',
         'journal_money_owners': len(totals),
         'bank_money_receipts': len(paid),
-        'bank_receipts_without_source_owner': orphan,
-        'journal_behind_bank_receipts': behind,
-        'journal_total_old_diamond_hundredths': sum(totals.values()),
-        'bank_paid_old_diamond_hundredths': sum(paid.values()),
-        'potentially_unpaid_old_diamond_hundredths': pending_amount,
+        'bank_receipts_without_source_owner': len(receipt_owners - journal_owners),
+        'journal_owners_with_receipt': len(journal_owners & receipt_owners),
+        'journal_owners_without_receipt': len(journal_owners - receipt_owners),
+        'receipt_units': 'UNPROVEN',
+        'receipt_amount_comparison': 'NOT_PERFORMED',
+        # Keep old fields explicitly unavailable, not misleading numeric zero.
+        'journal_behind_bank_receipts': None,
+        'journal_total_old_diamond_hundredths': None,
+        'bank_paid_old_diamond_hundredths': None,
+        'potentially_unpaid_old_diamond_hundredths': None,
         'legacy_pending_count': len(pending_legacy),
         'legacy_executing_count': uncertain_legacy,
     }

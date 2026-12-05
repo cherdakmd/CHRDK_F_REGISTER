@@ -1,6 +1,8 @@
 import json
 import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -23,6 +25,12 @@ class CensusTest(unittest.TestCase):
         self.assertNotIn(A, json.dumps(value))
         self.assertEqual(value['status'], 'LIMITED_CENSUS_ONLY_NOT_MIGRATION_APPROVAL')
 
+    def test_any_explicit_currency_epoch_is_refused(self):
+        for epoch in (None, 'diamonds-v0', 'coins-v1', '', 1, False):
+            for schema in (9, 10):
+                with self.subTest(epoch=epoch, schema=schema), self.assertRaises(ValueError):
+                    census(json.dumps({'schema': schema, 'currencyEpoch': epoch, 'accounts': {A: {'balance': 5}}}))
+
     def test_missing_minor_warns(self):
         result = census(json.dumps({'schema': 9, 'accounts': {A: {'balance': 1}}}))
         self.assertEqual(result['accounts_without_minor_field_assumed_zero'], 1)
@@ -41,6 +49,20 @@ class CensusTest(unittest.TestCase):
             census(json.dumps({'schema': 10, 'accounts': {A: {'balance': 1}, A.upper(): {'balance': 1}}}))
         with self.assertRaises(ValueError):
             census('{"schema":10,"accounts":{},"accounts":{}}')
+
+    def test_cli_rejects_tagged_snapshot_without_leak_or_write(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'bank.json'
+            path.write_text(json.dumps({'schema': 10, 'currencyEpoch': None,
+                                        'accounts': {A: {'balance': 5}}}))
+            before = path.read_bytes()
+            result = subprocess.run([sys.executable, str(Path(__file__).with_name('audit_balances.py')),
+                                     '--offline-snapshot', str(path)], capture_output=True, text=True, timeout=5)
+            self.assertEqual(result.returncode, 2)
+            self.assertEqual(result.stdout, '')
+            self.assertNotIn(folder, result.stderr)
+            self.assertNotIn(A, result.stderr)
+            self.assertEqual(before, path.read_bytes())
 
     def test_offline_read_is_read_only_and_rejects_symlink(self):
         with tempfile.TemporaryDirectory() as folder:

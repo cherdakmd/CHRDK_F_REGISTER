@@ -38,8 +38,10 @@ def _integer(value, low, high):
 
 def census(text):
     doc = json.loads(text, object_pairs_hook=_unique_pairs, parse_constant=_reject_constant)
-    if not isinstance(doc, dict):
-        raise ValueError('invalid root')
+    # All explicit epochs, even null/unknown, are outside this legacy census.
+    # An absent marker is necessary but does not establish provenance or units.
+    if not isinstance(doc, dict) or 'currencyEpoch' in doc:
+        raise ValueError('unsupported root or currency epoch')
     schema = _integer(doc.get('schema'), 9, 10)
     accounts = doc.get('accounts')
     if not isinstance(accounts, dict):
