@@ -2,6 +2,15 @@
 declare(strict_types=1);
 if (getenv('GITHUB_ACTIONS') !== 'true' || getenv('CHRDK_DISPOSABLE_MYSQL') !== 'true') throw new RuntimeException('Disposable CI MySQL required');
 require_once __DIR__ . '/RewardDeliveryQueue.php';
+require_once __DIR__ . '/RewardCoinReconciliation.php';
+// Fixture-only normalization, not a production snapshot loader or consistency lock.
+function fixtureSnapshots(PDO $db): array {
+    $claims=$db->query('SELECT LOWER(HEX(claim_id)) claim_id, LOWER(HEX(game_uuid)) game_uuid, currency_epoch, amount_minor, artifact_id FROM nl2_chrdk_sr_claims')->fetchAll(PDO::FETCH_ASSOC);
+    foreach ($claims as &$claim) $claim['amount_minor']=(int)$claim['amount_minor'];
+    unset($claim);
+    $tasks=$db->query('SELECT LOWER(HEX(claim_id)) claim_id, component, state FROM nl2_chrdk_sr_delivery')->fetchAll(PDO::FETCH_ASSOC);
+    return [$claims,$tasks];
+}
 function deliveryCheck(bool $ok, string $message): void { if (!$ok) throw new RuntimeException($message); }
 function deliveryDenied(callable $action): void {
     try { $action(); } catch (RuntimeException | InvalidArgumentException $expected) { return; }
@@ -20,6 +29,8 @@ $db->exec("INSERT INTO nl2_users_integrations (user_id,integration_id,identifier
 $registration=ChrdkSiteRewardLedger::reserve($db,1,'registration');
 $daily=ChrdkSiteRewardLedger::reserve($db,1,'daily');
 $reg=$registration['claim_id']; $day=$daily['claim_id'];
+[$claims,$tasks]=fixtureSnapshots($db);
+deliveryCheck(ChrdkSiteRewardCoinReconciliation::inspect($claims,$tasks,[]) === 'clean', 'fixture snapshots agree before execution');
 function state(PDO $db, string $id, string $kind): ?string {
     $q=$db->prepare('SELECT state FROM nl2_chrdk_sr_delivery WHERE claim_id=UNHEX(?) AND component=?');
     $q->execute([$id,$kind]); $v=$q->fetchColumn(); return $v === false ? null : $v;
@@ -44,6 +55,12 @@ $task=ChrdkSiteRewardDeliveryQueue::begin($db,$reg,'coin');
 deliveryCheck($task !== null && $task['claim_id']===$reg && $task['game_uuid']==='00112233445566778899aabbccddeeff'
     && $task['currency_epoch']==='coins-v1' && $task['amount_minor']===1000000 && $task['artifact_id']===null, 'frozen coin task');
 deliveryCheck(state($db,$reg,'coin') === 'EXECUTING' && ChrdkSiteRewardDeliveryQueue::begin($db,$reg,'coin') === null, 'no second attempt after lost response');
+[$claims,$tasks]=fixtureSnapshots($db);
+$key=substr($reg,0,8).'-'.substr($reg,8,4).'-'.substr($reg,12,4).'-'.substr($reg,16,4).'-'.substr($reg,20);
+$receipt=['game_uuid'=>'00112233445566778899aabbccddeeff','key'=>$key,'amount_minor'=>1000000];
+deliveryCheck(ChrdkSiteRewardCoinReconciliation::inspect($claims,$tasks,[$receipt]) === 'review', 'matching fake receipt does not confirm delivery');
+$receipt['amount_minor']++;
+deliveryCheck(ChrdkSiteRewardCoinReconciliation::inspect($claims,$tasks,[$receipt]) === 'conflict', 'wrong fake receipt conflicts');
 deliveryCheck(ChrdkSiteRewardDeliveryQueue::quarantine($db,$reg,'coin'), 'uncertain attempt quarantined');
 deliveryCheck(!ChrdkSiteRewardDeliveryQueue::quarantine($db,$reg,'coin') && ChrdkSiteRewardDeliveryQueue::begin($db,$reg,'coin') === null, 'review not auto-retried');
 $artifact=ChrdkSiteRewardDeliveryQueue::begin($db,$day,'artifact');

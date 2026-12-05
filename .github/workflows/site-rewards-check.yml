@@ -48,6 +48,7 @@ jobs:
           set -euo pipefail
           for file in integrations/namelessmc/site-rewards/*.php; do php -l "$file"; done
           php integrations/namelessmc/site-rewards/test-reward-policy.php
+          php integrations/namelessmc/site-rewards/test-reward-coin-reconciliation.php
           php integrations/namelessmc/site-rewards/test-reward-ledger-mysql.php
           php integrations/namelessmc/site-rewards/test-reward-concurrency-mysql.php
           php integrations/namelessmc/site-rewards/test-reward-request-mysql.php
