@@ -128,6 +128,11 @@ inventory intent, `quests.json`, playerdata, `base` квитанции, полн
 отдельного разбора источника и квитанций.
 
 **Проверки:** локально прошли пять Java-моделей (в сценарии гильдий 5 000
-вариантов) и 9 Python-тестов. Тесты гильдий и банков должны быть подтверждены
-CI; результаты будут внесены после выполнения. Производственные данные и сервер
+вариантов) и 9 Python-тестов. На кодовом commit `6bf2d36f` прошли
+[CI моделей](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47538391899)
+и [банковских, квестовых и гильдейских тестов](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47538391889),
+включая новую проверку файла и встроенного домена гильдий. Общий
+[Build](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47538391894)
+не прошёл на `Test release archive validation` и `Check wiki freshness, data and links`;
+основная сборка плагина в нём не запускалась. Производственные данные и сервер
 не затрагивались, установка и конверсия не выполнялись.
