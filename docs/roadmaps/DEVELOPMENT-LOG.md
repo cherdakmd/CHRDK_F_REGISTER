@@ -303,5 +303,8 @@ resolution, inventory, хеши, подлинность и свежесть сн
 
 Локально на синтетических данных прошли 17 Python-тестов, включая отсутствие
 идентификаторов в выводе, устаревшие схемы, некорректные данные, запрет записи,
-symlink и FIFO. GitHub CI ожидается после commit. Реальная миграция, релиз,
+symlink и FIFO. На commit `3d1751e5` прошли
+[CI моделей и офлайн-аудитов](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47548669040)
+и игровое задание [Build](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47548669093);
+общий Build неуспешен из-за отложенной wiki. Реальная миграция, релиз,
 сервер, скины и wiki не затронуты.
