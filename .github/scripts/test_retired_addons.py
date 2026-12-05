@@ -27,7 +27,7 @@ class RetiredAddonsGuardTest(unittest.TestCase):
 
     def test_social_module_and_active_player_references_cannot_return(self):
         for name in ("vk/build.gradle", "max/build.gradle", "tools/social/run.py",
-                     "wiki/vk.md", "wiki/social-link.md", "custom-items/resource-pack/assets/chrdk_vk/a.json"):
+                     "custom-items/resource-pack/assets/chrdk_vk/a.json"):
             with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 path = root / name; path.parent.mkdir(parents=True, exist_ok=True); path.write_text("")
@@ -35,14 +35,14 @@ class RetiredAddonsGuardTest(unittest.TestCase):
         for text in ("/vk link", "/max status", "/social donor", "%chrdksocial_tab%",
                      "https://vk.ru/example", "social-access-day"):
             with self.subTest(text=text), tempfile.TemporaryDirectory() as directory:
-                root = Path(directory); path = root / "wiki/start.md"
+                root = Path(directory); path = root / "src/main/resources/config.yml"
                 path.parent.mkdir(parents=True); path.write_text(text)
                 self.assertTrue(check(root))
-        self.write("wiki/start.md", "/socialspy и /profile social set discord")
+        self.write("src/main/resources/config.yml", "/socialspy и /profile social set discord")
         self.assertEqual([], check(self.root))
 
     def test_new_group_command_is_narrowly_allowed(self):
-        for path in ("wiki/guilds.md", "guilds/src/main/resources/plugin.yml",
+        for path in ("guilds/src/main/resources/plugin.yml",
                      "guilds/src/main/resources/messages.yml"):
             with self.subTest(path=path):
                 with tempfile.TemporaryDirectory() as directory:
@@ -62,7 +62,7 @@ class RetiredAddonsGuardTest(unittest.TestCase):
         for alias in ALIASES.split("|"):
             for prefix in ("", "custom_namespace:"):
                 with self.subTest(alias=alias, prefix=prefix):
-                    self.write("wiki/commands.md", f"| `/{prefix}{alias} menu` | old |")
+                    self.write("src/main/resources/commands.md", f"| `/{prefix}{alias} menu` | old |")
                     self.assertTrue(check(self.root))
 
     def test_plugin_namespace_artifact_and_deleted_api_are_rejected(self):
@@ -76,11 +76,12 @@ class RetiredAddonsGuardTest(unittest.TestCase):
                 self.write("enchants/src/main/java/Source.java", f"import {symbol};")
                 self.assertTrue(check(self.root))
 
-    def test_retired_pages_are_rejected_even_without_commands(self):
-        for page in ("bosses", "treasures", "streams", "events", "queue", "lottery", "party", "referrals", "hunt", "professions", "tierforge"):
-            with self.subTest(page=page):
-                self.write("tools/wiki/assets/app.js", f'const href = "{page}.html";')
-                self.assertTrue(check(self.root))
+    def test_archived_wiki_is_ignored_but_active_sources_are_still_checked(self):
+        for name in ("wiki/bosses.md", "wiki/vk.md", "wiki/commands.md", "tools/wiki/assets/app.js"):
+            self.write(name, '/boss /vk https://vk.ru/example const retired = "events.html";')
+        self.assertEqual([], check(self.root))
+        self.write("src/main/resources/messages.yml", "/boss")
+        self.assertTrue(check(self.root))
 
     def test_orphan_source_and_both_yaml_command_styles_are_checked(self):
         for text in ('command: boss menu', '{"command": "treasures"}',
@@ -93,9 +94,9 @@ class RetiredAddonsGuardTest(unittest.TestCase):
         self.write("settings.gradle", "include 'treasures'\n")
         self.assertTrue(check(self.root))
         (self.root / "settings.gradle").unlink()
-        for name in ("bosses/build.gradle", "treasures/build/libs/old.jar", "wiki/bosses.md",
-                     "wiki/treasures.md", "docs/TREASURES_ARSENAL.md", "streams/build.gradle", "wiki/streams.md", "events/build.gradle", "wiki/events.md", "queue/build.gradle", "wiki/queue.md", "lottery/build.gradle", "party/build.gradle",
-                     "referrals/build.gradle", "wiki/lottery.md", "wiki/party.md", "wiki/referrals.md", "hunt/build.gradle", "professions/build.gradle", "wiki/hunt.md", "wiki/professions.md"):
+        for name in ("bosses/build.gradle", "treasures/build/libs/old.jar",
+                     "docs/TREASURES_ARSENAL.md", "streams/build.gradle", "events/build.gradle", "queue/build.gradle", "lottery/build.gradle", "party/build.gradle",
+                     "referrals/build.gradle", "hunt/build.gradle", "professions/build.gradle"):
             with self.subTest(name=name):
                 with tempfile.TemporaryDirectory() as directory:
                     root = Path(directory)
@@ -118,9 +119,8 @@ class RetiredAddonsGuardTest(unittest.TestCase):
                      "tools/wiki/playwright-report/index.html"):
             self.write(name, 'require("./events"); /stream /boss')
         self.assertEqual([], check(self.root))
-        # Собственный код сайта по-прежнему проверяется.
         self.write("tools/wiki/assets/app.js", 'const removed = "events.html";')
-        self.assertTrue(check(self.root))
+        self.assertEqual([], check(self.root))
 
     def test_vanilla_bosses_fishing_and_read_only_provenance_are_not_addons(self):
         self.write("wiki/gameplay.md", "Ванильные боссы, сокровища рыбалки и /minecraft:bossbar list")

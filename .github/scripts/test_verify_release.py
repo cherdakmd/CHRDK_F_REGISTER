@@ -205,6 +205,21 @@ class ReleaseValidationTest(unittest.TestCase):
             with self.subTest(version=version), self.assertRaises(ValueError):
                 verify(self.directory, version, {"Core"})
 
+    def test_build_and_release_do_not_depend_on_archived_wiki(self):
+        root = Path(__file__).resolve().parents[2]
+        build = (root / '.github/workflows/build.yml').read_text(encoding='utf-8')
+        release = (root / '.github/workflows/release.yml').read_text(encoding='utf-8')
+        for workflow in (build, release):
+            self.assertNotIn('tools/wiki', workflow)
+            self.assertNotIn('actions/deploy-pages', workflow)
+            self.assertIn('check_retired_addons.py', workflow)
+            self.assertIn('tools/trademc/build.py --check', workflow)
+            self.assertIn('.github/scripts/gradle_build.py', workflow)
+        self.assertNotIn('\n  wiki:', build)
+        self.assertNotIn('actions/upload-pages-artifact', build)
+        self.assertIn('name: Purpur 26.3 / Java 25', build)
+        self.assertIn('Verify release tag or dry-run confirmation', release)
+
     def test_rc_workflow_never_publishes_as_stable(self):
         root = Path(__file__).resolve().parents[2]
         workflow = (root / ".github/workflows/release.yml").read_text()

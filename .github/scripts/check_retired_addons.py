@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Остатки снятых аддонов: действующие исходники/ресурсы/вики, без стирания истории."""
+"""Остатки снятых аддонов: действующие исходники и ресурсы, без архивной вики."""
 from pathlib import Path
 import re
 import sys
@@ -15,19 +15,19 @@ PATTERNS = (
     re.compile(r"(?i)(?:\bcommand|[\"']command[\"'])\s*:\s*[\"']?/?(?:[a-z0-9_.-]+:)?(?:"
                + ALIASES + r")(?![a-z0-9_/-])"),
 )
-RETIRED_PATHS = ("disasters", "wiki/disasters.md", "bosses", "treasures", "wiki/bosses.md", "wiki/treasures.md", "docs/TREASURES_ARSENAL.md", "streams", "wiki/streams.md", "events", "wiki/events.md", "queue", "wiki/queue.md", "lottery", "party", "referrals", "wiki/lottery.md", "wiki/party.md", "wiki/referrals.md", "hunt", "professions", "wiki/hunt.md", "wiki/professions.md", "tier-forge", "wiki/tierforge.md")
-SOCIAL_RETIRED_PATHS = ("vk", "max", "tools/social", "wiki/vk.md", "wiki/social-link.md", "custom-items/resource-pack/assets/chrdk_vk")
+RETIRED_PATHS = ("disasters", "bosses", "treasures", "docs/TREASURES_ARSENAL.md", "streams", "events", "queue", "lottery", "party", "referrals", "hunt", "professions", "tier-forge")
+SOCIAL_RETIRED_PATHS = ("vk", "max", "tools/social", "custom-items/resource-pack/assets/chrdk_vk")
 GENERATED_DIRS = {"node_modules", "test-results", "playwright-report", "__pycache__"}
 SUFFIXES = {".json", ".java", ".yml", ".yaml", ".md", ".py", ".js", ".html", ".gradle", ".properties"}
 # Новая команда групп реализована в модуле гильдий; старый аддон, его
 # пространства имён, страницы и остальные команды по-прежнему запрещены.
 NEW_PARTY_COMMAND_PATHS = {"guilds/src/main/resources/plugin.yml",
-                           "guilds/src/main/resources/messages.yml", "wiki/guilds.md"}
+                           "guilds/src/main/resources/messages.yml"}
 
 
 def active_files(root: Path) -> list[Path]:
     # Включая осиротевший модуль, который уже убрали из settings.gradle.
-    trees = [root / "src/main", root / "wiki", root / "tools/wiki", root / "tools/social", root / "docs/social", *root.glob("*/src/main")]
+    trees = [root / "src/main", root / "tools/social", root / "docs/social", *root.glob("*/src/main")]
     files = {p for tree in trees if tree.is_dir() for p in tree.rglob("*")
              if p.is_file() and p.suffix in SUFFIXES
              and not GENERATED_DIRS.intersection(p.relative_to(root).parts)}
@@ -36,7 +36,7 @@ def active_files(root: Path) -> list[Path]:
         if (root / name).is_file():
             files.add(root / name)
     # Архивные release notes, аудиты и Java-тесты намеренно не входят в эти деревья.
-    return sorted(p for p in files if p != root / "wiki/updates.md" and not (
+    return sorted(p for p in files if not (
         ("releases" in p.relative_to(root).parts or "prereleases" in p.relative_to(root).parts)
         and "social" in p.relative_to(root).parts) and not (
         p.parent == root / "src/main/resources" and (p.name.startswith("presentation-legacy") or p.name == "removal-messages-legacy-1.4.270.yml")
@@ -80,12 +80,11 @@ def check(root: Path) -> list[str]:
     )
     social_files = [root / "src/main/resources" / name for name in
                     ("config.yml", "messages.yml", "plugin.yml", "server-menu-visuals.yml")]
-    social_files.extend((root / "wiki").glob("*.md"))
     web_site = root / "web/src/main/resources/site"
     if web_site.is_dir():
         social_files.extend(p for p in web_site.rglob("*") if p.is_file() and p.suffix in SUFFIXES)
     for path in social_files:
-        if not path.is_file() or path == root / "wiki/updates.md":
+        if not path.is_file():
             continue
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             if social_pattern.search(line):
@@ -99,7 +98,7 @@ def main() -> int:
         print("Найдены остатки снятых аддонов:", file=sys.stderr)
         print("\n".join(errors), file=sys.stderr)
         return 1
-    print("Снятые аддоны: остатки не найдены; разрешена только новая команда групп в ресурсах гильдий и её описании.")
+    print("Снятые аддоны: остатки не найдены; разрешена только новая команда групп в ресурсах гильдий.")
     return 0
 
 
