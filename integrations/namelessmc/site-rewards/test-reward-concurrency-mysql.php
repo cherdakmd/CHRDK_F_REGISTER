@@ -7,11 +7,11 @@ $root = new PDO('mysql:host=127.0.0.1;charset=utf8mb4', 'root', 'ci-only-passwor
 $root->exec('CREATE DATABASE `' . $name . '`');
 try {
     $db = new PDO('mysql:host=127.0.0.1;dbname=' . $name . ';charset=utf8mb4', 'root', 'ci-only-password', [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
-    $db->exec('CREATE TABLE nl2_users (id INT UNSIGNED PRIMARY KEY) ENGINE=InnoDB');
+    $db->exec('CREATE TABLE nl2_users (id INT UNSIGNED PRIMARY KEY, active BOOLEAN NOT NULL) ENGINE=InnoDB');
     $db->exec('CREATE TABLE nl2_integrations (id INT PRIMARY KEY, name VARCHAR(32), enabled BOOLEAN) ENGINE=InnoDB');
     $db->exec('CREATE TABLE nl2_users_integrations (id INT PRIMARY KEY AUTO_INCREMENT, user_id INT UNSIGNED, integration_id INT, identifier VARCHAR(64), verified BOOLEAN) ENGINE=InnoDB');
     foreach (explode(';', file_get_contents(__DIR__ . '/reward-ledger-schema.sql')) as $sql) if (trim($sql) !== '') $db->exec($sql);
-    $db->exec('INSERT INTO nl2_users VALUES (1)');
+    $db->exec('INSERT INTO nl2_users VALUES (1,1)');
     $db->exec("INSERT INTO nl2_integrations VALUES (1,'Minecraft',1)");
     $db->exec("INSERT INTO nl2_users_integrations (user_id,integration_id,identifier,verified) VALUES (1,1,'00112233445566778899aabbccddeeff',1)");
     foreach (['registration'=>'already_claimed', 'daily'=>'cooldown'] as $kind => $otherStatus) {

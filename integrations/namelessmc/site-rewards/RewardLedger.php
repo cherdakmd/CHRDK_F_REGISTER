@@ -31,9 +31,12 @@ final class ChrdkSiteRewardLedger {
             }
             // Serialize requests and protect account existence, then lock the actual
             // binding against concurrent unlink/relink, never a client-supplied UUID.
-            $q = $pdo->prepare('SELECT id FROM nl2_users WHERE id = ? FOR UPDATE');
+            $q = $pdo->prepare('SELECT id, active FROM nl2_users WHERE id = ? FOR UPDATE');
             $q->execute([$userId]);
-            if ($q->fetchColumn() === false) throw new RuntimeException('Account unavailable');
+            $user = $q->fetch(PDO::FETCH_ASSOC);
+            if (!is_array($user) || self::number($user['id']) !== $userId || self::number($user['active']) !== 1) {
+                throw new RuntimeException('Account unavailable');
+            }
             $q = $pdo->prepare('SELECT ui.identifier FROM nl2_users_integrations ui JOIN nl2_integrations i ON i.id = ui.integration_id WHERE ui.user_id = ? AND i.name = ? AND i.enabled = 1 AND ui.verified = 1 FOR UPDATE');
             $q->execute([$userId, 'Minecraft']);
             $rows = $q->fetchAll(PDO::FETCH_COLUMN);

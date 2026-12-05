@@ -8,13 +8,13 @@ function denied(callable $call): void {
     throw new RuntimeException('Expected request to be denied');
 }
 $db = new PDO('mysql:host=127.0.0.1;dbname=chrdk_ci;charset=utf8mb4', 'root', 'ci-only-password', [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
-$db->exec('CREATE TEMPORARY TABLE nl2_users (id INT UNSIGNED PRIMARY KEY) ENGINE=InnoDB');
+$db->exec('CREATE TEMPORARY TABLE nl2_users (id INT UNSIGNED PRIMARY KEY, active BOOLEAN NOT NULL) ENGINE=InnoDB');
 $db->exec('CREATE TEMPORARY TABLE nl2_integrations (id INT PRIMARY KEY, name VARCHAR(32), enabled BOOLEAN) ENGINE=InnoDB');
 $db->exec('CREATE TEMPORARY TABLE nl2_users_integrations (id INT PRIMARY KEY AUTO_INCREMENT, user_id INT UNSIGNED, integration_id INT, identifier VARCHAR(64), verified BOOLEAN) ENGINE=InnoDB');
 foreach (explode(';', file_get_contents(__DIR__ . '/reward-ledger-schema.sql')) as $sql) {
     if (trim($sql) !== '') $db->exec(str_replace('CREATE TABLE', 'CREATE TEMPORARY TABLE', $sql));
 }
-$db->exec("INSERT INTO nl2_users VALUES (1),(2),(3),(4),(5)");
+$db->exec("INSERT INTO nl2_users VALUES (1,1),(2,1),(3,1),(4,1),(5,1),(6,0)");
 $db->exec("INSERT INTO nl2_integrations VALUES (1,'Minecraft',1)");
 $db->exec("INSERT INTO nl2_users_integrations (user_id,integration_id,identifier,verified) VALUES (1,1,'00112233445566778899aabbccddeeff',1),(2,1,'11112233445566778899aabbccddeeff',1),(3,1,'22222233445566778899aabbccddeeff',1),(4,1,'33332233445566778899aabbccddeeff',0)");
 function setDbTime(PDO $db, int $time): void { $db->exec('SET timestamp = ' . $time); }
@@ -36,6 +36,7 @@ ledgerCheck((int)$db->query('SELECT COUNT(*) FROM nl2_chrdk_sr_claims')->fetchCo
 $db->exec("INSERT INTO nl2_chrdk_sr_metadata VALUES (1,2,'coins-v1')");
 denied(fn() => ChrdkSiteRewardLedger::reserve($db, 4, 'daily'));
 denied(fn() => ChrdkSiteRewardLedger::reserve($db, 5, 'daily'));
+denied(fn() => ChrdkSiteRewardLedger::reserve($db, 6, 'daily'));
 $first = reserved($db, 1, 'registration');
 ledgerCheck($first['amount'] === 10000 && $first['amount_minor'] === 1000000 && $first['currency_epoch'] === 'coins-v1'
     && $first['artifact'] === null && $first['day'] === 0, 'registration reward');

@@ -36,6 +36,11 @@ jobs:
           php-version: '${{ matrix.php }}'
           extensions: pdo_mysql
           coverage: none
+      - name: Fetch pinned NamelessMC token implementation
+        run: |
+          curl --fail --silent --show-error --location --retry 3 -o /tmp/nameless.tar.gz https://codeload.github.com/NamelessMC/Nameless/tar.gz/refs/tags/v2.2.5
+          echo '3abb560c015a78875415b48b2a31859f1974456285033ab02f7450503d9e4618  /tmp/nameless.tar.gz' | sha256sum -c -
+          tar -xzf /tmp/nameless.tar.gz -C /tmp
       - name: Lint and run isolated reward tests
         env:
           CHRDK_DISPOSABLE_MYSQL: 'true'
@@ -45,3 +50,4 @@ jobs:
           php integrations/namelessmc/site-rewards/test-reward-policy.php
           php integrations/namelessmc/site-rewards/test-reward-ledger-mysql.php
           php integrations/namelessmc/site-rewards/test-reward-concurrency-mysql.php
+          php integrations/namelessmc/site-rewards/test-reward-request-mysql.php
