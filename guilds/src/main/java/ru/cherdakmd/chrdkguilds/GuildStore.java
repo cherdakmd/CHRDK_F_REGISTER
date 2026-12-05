@@ -189,6 +189,9 @@ final class GuildStore {
 
     private void readData(String json) {
         Map<String,Object> data = GSON.fromJson(json, DATA_TYPE);
+        // Both the old guilds.json and the embedded paid-action domain are
+        // legacy base-diamond data. Never reinterpret a tagged currency.
+        if(data != null && data.containsKey("currencyEpoch")) throw new IllegalArgumentException("Unsupported guild currency epoch");
         validateInput(data);
         if(data.get("peace-notices") instanceof Map<?,?> outbox)for(var entry:outbox.entrySet()) {
             var lines=new ArrayList<String>();for(Object text:(List<?>)entry.getValue())lines.add((String)text);

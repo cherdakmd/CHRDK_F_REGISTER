@@ -66,6 +66,29 @@ class GuildStoreTest {
     }
 
     @Test
+    void taggedCurrencyIsRejectedForFileAndEmbeddedDomainWithoutRewriting(@TempDir Path dir) throws Exception {
+        GuildStore initial=new GuildStore(dir,LOGGER);initial.add(guild("g1","Орден","ORD"));
+        String old=initial.snapshotJson();var path=dir.resolve("guilds.json");
+        for(String value:java.util.List.of("\"coins-v1\"","\"diamonds-v0\"","null","true","{}")) {
+            var tagged=com.google.gson.JsonParser.parseString(old).getAsJsonObject();
+            tagged.add("currencyEpoch",com.google.gson.JsonParser.parseString(value));
+            String json=tagged.toString();Files.writeString(path,json);
+            GuildStore reader=new GuildStore(dir,LOGGER);
+            assertThrows(IllegalStateException.class,reader::load);reader.saveNow();
+            assertEquals(json,Files.readString(path));
+            assertThrows(IllegalArgumentException.class,()->initial.detached(json));
+        }
+        Files.writeString(path,old);var reader=new GuildStore(dir,LOGGER);reader.load();
+        assertEquals("g1",reader.of(LEADER).id());
+        var sourceDir=dir.resolve("paid");var paid=new ru.cherdakmd.chrdkregister.api.PaidActionStore(sourceDir);
+        var tagged=com.google.gson.JsonParser.parseString(old).getAsJsonObject();tagged.addProperty("currencyEpoch","coins-v1");
+        paid.initializeValues(java.util.Map.of(GuildStore.FINANCE_KEY,tagged.toString()));
+        var paidFile=sourceDir.resolve("paid-actions.json");String original=Files.readString(paidFile);
+        assertThrows(IllegalArgumentException.class,()->new GuildStore(dir,LOGGER).bind(paid));
+        assertEquals(original,Files.readString(paidFile));
+    }
+
+    @Test
     void addAndLookupWork(@TempDir Path dir) {
         GuildStore store = new GuildStore(dir, LOGGER);
         store.add(guild("g1", "Орден", "ORD"));

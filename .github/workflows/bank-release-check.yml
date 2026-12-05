@@ -2,7 +2,7 @@ name: Bank durability release checks
 on:
   push:
     branches: ['arena/**']
-    paths: ['src/**', 'daily-rewards/src/**', 'quests/src/**', 'build.gradle', 'gradle.properties', 'settings.gradle', '.github/workflows/bank-release-check.yml']
+    paths: ['src/**', 'daily-rewards/src/**', 'quests/src/**', 'guilds/src/**', 'build.gradle', 'gradle.properties', 'settings.gradle', '.github/workflows/bank-release-check.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -73,6 +73,26 @@ jobs:
           if not required.issubset(found): raise SystemExit(f'Missing tests: {sorted(required-found)}')
           print(f'QuestAwardJournalTest: {root.get("tests")} passed')
           PY
+      - name: Run guild domain and financial regression tests
+        run: |
+          ./gradlew --no-daemon --no-configuration-cache -Pchrdk.papiJar=build/dependencies/PlaceholderAPI-2.12.3.jar :guilds:test \
+            --tests 'ru.cherdakmd.chrdkguilds.GuildStoreTest' \
+            --tests 'ru.cherdakmd.chrdkguilds.GuildFinanceTest' \
+            --tests 'ru.cherdakmd.chrdkguilds.GuildDuesTest' \
+            --tests 'ru.cherdakmd.chrdkguilds.GuildPeaceTest'
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          for name in ('GuildStoreTest','GuildFinanceTest','GuildDuesTest','GuildPeaceTest'):
+              root=ET.parse(Path('guilds/build/test-results/test') / f'TEST-ru.cherdakmd.chrdkguilds.{name}.xml').getroot()
+              if int(root.get('tests','0')) < 1 or any(int(root.get(k,'0')) for k in ('failures','errors','skipped')):
+                  raise SystemExit(f'Invalid or empty result: {name}')
+              if name == 'GuildStoreTest':
+                  found={c.get('name','').split('(')[0] for c in root.findall('testcase')}
+                  if 'taggedCurrencyIsRejectedForFileAndEmbeddedDomainWithoutRewriting' not in found:
+                      raise SystemExit('Missing currency epoch guard test')
+              print(f'{name}: {root.get("tests")} passed')
+          PY
       - name: Surface failures
         if: failure()
         run: |
@@ -80,7 +100,7 @@ jobs:
           from pathlib import Path
           import xml.etree.ElementTree as ET
           reports = (list(Path('build/test-results/test').glob('TEST-*.xml')) + list(Path('daily-rewards/build/test-results/test').glob('TEST-*.xml'))
-                     + list(Path('quests/build/test-results/test').glob('TEST-*.xml')))
+                     + list(Path('quests/build/test-results/test').glob('TEST-*.xml')) + list(Path('guilds/build/test-results/test').glob('TEST-*.xml')))
           for p in reports:
               for case in ET.parse(p).getroot().findall('testcase'):
                   for failure in case.findall('failure')+case.findall('error'):
