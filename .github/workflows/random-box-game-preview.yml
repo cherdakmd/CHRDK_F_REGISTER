@@ -19,7 +19,28 @@ jobs:
           java-version: '25'
       - uses: gradle/actions/setup-gradle@v4
       - name: Test protections and build isolated preview JAR (not production)
-        run: ./gradlew -p random-box/game-preview clean test jar
+        shell: bash
+        run: |
+          set +e
+          ./gradlew -p random-box/game-preview clean test jar > "$RUNNER_TEMP/preview-build.log" 2>&1
+          result=$?
+          tail -100 "$RUNNER_TEMP/preview-build.log"
+          if [[ $result -ne 0 ]]; then
+            python3 - <<'PY'
+          import glob, os, xml.etree.ElementTree as ET
+          from pathlib import Path
+          messages = []
+          for path in glob.glob('random-box/game-preview/build/test-results/test/TEST-*.xml'):
+              for case in ET.parse(path).iter('testcase'):
+                  for failure in case.findall('failure'):
+                      messages.append(f"{case.get('name')}: {failure.get('message')}\n{failure.text}")
+          if not messages:
+              messages = [Path(os.environ['RUNNER_TEMP'], 'preview-build.log').read_text(errors='replace')[-3000:]]
+          text = '\n'.join(messages)[:3500].replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+          print('::error title=Preview test detail::' + text)
+          PY
+          fi
+          exit "$result"
       - name: Check descriptor and JAR isolation
         run: |
           python3 - <<'PY'
