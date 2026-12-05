@@ -8,6 +8,8 @@ import java.util.Set;
 /** Pure draft odds model. This class does not store keys or deliver rewards. */
 public final class BoxOdds {
     public static final int BASIS_POINTS = 10_000;
+    /** Proposed step and floor; the first-opening chance is 55%. */
+    public static final CurseCurve DEFAULT_CURVE = new CurseCurve(5_500, 500, 50);
     public enum Category { PRIZE, CURSE }
 
     /** opened is the number of previously accepted openings, not a per-day streak. */

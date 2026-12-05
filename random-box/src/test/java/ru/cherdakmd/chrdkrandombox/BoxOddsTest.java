@@ -11,9 +11,9 @@ public final class BoxOddsTest {
         throw new AssertionError("expected IllegalArgumentException");
     }
     public static void main(String[] args) {
-        var curve = new CurseCurve(2000, 500, 50);
-        check(curve.chance(0) == 2000 && curve.chance(1) == 1950, "initial slope");
-        check(curve.chance(29) == 550 && curve.chance(30) == 500, "floor boundary");
+        var curve = DEFAULT_CURVE;
+        check(curve.chance(0) == 5500 && curve.chance(1) == 5450, "initial slope");
+        check(curve.chance(99) == 550 && curve.chance(100) == 500, "floor boundary");
         check(curve.chance(Long.MAX_VALUE) == 500, "huge history");
         check(new CurseCurve(2000, 500, 0).chance(Long.MAX_VALUE) == 2000, "constant curve");
         int previous = 10001;
@@ -31,12 +31,12 @@ public final class BoxOddsTest {
         int curseResults = 0;
         for (int i = 0; i < BASIS_POINTS; i++)
             if (box.select(0, i, 0).entry().category() == Category.CURSE) curseResults++;
-        check(curseResults == 2000, "exact category threshold");
-        check(box.select(0, 2000, 1).entry().id().equals("diamonds"), "first weight end");
-        check(box.select(0, 2000, 2).entry().id().equals("artifact"), "second weight start");
-        check(box.select(0, 2000, 4).categoryWeight() == 5, "conditional weight");
+        check(curseResults == 5500, "exact category threshold");
+        check(box.select(0, 5500, 1).entry().id().equals("diamonds"), "first weight end");
+        check(box.select(0, 5500, 2).entry().id().equals("artifact"), "second weight start");
+        check(box.select(0, 5500, 4).categoryWeight() == 5, "conditional weight");
         invalid(() -> box.select(0, 10000, 0));
-        invalid(() -> box.select(0, 2000, 5));
+        invalid(() -> box.select(0, 5500, 5));
         invalid(() -> box.select(0, 0, -1));
         invalid(() -> new BoxOdds(curve, List.of(prize1, prize1, curse)));
         invalid(() -> new BoxOdds(curve, List.of(prize1)));
