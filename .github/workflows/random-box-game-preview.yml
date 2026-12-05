@@ -18,8 +18,8 @@ jobs:
           distribution: temurin
           java-version: '25'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Build isolated preview JAR (not production)
-        run: ./gradlew -p random-box/game-preview clean jar
+      - name: Test protections and build isolated preview JAR (not production)
+        run: ./gradlew -p random-box/game-preview clean test jar
       - name: Check descriptor and JAR isolation
         run: |
           python3 - <<'PY'

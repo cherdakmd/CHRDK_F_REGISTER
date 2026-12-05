@@ -6,7 +6,13 @@ repositories {
     maven { url = 'https://repo.purpurmc.org/snapshots' }
     maven { url = 'https://repo.papermc.io/repository/maven-public/' }
 }
-dependencies { compileOnly 'org.purpurmc.purpur:purpur-api:26.3.build.2647-experimental' }
+dependencies {
+    compileOnly 'org.purpurmc.purpur:purpur-api:26.3.build.2647-experimental'
+    testImplementation 'org.purpurmc.purpur:purpur-api:26.3.build.2647-experimental'
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.3'
+    testImplementation 'org.mockito:mockito-core:5.20.0'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
 sourceSets.main.java {
     srcDir '../src/main/java'
     include 'ru/cherdakmd/chrdkrandombox/RouletteFrames.java'
@@ -20,3 +26,4 @@ processResources {
 }
 java { toolchain { languageVersion = JavaLanguageVersion.of(25) } }
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+test { useJUnitPlatform(); testLogging { events 'failed'; exceptionFormat 'full' } }
