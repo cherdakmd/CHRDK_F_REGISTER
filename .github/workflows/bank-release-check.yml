@@ -26,6 +26,9 @@ jobs:
             --tests 'ru.cherdakmd.chrdkregister.EntitlementBankTest' \
             --tests 'ru.cherdakmd.chrdkregister.FixedMoneyMilestonesTest' \
             --tests 'ru.cherdakmd.chrdkregister.MilestoneFinanceTest' \
+            --tests 'ru.cherdakmd.chrdkregister.PaidActionStoreTest' \
+            --tests 'ru.cherdakmd.chrdkregister.ChargeJournalTest' \
+            --tests 'ru.cherdakmd.chrdkregister.ChargeLineageAdoptTest' \
             --tests 'ru.cherdakmd.chrdkregister.ShopBankExchangeTest' \
             --tests 'ru.cherdakmd.chrdkregister.storage.SafeJsonWriterTest' \
             --tests 'ru.cherdakmd.chrdkregister.storage.StorageIoTest'
@@ -34,7 +37,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET
-          names=('BankCashTest','BankStoreTest','BankChargeTest','EntitlementBankTest','FixedMoneyMilestonesTest','MilestoneFinanceTest','ShopBankExchangeTest',
+          names=('BankCashTest','BankStoreTest','BankChargeTest','EntitlementBankTest','FixedMoneyMilestonesTest','MilestoneFinanceTest','PaidActionStoreTest','ChargeJournalTest','ChargeLineageAdoptTest','ShopBankExchangeTest',
                  'storage.SafeJsonWriterTest','storage.StorageIoTest')
           for name in names:
               path=Path('build/test-results/test') / f'TEST-ru.cherdakmd.chrdkregister.{name}.xml'
@@ -42,10 +45,12 @@ jobs:
               count=int(root.get('tests','0'))
               if count < 1 or any(int(root.get(k,'0')) for k in ('failures','errors','skipped')):
                   raise SystemExit(f'Invalid or empty result: {name}')
-              if name == 'MilestoneFinanceTest':
+              required={'MilestoneFinanceTest':'taggedJournalRefusesLoadAndLegacyCopyWithoutWriting',
+                        'PaidActionStoreTest':'taggedCurrencyCannotLoadOrPublishAndNeverRewrites',
+                        'ChargeLineageAdoptTest':'taggedCurrencyCannotLoadReadOrAdoptLineage'}
+              if name in required:
                   found={c.get('name','').split('(')[0] for c in root.findall('testcase')}
-                  if 'taggedJournalRefusesLoadAndLegacyCopyWithoutWriting' not in found:
-                      raise SystemExit('Missing milestone epoch guard test')
+                  if required[name] not in found: raise SystemExit(f'Missing epoch guard test: {name}')
               print(f'{name}: {count} passed')
           PY
       - name: Run daily source currency and recovery tests

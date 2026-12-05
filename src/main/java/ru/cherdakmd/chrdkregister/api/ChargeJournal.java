@@ -37,6 +37,7 @@ public final class ChargeJournal {
             try {
                 if (Files.size(file) > 64L * 1024 * 1024) throw new IllegalArgumentException("journal capacity");
                 var object = JsonParser.parseString(Files.readString(file)).getAsJsonObject(); FinanceNumbers.requireIntegral(object);
+                if (object.has("currencyEpoch")) throw new IOException("Unsupported charge currency epoch; source unchanged");
                 for (String field : List.of("schema", "source", "lineage", "sequence"))
                     if (!object.has(field)) throw new IllegalArgumentException("missing " + field);
                 data = JSON.fromJson(object, Data.class); validate(data);
@@ -72,6 +73,7 @@ public final class ChargeJournal {
         try {
             if (Files.size(file) > 64L * 1024 * 1024) throw new IllegalArgumentException("journal capacity");
             var object = JsonParser.parseString(Files.readString(file)).getAsJsonObject(); FinanceNumbers.requireIntegral(object);
+            if (object.has("currencyEpoch")) throw new IOException("Unsupported charge currency epoch; source unchanged");
             for (String field : List.of("schema", "source", "lineage", "sequence"))
                 if (!object.has(field)) throw new IllegalArgumentException("missing " + field);
             var data = JSON.fromJson(object, Data.class); validate(data);

@@ -168,7 +168,9 @@ jobs:
           set -euo pipefail
           version="${{ steps.verify-version.outputs.version }}"
           mkdir -p release
+          # Independently versioned profile bridge is released separately, not in this bundle.
           find . -path '*/build/libs/*.jar' -type f \
+            ! -path './profile/build/libs/*' \
             ! -name '*-sources.jar' ! -name '*-javadoc.jar' ! -name '*-dev.jar' \
             ! -name 'chrdk-vk-*.jar' ! -name 'chrdk-disasters-*.jar' \
             -exec cp '{}' release/ \;

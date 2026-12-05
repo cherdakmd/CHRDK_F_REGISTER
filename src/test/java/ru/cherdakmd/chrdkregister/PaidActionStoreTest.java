@@ -76,6 +76,19 @@ class PaidActionStoreTest {
         assertFalse(slow.healthy());
         assertEquals(PaidActionStore.Phase.EXECUTING,load().actions().getFirst().phase()); assertFalse(load().refundReady(a.id()));
     }
+    @Test void taggedCurrencyCannotLoadOrPublishAndNeverRewrites() throws Exception {
+        var s=registered();var a=action();publish(s,a);
+        var path=dir.resolve("paid-actions.json");String original=Files.readString(path);
+        var json=com.google.gson.JsonParser.parseString(original).getAsJsonObject();
+        for(String value:List.of("\"coins-v1\"","\"diamonds-v0\"","null","true","{}")) {
+            var tagged=json.deepCopy();tagged.add("currencyEpoch",com.google.gson.JsonParser.parseString(value));String content=tagged.toString();
+            Files.writeString(path,content);assertThrows(IOException.class,this::load);assertEquals(content,Files.readString(path));
+        }
+        Files.writeString(path,original);var restored=load();assertEquals(a,restored.actions().getFirst());
+        String before=restored.snapshot();var after=com.google.gson.JsonParser.parseString(before).getAsJsonObject();after.add("currencyEpoch",com.google.gson.JsonNull.INSTANCE);
+        assertThrows(IOException.class,()->restored.publish(before,after.toString()));
+        assertEquals(before,restored.snapshot());assertEquals(original,Files.readString(path));
+    }
     @Test void corruptionMissingTablesAndFractionalMoneyDoNotBecomeEmptySource() throws Exception {
         var s=registered(); var a=action(); publish(s,a); String original=Files.readString(dir.resolve("paid-actions.json"));
         for (String field:List.of("schema","lineage","registered","actions","refunds","valuesInitialized")) {

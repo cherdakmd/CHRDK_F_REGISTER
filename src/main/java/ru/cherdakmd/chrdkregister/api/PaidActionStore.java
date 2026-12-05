@@ -42,6 +42,8 @@ public final class PaidActionStore implements ChargeInventory.Source {
         try {
             if (Files.size(file) > 32L*1024*1024) throw new IllegalArgumentException("source capacity");
             var object = JsonParser.parseString(Files.readString(file)).getAsJsonObject(); FinanceNumbers.requireIntegral(object);
+            // This implementation understands only untagged legacy currency.
+            if (object.has("currencyEpoch")) throw new IOException("Unsupported paid-action currency epoch; source unchanged");
             for (String key:List.of("schema","lineage","registered","valuesInitialized","values","actions","refunds","resolutions"))
                 if (!object.has(key) || object.get(key).isJsonNull()) throw new IllegalArgumentException("missing/null " + key);
             data = JSON.fromJson(object,Data.class); validate(data);
@@ -157,7 +159,9 @@ public final class PaidActionStore implements ChargeInventory.Source {
     @Override public synchronized String snapshot() { if (!healthy) throw new IllegalStateException("source quarantined"); return JSON.toJson(data); }
     @Override public synchronized void publish(String before,String after) throws IOException {
         String current=snapshot(); if (current.equals(after)) return; if (!current.equals(before)) throw new IllegalStateException("source conflict");
-        var object=JsonParser.parseString(after); FinanceNumbers.requireIntegral(object); var next=JSON.fromJson(object,Data.class); validate(next);
+        var object=JsonParser.parseString(after); FinanceNumbers.requireIntegral(object);
+        if(object.isJsonObject()&&object.getAsJsonObject().has("currencyEpoch")) throw new IOException("Unsupported paid-action currency epoch; source unchanged");
+        var next=JSON.fromJson(object,Data.class); validate(next);
         if (!next.lineage.equals(data.lineage) || !next.registered || !after.equals(JSON.toJson(next))) throw new IllegalArgumentException("source identity/encoding");
         write(next);
     }

@@ -8,6 +8,10 @@ import zipfile
 # Отдельные опциональные аддоны публикуются самостоятельными JAR-файлами рядом с общим ZIP,
 # но не включаются внутрь общего архива chrdk-plugins-<version>.zip.
 STANDALONE_MODULES = set()
+# Independently versioned and distributed outside the full CHRDK bundle.
+# Profile bridge has its own release workflow and must not be treated as an
+# equal-version addon merely because it is included in the Gradle build.
+INDEPENDENT_MODULES = {"profile"}
 VERSION_PATTERN = r"\d+\.\d+(?:\.\d+){0,2}(?:-rc\.[1-9]\d*|-fix)?"
 
 
@@ -20,7 +24,7 @@ def scalar(text: str, key: str) -> str:
 
 def expected_plugins(root: Path) -> set[str]:
     modules = re.findall(r"^include\s+['\"]([^'\"]+)['\"]", (root / "settings.gradle").read_text(), re.MULTILINE)
-    pack_modules = [m for m in modules if m not in STANDALONE_MODULES]
+    pack_modules = [m for m in modules if m not in STANDALONE_MODULES and m not in INDEPENDENT_MODULES]
     resources = [root / "src/main/resources/plugin.yml"]
     resources += [root / module / "src/main/resources/plugin.yml" for module in pack_modules]
     names = [scalar(p.read_text(encoding="utf-8"), "name") for p in resources]

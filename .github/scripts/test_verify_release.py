@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 import zipfile
-from verify_release import expected_plugins, standalone_plugins, verify, verify_standalone_jar
+from verify_release import expected_plugins, scalar, standalone_plugins, verify, verify_standalone_jar
 
 
 class ReleaseValidationTest(unittest.TestCase):
@@ -30,6 +30,13 @@ class ReleaseValidationTest(unittest.TestCase):
         for expected in ({"Core", "Addon"}, {"Addon"}):
             with self.subTest(expected=expected), self.assertRaises(ValueError):
                 verify(self.directory, "1.4.189", expected)
+
+    def test_independent_profile_is_rejected_from_full_bundle(self):
+        self.jar("core.jar", "CHRDK_Core")
+        self.assertEqual({"CHRDK_Core"}, set(verify(self.directory, "1.4.189", {"CHRDK_Core"})))
+        self.jar("profile.jar", "ChrdkProfileBridge")
+        with self.assertRaisesRegex(ValueError, "unexpected=.*ChrdkProfileBridge"):
+            verify(self.directory, "1.4.189", {"CHRDK_Core"})
 
     def test_mixed_versions(self):
         self.jar("core.jar", version="1.4.188")
@@ -218,7 +225,12 @@ class ReleaseValidationTest(unittest.TestCase):
         self.assertNotIn("CHRDK_Classes", names, "модуль классов вырезан в п.29")
         self.assertNotIn("CHRDK_TierForge", names, "модуль тиров и кузни полностью вырезан")
         self.assertIn("CHRDK_CustomItems", names, "экспериментальный аддон кастомных предметов")
-        self.assertEqual(19, len(names), "общий комплект включает новый аддон кастомных предметов")
+        self.assertEqual(19, len(names), "общий комплект не включает независимо выпускаемый profile bridge")
+        self.assertNotIn("ChrdkProfileBridge", names)
+        self.assertIn("include 'profile'", (root / "settings.gradle").read_text())
+        self.assertEqual("ChrdkProfileBridge", scalar(
+            (root / 'profile/src/main/resources/plugin.yml').read_text(encoding='utf-8'), 'name'))
+        self.assertIn("! -path './profile/build/libs/*'", (root / '.github/workflows/release.yml').read_text())
         self.assertNotIn("CHRDK_Orders", names, "доска заказов полностью снята")
         self.assertNotIn("CHRDK_VK", names, "CHRDK_VK публикуется отдельно, а не внутри общего ZIP")
         self.assertNotIn("CHRDK_Disasters", names, "CHRDK_Disasters не входит в общий ZIP и больше не прикрепляется к релизам")

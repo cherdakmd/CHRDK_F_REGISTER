@@ -62,6 +62,20 @@ class ChargeLineageAdoptTest {
         assertThrows(IOException.class, () -> PaidActions.reconcileLineage(dir, source, store, bank, null));
     }
 
+    @Test void taggedCurrencyCannotLoadReadOrAdoptLineage() throws Exception {
+        UUID local=UUID.randomUUID();new ChargeJournal(dir,source,local);
+        var file=dir.resolve("bank-charge.json");var original=com.google.gson.JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+        for(String value:List.of("\"coins-v1\"","\"diamonds-v0\"","null","true","{}")) {
+            var tagged=original.deepCopy();tagged.add("currencyEpoch",com.google.gson.JsonParser.parseString(value));
+            String content=tagged.toString();Files.writeString(file,content);
+            assertThrows(IOException.class,()->new ChargeJournal(dir,source,local));
+            assertThrows(IOException.class,()->ChargeJournal.recordedLineage(dir));
+            assertThrows(IOException.class,()->ChargeJournal.adoptLineage(dir,source,bank));
+            assertEquals(content,Files.readString(file));
+        }
+        Files.writeString(file,original.toString());assertEquals(local,ChargeJournal.recordedLineage(dir));
+        assertTrue(ChargeJournal.adoptLineage(dir,source,bank));assertEquals(bank,ChargeJournal.recordedLineage(dir));
+    }
     @Test void corruptJournalFileFailsClosed() throws Exception {
         var store = new PaidActionStore(dir);
         Files.writeString(dir.resolve("bank-charge.json"), "{corrupt");
