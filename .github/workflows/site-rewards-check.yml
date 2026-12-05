@@ -53,3 +53,4 @@ jobs:
           php integrations/namelessmc/site-rewards/test-reward-concurrency-mysql.php
           php integrations/namelessmc/site-rewards/test-reward-request-mysql.php
           php integrations/namelessmc/site-rewards/test-reward-delivery-mysql.php
+          php integrations/namelessmc/site-rewards/test-reward-snapshot-mysql.php
