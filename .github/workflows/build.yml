@@ -78,6 +78,23 @@ jobs:
       - name: Validate experimental item resource pack
         run: python3 -m unittest discover -s custom-items/tests -p 'test_*.py' -v
 
+      - name: Check independent profile resources with configuration cache
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon --configuration-cache --configuration-cache-problems=fail :profile:processResources
+          ./gradlew --no-daemon --configuration-cache --configuration-cache-problems=fail :profile:processResources | tee profile-cache.log
+          grep -q 'Reusing configuration cache' profile-cache.log
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          build = Path('profile/build.gradle').read_text(encoding='utf-8')
+          match = re.search(r"^version\s*=\s*'([^']+)'", build, re.MULTILINE)
+          assert match, 'independent version not found'
+          descriptor = Path('profile/build/resources/main/plugin.yml').read_text(encoding='utf-8')
+          assert re.search(r'^version:\s*["\']?' + re.escape(match.group(1)) + r'["\']?\s*$', descriptor, re.MULTILINE), descriptor
+          PY
+
       - name: Build plugin
         shell: bash
         run: |

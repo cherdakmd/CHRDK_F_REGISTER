@@ -38,10 +38,13 @@ class RewardBoundaryTest {
         assertFalse(Files.exists(Path.of("fishing/src/main/resources/plugin.yml")));
         assertTrue(Files.isRegularFile(Path.of("fishing/src/main/resources/plugin.yml.in")));
         expected.add("fishing");
-        // Сайт — отдельный Gradle-проект, но также проходит аудит выдач.
-        assertFalse(expected.contains("web"));
-        expected.add("web");
-        assertEquals(expected, modules, "аудит охватывает все игровые модули сборки и прототип рыбалки");
+        // Независимый сайт и прототипы не входят в основной Gradle-комплект,
+        // но их исходники тоже должны проходить тот же аудит.
+        for (String independent : java.util.List.of("web", "random-box", "coin-economy")) {
+            assertFalse(expected.contains(independent), independent + " не должен входить в основной комплект");
+            expected.add(independent);
+        }
+        assertEquals(expected, modules, "аудит охватывает все модули сборки и независимые исходники");
     }
 
     @Test void oldAnnouncementsAndMessagesStopPromisingPaidTime() {

@@ -485,7 +485,9 @@ class PluginUpdateServiceTest {
                 "CHRDK_Disasters публикуется отдельным JAR рядом с общим архивом, а не внутри ZIP");
         assertFalse(PluginUpdateService.MODULES.containsKey("CHRDK_Web"),
                 "экспериментальный сайт распространяется отдельно и не входит в игровой архив");
-        Set<String> standalone = Set.of("CHRDK_VK", "CHRDK_Disasters", "CHRDK_Web");
+        assertFalse(PluginUpdateService.MODULES.containsKey("ChrdkProfileBridge"),
+                "мост профиля имеет независимую версию и распространяется отдельно");
+        Set<String> standalone = Set.of("CHRDK_VK", "CHRDK_Disasters", "CHRDK_Web", "ChrdkProfileBridge");
         Set<String> actual = new HashSet<>();
         List<Path> descriptors = new ArrayList<>();
         descriptors.add(Path.of("src/main/resources/plugin.yml"));

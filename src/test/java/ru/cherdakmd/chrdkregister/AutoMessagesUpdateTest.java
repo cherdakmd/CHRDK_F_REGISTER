@@ -103,6 +103,7 @@ class AutoMessagesUpdateTest {
         // Экспериментальный каталог без игровых функций не рекламируется.
         assertNotNull(addons.remove("CHRDK_CustomItems"));
         assertNotNull(addons.remove("CHRDK_Web"), "экспериментальный сайт не рекламируется игровыми авто-сообщениями");
+        assertNotNull(addons.remove("ChrdkProfileBridge"), "служебный мост профиля не является игровым аддоном");
         assertEquals(addons.keySet(), advertised, "в рассылке представлены игровые аддоны");
         MiniMessage.builder().strict(true).build().deserialize(config.getString("auto-messages.prefix"));
     }
