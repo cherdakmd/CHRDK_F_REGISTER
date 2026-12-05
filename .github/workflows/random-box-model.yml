@@ -20,5 +20,8 @@ jobs:
       - name: Compile and test pure odds model
         run: |
           mkdir -p "$RUNNER_TEMP/random-box"
-          javac -d "$RUNNER_TEMP/random-box" random-box/src/main/java/ru/cherdakmd/chrdkrandombox/BoxOdds.java random-box/src/test/java/ru/cherdakmd/chrdkrandombox/BoxOddsTest.java
+          javac -d "$RUNNER_TEMP/random-box" random-box/src/main/java/ru/cherdakmd/chrdkrandombox/*.java random-box/src/test/java/ru/cherdakmd/chrdkrandombox/*.java
           java -cp "$RUNNER_TEMP/random-box" ru.cherdakmd.chrdkrandombox.BoxOddsTest
+          java -cp "$RUNNER_TEMP/random-box" ru.cherdakmd.chrdkrandombox.RouletteFramesTest
+      - name: Test browser mock logic (no Minecraft server)
+        run: node random-box/preview/test-preview.cjs
