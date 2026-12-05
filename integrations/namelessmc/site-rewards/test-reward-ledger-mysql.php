@@ -24,13 +24,27 @@ function reserved(PDO $db, int $user, string $kind): array {
     return $result;
 }
 $t = 1700000000; setDbTime($db, $t);
+// Currency/schema metadata is checked before an account or claim is created.
+$db->exec("UPDATE nl2_chrdk_sr_metadata SET currency_epoch='diamonds-v0' WHERE id=1");
+denied(fn() => ChrdkSiteRewardLedger::reserve($db, 1, 'registration'));
+$db->exec("UPDATE nl2_chrdk_sr_metadata SET currency_epoch='coins-v1', schema_version=1 WHERE id=1");
+denied(fn() => ChrdkSiteRewardLedger::reserve($db, 1, 'registration'));
+$db->exec('DELETE FROM nl2_chrdk_sr_metadata');
+denied(fn() => ChrdkSiteRewardLedger::reserve($db, 1, 'registration'));
+ledgerCheck((int)$db->query('SELECT COUNT(*) FROM nl2_chrdk_sr_accounts')->fetchColumn() === 0, 'invalid metadata must not create accounts');
+ledgerCheck((int)$db->query('SELECT COUNT(*) FROM nl2_chrdk_sr_claims')->fetchColumn() === 0, 'invalid metadata must not create claims');
+$db->exec("INSERT INTO nl2_chrdk_sr_metadata VALUES (1,2,'coins-v1')");
 denied(fn() => ChrdkSiteRewardLedger::reserve($db, 4, 'daily'));
 denied(fn() => ChrdkSiteRewardLedger::reserve($db, 5, 'daily'));
 $first = reserved($db, 1, 'registration');
-ledgerCheck($first['amount'] === 10000 && $first['artifact'] === null && $first['day'] === 0, 'registration reward');
+ledgerCheck($first['amount'] === 10000 && $first['amount_minor'] === 1000000 && $first['currency_epoch'] === 'coins-v1'
+    && $first['artifact'] === null && $first['day'] === 0, 'registration reward');
+$row = $db->query("SELECT currency_epoch, amount_minor FROM nl2_chrdk_sr_claims WHERE claim_kind='registration'")->fetch(PDO::FETCH_ASSOC);
+ledgerCheck($row['currency_epoch'] === 'coins-v1' && (int)$row['amount_minor'] === 1000000, 'persisted registration currency and hundredths');
 ledgerCheck(ChrdkSiteRewardLedger::reserve($db, 1, 'registration')['status'] === 'already_claimed', 'duplicate registration');
 $day1 = reserved($db, 1, 'daily');
-ledgerCheck($day1['amount'] === 1000 && $day1['day'] === 1 && $day1['artifact'] === 'dyhanie-gor', 'first daily');
+ledgerCheck($day1['amount'] === 1000 && $day1['amount_minor'] === 100000 && $day1['currency_epoch'] === 'coins-v1'
+    && $day1['day'] === 1 && $day1['artifact'] === 'dyhanie-gor', 'first daily');
 ledgerCheck(ChrdkSiteRewardLedger::reserve($db, 1, 'daily')['status'] === 'cooldown', 'same-time double click');
 setDbTime($db, $t + 86399);
 ledgerCheck(ChrdkSiteRewardLedger::reserve($db, 1, 'daily')['wait_seconds'] === 1, 'cooldown boundary');
@@ -48,6 +62,9 @@ for ($i = 0; $i < 30; $i++) {
     $total += $claim['amount']; $ids[] = $claim['claim_id'];
 }
 ledgerCheck($total === 300000 && count(array_unique($ids)) === 30, 'cycle total and unique claims');
+ledgerCheck((int)$db->query("SELECT SUM(amount_minor) FROM nl2_chrdk_sr_claims WHERE site_user_id=2 AND claim_kind='daily'")->fetchColumn() === 30000000, 'cycle total in hundredths of coins');
+ledgerCheck((int)$db->query("SELECT amount_minor FROM nl2_chrdk_sr_claims WHERE site_user_id=2 AND claim_kind='daily' AND day_no=30")->fetchColumn() === 10000000, 'day 30 in hundredths of coins');
+ledgerCheck((int)$db->query("SELECT COUNT(*) FROM nl2_chrdk_sr_claims WHERE currency_epoch <> 'coins-v1'")->fetchColumn() === 0, 'every obligation has coin epoch');
 setDbTime($db, $t + 30 * 86400);
 $cycle2 = reserved($db, 2, 'daily');
 ledgerCheck($cycle2['day'] === 1 && $cycle2['artifact'] === 'dyhanie-gor', 'new cycle artifact');
@@ -59,11 +76,19 @@ $db->exec("UPDATE nl2_users_integrations SET identifier='00112233445566778899aab
 denied(fn() => ChrdkSiteRewardLedger::reserve($db, 3, 'registration'));
 // A failed claim insert rolls back account creation and does not grant an entitlement.
 $db->exec("UPDATE nl2_users_integrations SET identifier='22222233445566778899aabbccddeeff' WHERE user_id=3");
-$db->exec('ALTER TABLE nl2_chrdk_sr_claims ADD CONSTRAINT test_amount CHECK (site_user_id <> 3 OR amount < 10000)');
+$db->exec('ALTER TABLE nl2_chrdk_sr_claims ADD CONSTRAINT test_amount CHECK (site_user_id <> 3 OR amount_minor < 1000000)');
 try { ChrdkSiteRewardLedger::reserve($db, 3, 'registration'); throw new RuntimeException('expected SQL failure'); }
 catch (PDOException $e) {}
 ledgerCheck((int)$db->query('SELECT COUNT(*) FROM nl2_chrdk_sr_accounts WHERE site_user_id=3')->fetchColumn() === 0, 'failed reserve must roll back account');
 $db->exec('ALTER TABLE nl2_chrdk_sr_claims DROP CHECK test_amount');
 ledgerCheck(reserved($db, 3, 'registration')['amount'] === 10000, 'retry after rollback');
+// A missing amount column must roll back the whole reservation, not just its insert.
+$db->exec('ALTER TABLE nl2_chrdk_sr_claims RENAME COLUMN amount_minor TO test_old_amount');
+try { ChrdkSiteRewardLedger::reserve($db, 3, 'daily'); throw new RuntimeException('expected missing-column SQL failure'); }
+catch (PDOException $e) {}
+ledgerCheck((int)$db->query('SELECT last_day FROM nl2_chrdk_sr_accounts WHERE site_user_id=3')->fetchColumn() === 0, 'missing column did not advance day');
+ledgerCheck((int)$db->query("SELECT COUNT(*) FROM nl2_chrdk_sr_claims WHERE site_user_id=3 AND claim_kind='daily'")->fetchColumn() === 0, 'missing column did not reserve');
+$db->exec('DROP TEMPORARY TABLE nl2_chrdk_sr_metadata');
+denied(fn() => ChrdkSiteRewardLedger::reserve($db, 1, 'registration'));
 $db->exec('SET timestamp = 0');
-echo "Site reward ledger: verified binding, atomic reserve, cooldown, cycles, no artifact reset farming, relink and rollback OK\n";
+echo "Site reward ledger: currency epoch, exact coin minor amounts, binding, concurrency prerequisites and rollback OK\n";

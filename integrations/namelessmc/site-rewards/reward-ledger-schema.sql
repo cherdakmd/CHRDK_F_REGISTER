@@ -1,4 +1,12 @@
--- EXPERIMENTAL: disposable test databases only. No production migration yet.
+-- EXPERIMENTAL schema 2: fresh disposable test databases only. No production migration yet.
+-- Claim amounts are hundredths of coins and always carry their currency epoch.
+CREATE TABLE nl2_chrdk_sr_metadata (
+    id TINYINT UNSIGNED NOT NULL PRIMARY KEY,
+    schema_version SMALLINT UNSIGNED NOT NULL,
+    currency_epoch VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    CHECK (id = 1)
+) ENGINE=InnoDB;
+INSERT INTO nl2_chrdk_sr_metadata (id, schema_version, currency_epoch) VALUES (1, 2, 'coins-v1');
 CREATE TABLE nl2_chrdk_sr_accounts (
     site_user_id INT UNSIGNED NOT NULL PRIMARY KEY,
     game_uuid BINARY(16) NOT NULL UNIQUE,
@@ -14,7 +22,8 @@ CREATE TABLE nl2_chrdk_sr_claims (
     claim_kind VARCHAR(16) CHARACTER SET ascii NOT NULL,
     cycle_no INT UNSIGNED NOT NULL,
     day_no TINYINT UNSIGNED NOT NULL,
-    amount BIGINT UNSIGNED NOT NULL,
+    currency_epoch VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    amount_minor BIGINT UNSIGNED NOT NULL,
     artifact_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
     claimed_at BIGINT UNSIGNED NOT NULL,
     KEY owner_claims (site_user_id, claimed_at)

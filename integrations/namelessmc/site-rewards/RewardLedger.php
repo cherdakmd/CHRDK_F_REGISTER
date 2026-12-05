@@ -9,7 +9,11 @@ require_once __DIR__ . '/RewardPolicy.php';
  * enforce CSRF and derive userId from the session, NEVER from request parameters.
  */
 final class ChrdkSiteRewardLedger {
-    /** @return array{status: string, claim_id?: string, amount?: int, day?: int, artifact?: ?string, wait_seconds?: int} */
+    private const SCHEMA_VERSION = 2;
+    public const CURRENCY_EPOCH = 'coins-v1';
+    private const MINOR_PER_COIN = 100;
+
+    /** @return array{status: string, claim_id?: string, amount?: int, amount_minor?: int, currency_epoch?: string, day?: int, artifact?: ?string, wait_seconds?: int} */
     public static function reserve(PDO $pdo, int $userId, string $kind): array {
         if ($pdo->inTransaction() || $userId < 1 || !in_array($kind, ['registration', 'daily'], true)
             || (int) $pdo->getAttribute(PDO::ATTR_ERRMODE) !== PDO::ERRMODE_EXCEPTION) {
@@ -17,6 +21,14 @@ final class ChrdkSiteRewardLedger {
         }
         $pdo->beginTransaction();
         try {
+            // A missing/old/unrecognized journal cannot silently acquire coin
+            // obligations. Shared locking allows concurrent claims while preventing
+            // a metadata change from racing this transaction; it is not a bank check.
+            $meta = $pdo->query('SELECT schema_version, currency_epoch FROM nl2_chrdk_sr_metadata WHERE id = 1 FOR SHARE')->fetchAll(PDO::FETCH_ASSOC);
+            if (count($meta) !== 1 || self::number($meta[0]['schema_version']) !== self::SCHEMA_VERSION
+                || !is_string($meta[0]['currency_epoch']) || $meta[0]['currency_epoch'] !== self::CURRENCY_EPOCH) {
+                throw new RuntimeException('Unsupported reward journal currency or schema');
+            }
             // Serialize requests and protect account existence, then lock the actual
             // binding against concurrent unlink/relink, never a client-supplied UUID.
             $q = $pdo->prepare('SELECT id FROM nl2_users WHERE id = ? FOR UPDATE');
@@ -63,6 +75,12 @@ final class ChrdkSiteRewardLedger {
             $id = random_bytes(16);
             $day = $kind === 'daily' ? $next['day'] : 0;
             $amount = $kind === 'daily' ? $next['amount'] : ChrdkSiteRewardPolicy::REGISTRATION;
+            if (PHP_INT_SIZE < 8 || $amount < 1 || $amount > intdiv(PHP_INT_MAX, self::MINOR_PER_COIN)) {
+                throw new RuntimeException('Reward amount outside exact integer range');
+            }
+            // Policy amounts already mean coins. This converts coins to hundredths,
+            // not legacy diamonds to coins; it does not apply the migration rate.
+            $amountMinor = $amount * self::MINOR_PER_COIN;
             if ($kind === 'daily' && $lastDay === 30) $cycle++;
             $artifact = $kind === 'daily' ? ChrdkSiteRewardPolicy::artifactForDay($day) : null;
             if ($artifact !== null) {
@@ -70,8 +88,8 @@ final class ChrdkSiteRewardLedger {
                 $q->execute([$uuid, $cycle, $day]);
                 if ($q->fetchColumn() !== false) $artifact = null;
             }
-            $q = $pdo->prepare('INSERT INTO nl2_chrdk_sr_claims (claim_id, site_user_id, game_uuid, claim_kind, cycle_no, day_no, amount, artifact_id, claimed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
-            $q->execute([$id, $userId, $uuid, $kind, $cycle, $day, $amount, $artifact, $now]);
+            $q = $pdo->prepare('INSERT INTO nl2_chrdk_sr_claims (claim_id, site_user_id, game_uuid, claim_kind, cycle_no, day_no, currency_epoch, amount_minor, artifact_id, claimed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+            $q->execute([$id, $userId, $uuid, $kind, $cycle, $day, self::CURRENCY_EPOCH, $amountMinor, $artifact, $now]);
             if ($artifact !== null) {
                 $q = $pdo->prepare('INSERT INTO nl2_chrdk_sr_milestones (game_uuid, cycle_no, day_no, claim_id) VALUES (?, ?, ?, ?)');
                 $q->execute([$uuid, $cycle, $day, $id]);
@@ -84,7 +102,8 @@ final class ChrdkSiteRewardLedger {
                 $q->execute([$now, $day, $cycle, $userId]);
             }
             $pdo->commit();
-            return ['status'=>'reserved', 'claim_id'=>bin2hex($id), 'amount'=>$amount, 'day'=>$day, 'artifact'=>$artifact];
+            return ['status'=>'reserved', 'claim_id'=>bin2hex($id), 'amount'=>$amount, 'amount_minor'=>$amountMinor,
+                'currency_epoch'=>self::CURRENCY_EPOCH, 'day'=>$day, 'artifact'=>$artifact];
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) $pdo->rollBack();
             throw $e;

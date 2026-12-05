@@ -41,6 +41,7 @@ try {
         $q->execute([$kind]); raceCheck((int)$q->fetchColumn() === 1, 'duplicate claim rows');
     }
     raceCheck((int)$db->query('SELECT COUNT(*) FROM nl2_chrdk_sr_milestones')->fetchColumn() === 1, 'duplicate milestone');
+    raceCheck((int)$db->query("SELECT COUNT(*) FROM nl2_chrdk_sr_claims WHERE currency_epoch='coins-v1' AND ((claim_kind='registration' AND amount_minor=1000000) OR (claim_kind='daily' AND amount_minor=100000))")->fetchColumn() === 2, 'race currency and amounts');
     echo "Site reward ledger: eight concurrent requests reserve exactly one registration and one daily claim\n";
 } finally {
     if (isset($db) && $db->inTransaction()) $db->rollBack();
