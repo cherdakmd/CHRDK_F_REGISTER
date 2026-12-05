@@ -29,6 +29,8 @@ final class QuestAwardJournal {
         try {
             if(Files.size(file)>32L*1024*1024) throw new IllegalArgumentException("capacity");
             var root=QuestJournalJson.read(file); FinanceNumbers.requireIntegral(root);
+            // This reader only understands untagged legacy diamond amounts.
+            if(root.has("currencyEpoch")) throw new IOException("Unsupported quest currency epoch; source unchanged");
             for(String key:List.of("schema","lineage","imported","registered","awards"))
                 if(!root.has(key)||root.get(key).isJsonNull()) throw new IllegalArgumentException("missing "+key);
             if(!root.get("schema").isJsonPrimitive()||!root.get("schema").getAsJsonPrimitive().isNumber()

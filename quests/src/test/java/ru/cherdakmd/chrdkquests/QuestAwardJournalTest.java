@@ -92,6 +92,35 @@ class QuestAwardJournalTest {
         b.store=new BankStore(dir.resolve("empty"),Logger.getAnonymousLogger());b.store.load();
         assertFalse(QuestFinance.bind(j,b));assertFalse(b.registered(j.lineage()));
     }
+    @Test void taggedCurrencyIsRejectedWithoutRewriting() throws Exception {
+        var journal=new QuestAwardJournal(dir);journal.importLegacy(java.util.Map.of(owner,java.util.Set.of("old_quest")));
+        var path=dir.resolve("quest-money.json");
+        var original=com.google.gson.JsonParser.parseString(Files.readString(path)).getAsJsonObject();
+        for(String epoch:java.util.List.of("\"coins-v1\"","\"diamonds-v0\"","null","true","{}")) {
+            var tagged=original.deepCopy();tagged.add("currencyEpoch",com.google.gson.JsonParser.parseString(epoch));
+            String content=tagged.toString();Files.writeString(path,content);
+            assertThrows(IOException.class,()->new QuestAwardJournal(dir));
+            assertEquals(content,Files.readString(path));
+        }
+        Files.writeString(path,original.toString());assertTrue(new QuestAwardJournal(dir).imported());
+    }
+    @Test void bindRecoversRegistrationAlreadyWrittenByBank() throws Exception {
+        var b=new Bank();var j=load();assertFalse(j.registered());
+        assertTrue(b.register(j.lineage())); // crash before journal registration checkpoint
+        assertTrue(QuestFinance.bind(load(),b));assertTrue(load().registered());
+    }
+    @Test void registeredEmptyAndLegacyOnlyJournalCannotRecreateMissingBankLineage() throws Exception {
+        var b=new Bank();var j=load();assertTrue(QuestFinance.bind(j,b));
+        b.store=new BankStore(dir.resolve("lost-bank"),Logger.getAnonymousLogger());b.store.load();
+        assertFalse(QuestFinance.bind(load(),b));assertFalse(b.registered(j.lineage()));
+        var otherDir=dir.resolve("legacy");var legacy=new QuestAwardJournal(otherDir);
+        legacy.importLegacy(java.util.Map.of(owner,java.util.Set.of("old_quest")));
+        var bank2=new Bank();bank2.store=new BankStore(dir.resolve("second-bank"),Logger.getAnonymousLogger());bank2.store.load();
+        assertTrue(QuestFinance.bind(legacy,bank2));
+        bank2.store=new BankStore(dir.resolve("lost-bank-2"),Logger.getAnonymousLogger());bank2.store.load();
+        assertFalse(QuestFinance.bind(new QuestAwardJournal(otherDir),bank2));
+        assertFalse(bank2.registered(legacy.lineage()));
+    }
     @Test void corruptedOrDuplicateFieldsQuarantineWithoutOverwriting() throws Exception {
         String bad="{\"schema\":1,\"schema\":1}";Files.writeString(dir.resolve("quest-money.json"),bad);
         assertThrows(IOException.class,()->load());assertEquals(bad,Files.readString(dir.resolve("quest-money.json")));

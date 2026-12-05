@@ -13,6 +13,9 @@ final class QuestFinance {
     static boolean bind(QuestAwardJournal journal,Bank bank) throws IOException {
         if(!journal.healthy()||!journal.imported()||!bank.available())return false;
         if(bank.registered(journal.lineage())) {journal.markRegistered();return true;}
+        // A previously registered journal must not recreate a missing bank lineage,
+        // even when its current awards are empty or only contain zero markers.
+        if(journal.registered())return false;
         if(journal.snapshot().values().stream().flatMap(rows->rows.values().stream()).anyMatch(a->a.minor()!=0||!a.ready()))return false;
         if(!bank.register(journal.lineage()))return false;
         journal.markRegistered();return true;

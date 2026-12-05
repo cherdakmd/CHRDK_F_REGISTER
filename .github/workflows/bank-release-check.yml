@@ -2,7 +2,7 @@ name: Bank durability release checks
 on:
   push:
     branches: ['arena/**']
-    paths: ['src/**', 'daily-rewards/src/**', 'build.gradle', 'gradle.properties', 'settings.gradle', '.github/workflows/bank-release-check.yml']
+    paths: ['src/**', 'daily-rewards/src/**', 'quests/src/**', 'build.gradle', 'gradle.properties', 'settings.gradle', '.github/workflows/bank-release-check.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -59,13 +59,28 @@ jobs:
                   raise SystemExit(f'Invalid or empty result: {name}')
               print(f'{name}: {root.get("tests")} passed')
           PY
+      - name: Run quest journal and recovery tests
+        run: |
+          ./gradlew --no-daemon --no-configuration-cache -Pchrdk.papiJar=build/dependencies/PlaceholderAPI-2.12.3.jar :quests:test \
+            --tests 'ru.cherdakmd.chrdkquests.QuestAwardJournalTest'
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          root=ET.parse('quests/build/test-results/test/TEST-ru.cherdakmd.chrdkquests.QuestAwardJournalTest.xml').getroot()
+          if int(root.get('tests','0')) < 1 or any(int(root.get(k,'0')) for k in ('failures','errors','skipped')):
+              raise SystemExit('Quest journal tests failed or skipped')
+          found={case.get('name','').removesuffix('()') for case in root.findall('testcase')}
+          required={'taggedCurrencyIsRejectedWithoutRewriting','registeredEmptyAndLegacyOnlyJournalCannotRecreateMissingBankLineage','bindRecoversRegistrationAlreadyWrittenByBank','gatherRequiresProofBeforePublishingMoneyAndReplaysAfterRestart'}
+          if not required.issubset(found): raise SystemExit(f'Missing tests: {sorted(required-found)}')
+          print(f'QuestAwardJournalTest: {root.get("tests")} passed')
+          PY
       - name: Surface failures
         if: failure()
         run: |
           python3 - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET
-          reports = list(Path('build/test-results/test').glob('TEST-*.xml')) + list(Path('daily-rewards/build/test-results/test').glob('TEST-*.xml'))
+          reports = (list(Path('build/test-results/test').glob('TEST-*.xml')) + list(Path('daily-rewards/build/test-results/test').glob('TEST-*.xml'))
+                     + list(Path('quests/build/test-results/test').glob('TEST-*.xml')))
           for p in reports:
               for case in ET.parse(p).getroot().findall('testcase'):
                   for failure in case.findall('failure')+case.findall('error'):
