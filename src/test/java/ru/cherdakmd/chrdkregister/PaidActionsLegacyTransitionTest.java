@@ -108,6 +108,22 @@ class PaidActionsLegacyTransitionTest {
         assertEquals(beforeSource, Files.readString(dir.resolve("paid-actions.json"))); assertEquals(beforeBank, Files.readString(bank.file()));
     }
 
+    @Test void pristineUnregisteredSourceCanRegisterAndUpgrade() throws Exception {
+        var initial=new PaidActionStore(dir); Path file=dir.resolve("paid-actions.json");
+        var json=JsonParser.parseString(Files.readString(file)).getAsJsonObject(); json.addProperty("schema",1); Files.writeString(file,json.toString());
+        new ChargeJournal(dir,source,initial.lineage()); var bank=bank();
+        var payments=open(api(bank,true));
+        assertFalse(payments.paused()); assertTrue(payments.store().minor()); assertTrue(payments.store().registered());
+        assertTrue(bank.incomeSourceAvailable(source,initial.lineage())); assertTrue(bank.incomeSourceReceipts(source,initial.lineage()).isEmpty());
+    }
+
+    @Test void missingBankRegistrationWithObligationsDoesNotCreateSource() throws Exception {
+        var legacy=legacyWithRefund(); var bank=bank(); String before=Files.readString(dir.resolve("paid-actions.json"));
+        var payments=open(api(bank,true)); assertTrue(payments.paused()); assertFalse(payments.store().minor());
+        assertFalse(bank.incomeSourceAvailable(source,legacy.lineage())); assertEquals(before,Files.readString(dir.resolve("paid-actions.json")));
+        assertEquals(0,bank.balanceMinor(owner));
+    }
+
     @Test void unresolvedChargeBlocksUpgradeAndRefund() throws Exception {
         var legacy=legacyWithRefund(); var bank=bank(); assertTrue(bank.registerIncomeSource(source,legacy.lineage()));
         var journal=new ChargeJournal(dir,source,legacy.lineage());

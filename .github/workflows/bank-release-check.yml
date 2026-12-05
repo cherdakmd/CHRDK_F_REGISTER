@@ -53,6 +53,8 @@ jobs:
                             'readyIsConvertedBeforeRefundButExecutingRemainsUnresolved',
                             'existingLegacyReceiptPausesWithoutRewritingOrRecrediting',
                             'unavailableReceiptSnapshotAndBankCannotBecomeAnEmptyHistory',
+                            'pristineUnregisteredSourceCanRegisterAndUpgrade',
+                            'missingBankRegistrationWithObligationsDoesNotCreateSource',
                             'unresolvedChargeBlocksUpgradeAndRefund',
                             'mismatchedBankChargeCursorBlocksUpgrade',
                             'otherOwnersReceiptAlsoBlocksUpgrade',
