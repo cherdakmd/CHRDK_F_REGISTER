@@ -3,7 +3,8 @@ declare(strict_types=1);
 
 /**
  * Pure policy prototype. NOT wired to a site, database, or game server.
- * Amounts are whole /bal units; no side effects or durable state live here.
+ * Amounts are whole coins after the planned economy migration; no side effects.
+ * Do not use against the current diamond-denominated production bank.
  */
 final class ChrdkSiteRewardPolicy {
     public const REGISTRATION = 10000;

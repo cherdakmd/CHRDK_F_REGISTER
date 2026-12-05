@@ -15,11 +15,11 @@
 <div class="pointer" aria-hidden="true">▼</div><div class="reel" id="reel" aria-label="Лента демонстрационных предметов"></div><div class="pointer bottom" aria-hidden="true">▲</div>
 <div class="info"><div class="stat"><span>Демо-открытия</span><strong id="count">0</strong></div><div class="stat"><span>Шанс проклятия</span><strong class="purple" id="chance">55%</strong></div><div class="stat"><span>Ключ</span><strong class="gold">✦ Демо</strong></div></div>
 <div class="buttons"><button class="open" id="open" type="button">✦ ОТКРЫТЬ БОКС ✦</button></div><p class="result" id="result" aria-live="polite"></p>
-<div class="hints"><b>Возможные находки:</b> артефакты, алмазы в /bal, опыт навыков, предметы и проклятия. Значки на ленте — оформление; состав наград ещё не утверждён.</div>
+<div class="hints"><b>Возможные находки:</b> артефакты, монеты в /bal, опыт навыков, предметы и проклятия. Значки на ленте — оформление; состав наград ещё не утверждён.</div>
 </section><p class="foot">В настоящей игре это будет инвентарное меню Minecraft. Выигрыш фиксируется до запуска анимации; данный макет ничего не сохраняет и не выдаёт.</p>
 </main><script>
 'use strict';
-const prizes=[{icon:'💎',name:'Алмазы',kind:'prize'},{icon:'✨',name:'Артефакт',kind:'prize'},{icon:'📘',name:'Опыт навыка',kind:'prize'},{icon:'🎁',name:'Предмет',kind:'prize'}];
+const prizes=[{icon:'🪙',name:'Монеты',kind:'prize'},{icon:'✨',name:'Артефакт',kind:'prize'},{icon:'📘',name:'Опыт навыка',kind:'prize'},{icon:'🎁',name:'Предмет',kind:'prize'}];
 const curses=[{icon:'🕸️',name:'Проклятие',kind:'curse'},{icon:'🌀',name:'Сюрприз',kind:'curse'}];
 const all=[...prizes,...curses]; const reel=document.querySelector('#reel'), button=document.querySelector('#open'), result=document.querySelector('#result'); let opens=0;
 function paint(items){reel.replaceChildren(...items.map(item=>{const slot=document.createElement('div'),icon=document.createElement('span'),name=document.createElement('span');slot.className='slot';icon.className='emoji';name.className='item';icon.textContent=item.icon;name.textContent=item.name;slot.append(icon,name);return slot}));}

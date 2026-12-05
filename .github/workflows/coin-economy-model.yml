@@ -1,0 +1,24 @@
+name: Coin economy migration arithmetic draft
+on:
+  push:
+    branches: [main, 'arena/**']
+    paths: ['coin-economy/**', '.github/workflows/coin-economy-model.yml']
+  pull_request:
+    paths: ['coin-economy/**', '.github/workflows/coin-economy-model.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Compile and test read-only arithmetic model
+        run: |
+          mkdir -p "$RUNNER_TEMP/coin-model"
+          javac -d "$RUNNER_TEMP/coin-model" coin-economy/src/main/java/ru/cherdakmd/coinmigration/*.java coin-economy/src/test/java/ru/cherdakmd/coinmigration/*.java
+          java -cp "$RUNNER_TEMP/coin-model" ru.cherdakmd.coinmigration.BalancePreviewTest
