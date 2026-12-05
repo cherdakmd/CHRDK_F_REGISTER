@@ -68,6 +68,39 @@ public final class BoxJournalTest {
                 pool.shutdownNow(); pool.awaitTermination(5,TimeUnit.SECONDS);
                 for (var store:stores) store.close();
             }
+            UUID sharedOwner=UUID.randomUUID(), sharedRequest=UUID.randomUUID();
+            try (var store = new BoxJournal(path,lineage,false)) { store.grant("manual","same-request",sharedOwner,1); }
+            var sameStores = new ArrayList<BoxJournal>();
+            for (int i=0;i<8;i++) sameStores.add(new BoxJournal(path,lineage,false));
+            var samePool=Executors.newFixedThreadPool(8); var sameStart=new CountDownLatch(1);
+            var sameResults=new ArrayList<Future<BoxJournal.Opening>>(); var sameDraws=new AtomicInteger();
+            try {
+                for (var store:sameStores) sameResults.add(samePool.submit(() -> {
+                    sameStart.await();
+                    return store.open(sharedRequest,sharedOwner,BoxOdds.DEFAULT_CURVE,n -> {
+                        sameDraws.incrementAndGet(); return new BoxJournal.Reward("fixed","one");
+                    });
+                }));
+                sameStart.countDown(); var expected=sameResults.get(0).get(15,TimeUnit.SECONDS);
+                for (var result:sameResults) check(result.get(15,TimeUnit.SECONDS).equals(expected),"same request returns same outcome");
+                check(sameDraws.get()==1 && sameStores.get(0).balance(sharedOwner).openings()==1,"one draw for repeated request");
+            } finally {
+                samePool.shutdownNow(); samePool.awaitTermination(5,TimeUnit.SECONDS);
+                for (var store:sameStores) store.close();
+            }
+            UUID crashOwner=UUID.randomUUID(), crashRequest=UUID.randomUUID();
+            String javaExe=java.nio.file.Path.of(System.getProperty("java.home"),"bin","java").toString();
+            var process=new ProcessBuilder(javaExe,"-cp",System.getProperty("java.class.path"),
+                    BoxJournalCrashWorker.class.getName(),path.toString(),crashOwner.toString(),crashRequest.toString())
+                    .inheritIO().start();
+            boolean finished=process.waitFor(15,TimeUnit.SECONDS);
+            if (!finished) { process.destroyForcibly(); process.waitFor(); }
+            check(finished,"crash worker timed out");
+            check(process.exitValue()==77,"crash injection failed");
+            try (var store = new BoxJournal(path,lineage,false)) {
+                check(store.balance(crashOwner).keys()==0 && store.balance(crashOwner).openings()==0,"uncommitted rows rolled back");
+                check(store.opening(crashRequest)==null,"uncommitted result rolled back");
+            }
             UUID secondOwner=UUID.randomUUID(), first=UUID.randomUUID(), second=UUID.randomUUID();
             try (var store = new BoxJournal(path,lineage,false)) {
                 store.grant("manual","two",secondOwner,2);
