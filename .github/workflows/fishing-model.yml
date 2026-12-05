@@ -70,6 +70,13 @@ jobs:
           required = {'unknownOrCoinCurrencyNeverReadsOrPaysEitherSaleSource', 'missingCapabilityAndServiceReplacementFailClosed', 'legacyCurrencyReadsAndCreditsWhenSourceIsRegistered', 'currencyChangeAfterReceiptLookupCannotStartCreditOrConfirmOldReceipt', 'setupRejectsCurrencyBeforeSaleFilesOrRegistration'}
           if not required.issubset(names): raise SystemExit(f'Missing tests: {sorted(required - names)}')
           print(f'Sale currency guard: {root.get("tests")} passed')
+          root = ET.parse(Path('fishing/build/test-results/test/TEST-ru.cherdakmd.chrdkfishing.bukkit.CoreRodBankCurrencyTest.xml')).getroot()
+          if int(root.get('tests', '0')) < 6 or any(int(root.get(k, '0')) for k in ('failures', 'errors', 'skipped')):
+              raise SystemExit('Rod and bait currency guard tests missing, failed or skipped')
+          names = {c.get('name', '').split('(')[0] for c in root.findall('testcase')}
+          required = {'unknownCurrencyBlocksAllFourSourcesAndBankOperations', 'legacyCoreWithoutCapabilityOrReplacementFailsClosed', 'diamondBankUsesExpectedSourceChargeAndAmount', 'changedCurrencyCannotConfirmStatusOrBeginDebit', 'setupRejectsBeforeWritingEitherJournalOrRegisteringSource', 'pendingRodIsNotDebitedOrDeliveredWhenEpochChanges'}
+          if not required.issubset(names): raise SystemExit(f'Missing tests: {sorted(required - names)}')
+          print(f'Rod and bait currency guard: {root.get("tests")} passed')
           PY
       - name: Verify experimental JAR contents
         shell: bash
@@ -92,7 +99,9 @@ jobs:
               if missing := required - names:
                   raise SystemExit(f'Missing JAR entries: {sorted(missing)}')
               forbidden = [name for name in names if name.startswith(('ru/cherdakmd/chrdkskills/', 'org/slf4j/'))
-                           or name == 'ru/cherdakmd/chrdkregister/api/BankCurrencyEpochProvider.class']
+                           or name in {'ru/cherdakmd/chrdkregister/api/BankCurrencyEpochProvider.class',
+                                       'ru/cherdakmd/chrdkregister/api/BankCharge.class',
+                                       'ru/cherdakmd/chrdkregister/api/AuctionPayment.class'}]
               if forbidden:
                   raise SystemExit(f'Unexpected shaded API classes: {forbidden[:10]}')
               descriptor = jar.read('plugin.yml').decode('utf-8')

@@ -24,6 +24,8 @@ final class RodUpgradeSetup {
         if (service == null || !provider.isInstance(service)
                 || !Boolean.TRUE.equals(api.getMethod("personalBankAvailable").invoke(service)))
             throw new IOException("Core bank/lineage service unavailable");
+        if (!CoreSaleBank.legacyCurrencyAvailable(services, api, service))
+            throw new IOException("rod upgrades require verified legacy diamond bank");
         // Resolve required capabilities before creating any persistent source state.
         var bank = new CoreRodBank(services, api, coreLoader, generation.rodSource());
         Class<?> nativeCodec = Class.forName("ru.cherdakmd.chrdkregister.api.ChargeInventory", true, coreLoader);
@@ -62,8 +64,11 @@ final class RodUpgradeSetup {
         }
         RodUpgradeJournal journal = new RodUpgradeJournal(database, lineage, key, fresh);
         try {
-            if (fresh && !Boolean.TRUE.equals(api.getMethod("registerIncomeSource", String.class, UUID.class)
-                    .invoke(service, generation.rodSource(), lineage))) throw new IOException("rod source registration failed");
+            if (fresh) {
+                if (!bank.legacyCurrencyAvailable(service)) throw new IOException("rod bank currency changed before registration");
+                if (!Boolean.TRUE.equals(api.getMethod("registerIncomeSource", String.class, UUID.class)
+                        .invoke(service, generation.rodSource(), lineage))) throw new IOException("rod source registration failed");
+            }
             if (bank.cursor(lineage) < 0) throw new IOException("rod bank unavailable");
             return new RodUpgradeEngine(journal, bank, codec, key, authenticated, coreLoader);
         } catch (Exception | LinkageError error) {

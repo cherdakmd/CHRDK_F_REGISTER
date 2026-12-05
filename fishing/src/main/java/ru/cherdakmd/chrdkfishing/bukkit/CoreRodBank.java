@@ -52,34 +52,49 @@ final class CoreRodBank implements RodUpgradeJournal.Bank {
         return constructor.newInstance(source, charge.lineage(), charge.sequence(), charge.transaction(), charge.owner(),
                 charge.minor(), charge.minor(), 0L, 0L, inv, state, true, RATE_BPS);
     }
-    boolean supportsSnapshotCharge() {
+    /** This gate reports the running bank mode, not its data origin or restore history. */
+    boolean legacyCurrencyAvailable(Object expected) throws ReflectiveOperationException {
+        return CoreSaleBank.legacyCurrencyAvailable(services, api, expected);
+    }
+    private Object legacyService() throws ReflectiveOperationException {
         Object service = services.load(api);
+        return legacyCurrencyAvailable(service) ? service : null;
+    }
+    boolean supportsSnapshotCharge() throws ReflectiveOperationException {
+        Object service = legacyService();
         return service != null && snapshotProvider != null && snapshotProvider.isInstance(service);
     }
     long spendable(UUID owner) throws Exception {
-        Object service = services.load(api);
-        return service == null ? -1 : (long) balance.invoke(service, owner);
+        Object service = legacyService();
+        if (service == null) return -1;
+        long result = (long) balance.invoke(service, owner);
+        return legacyCurrencyAvailable(service) ? result : -1;
     }
     @Override public long cursor(UUID lineage) throws Exception {
-        Object service = services.load(api);
-        return service == null ? -1 : (long) sequence.invoke(service, source, lineage);
+        Object service = legacyService();
+        if (service == null) return -1;
+        long result = (long) sequence.invoke(service, source, lineage);
+        return legacyCurrencyAvailable(service) ? result : -1;
     }
     @Override public RodUpgradeJournal.Status status(RodUpgradeJournal.Charge charge) throws Exception {
-        Object service = services.load(api);
+        Object service = legacyService();
         if (service == null) return RodUpgradeJournal.Status.UNAVAILABLE;
         Object value = status.invoke(service, payment(charge));
-        if (!(value instanceof Enum<?> result)) return RodUpgradeJournal.Status.UNAVAILABLE;
+        if (!legacyCurrencyAvailable(service) || !(value instanceof Enum<?> result)) return RodUpgradeJournal.Status.UNAVAILABLE;
         try { return RodUpgradeJournal.Status.valueOf(result.name()); }
         catch (IllegalArgumentException invalid) { return RodUpgradeJournal.Status.CONFLICT; }
     }
     @Override public void charge(RodUpgradeJournal.Charge charge) throws Exception {
-        Object service = services.load(api); Player player = Bukkit.getPlayer(charge.owner());
-        if (service == null || player == null) return;
+        Object service = legacyService();
+        if (service == null) return;
+        Player player = Bukkit.getPlayer(charge.owner());
+        if (player == null) return;
+        Object intent = payment(charge);
         if (snapshotProvider != null && snapshotProvider.isInstance(service)) {
-            snapshotCommit.invoke(service, player, payment(charge), charge.before());
+            if (legacyCurrencyAvailable(service)) snapshotCommit.invoke(service, player, intent, charge.before());
         } else {
             ItemStack[] expected = (ItemStack[]) decode.invoke(null, charge.before());
-            commit.invoke(service, player, payment(charge), expected);
+            if (legacyCurrencyAvailable(service)) commit.invoke(service, player, intent, expected);
         }
     }
 }
