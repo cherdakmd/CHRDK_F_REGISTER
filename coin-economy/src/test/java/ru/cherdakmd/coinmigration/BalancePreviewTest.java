@@ -20,7 +20,8 @@ public final class BalancePreviewTest {
         invalid(() -> new OldAccount(a,1,-1));
         invalid(() -> new OldAccount(a,0,100));
         invalid(() -> new OldAccount(a,-1,0));
-        invalid(() -> new OldAccount(a,OLD_MAX_DIAMONDS,1));
+        invalid(() -> new OldAccount(a,OLD_MAX_DIAMONDS + 1,0));
+        check(convert(new OldAccount(a,OLD_MAX_DIAMONDS,99),Long.MAX_VALUE)==10_000_000_009_900L,"legacy accepted balance fractional edge");
         invalid(() -> convert(new OldAccount(a,0,0),-1));
         var report=preview(List.of(new OldAccount(a,12,34),new OldAccount(b,0,1)),targetLimit);
         check(report.totalCoinsInHundredths()==123_500 && report.coinsInHundredths().get(a)==123_400,"aggregate");

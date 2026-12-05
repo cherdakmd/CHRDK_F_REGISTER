@@ -15,8 +15,7 @@ public final class BalancePreview {
     public record OldAccount(UUID owner, long wholeDiamonds, int hundredths) {
         public OldAccount {
             Objects.requireNonNull(owner);
-            if (wholeDiamonds < 0 || wholeDiamonds > OLD_MAX_DIAMONDS || hundredths < 0 || hundredths > 99
-                    || (wholeDiamonds == OLD_MAX_DIAMONDS && hundredths != 0))
+            if (wholeDiamonds < 0 || wholeDiamonds > OLD_MAX_DIAMONDS || hundredths < 0 || hundredths > 99)
                 throw new IllegalArgumentException("invalid legacy balance");
         }
     }

@@ -22,3 +22,5 @@ jobs:
           mkdir -p "$RUNNER_TEMP/coin-model"
           javac -d "$RUNNER_TEMP/coin-model" coin-economy/src/main/java/ru/cherdakmd/coinmigration/*.java coin-economy/src/test/java/ru/cherdakmd/coinmigration/*.java
           java -cp "$RUNNER_TEMP/coin-model" ru.cherdakmd.coinmigration.BalancePreviewTest
+      - name: Test limited offline balance census
+        run: python3 -m unittest discover -s coin-economy -p 'test_*.py' -v

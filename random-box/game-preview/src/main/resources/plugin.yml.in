@@ -1,0 +1,14 @@
+name: CHRDK_RandomBoxPreview
+version: '${version}'
+main: ru.cherdakmd.chrdkrandombox.preview.BoxPreviewPlugin
+api-version: '26.3'
+description: 'Только демонстрация меню на тестовом сервере: ключи и награды не выдаются.'
+commands:
+  boxpreview:
+    description: 'Только тестовый просмотр анимации рандом-бокса'
+    usage: '/boxpreview'
+    permission: chrdkboxpreview.use
+permissions:
+  chrdkboxpreview.use:
+    description: 'Просмотр демонстрации рандом-бокса'
+    default: op

@@ -1,0 +1,39 @@
+name: Random box isolated game preview
+on:
+  push:
+    branches: [main, 'arena/**']
+    paths: ['random-box/**', '.github/workflows/random-box-game-preview.yml', 'gradle/**', 'gradlew']
+  pull_request:
+    paths: ['random-box/**', '.github/workflows/random-box-game-preview.yml', 'gradle/**', 'gradlew']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build isolated preview JAR (not production)
+        run: ./gradlew -p random-box/game-preview clean jar
+      - name: Check descriptor and JAR isolation
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          jars = list(Path('random-box/game-preview/build/libs').glob('*.jar'))
+          assert len(jars) == 1, jars
+          with ZipFile(jars[0]) as jar:
+              names = set(jar.namelist())
+              assert 'plugin.yml' in names
+              assert 'ru/cherdakmd/chrdkrandombox/preview/BoxPreviewPlugin.class' in names
+              assert 'ru/cherdakmd/chrdkrandombox/RouletteFrames.class' in names
+              assert not any('BoxJournal' in n or 'BoxEngine' in n for n in names)
+              text = jar.read('plugin.yml').decode()
+              assert 'CHRDK_RandomBoxPreview' in text and 'boxpreview:' in text
+              assert '0.0.0-dev' in text
+          PY
