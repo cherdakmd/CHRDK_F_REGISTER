@@ -662,7 +662,13 @@ capability: вместо угадывания валюты Fishing может н
 
 Добавлены изолированные тесты отсутствия capability, null/coins/future валюты,
 предварительного отказа без файлов и остановки восстановления при смене эпохи
-после потерянного подтверждения. Тестовый интерфейс не входит в JAR; workflow
-проверяет запуск тестов и отсутствие его в артефакте. `git diff --check` прошёл;
-локальный Gradle недоступен, CI ожидается. Никакая миграция или установка на
-рабочий сервер не выполнялась.
+после потерянного подтверждения и замены сервиса. Тестовый интерфейс не входит
+в JAR; workflow проверяет запуск тестов и отсутствие его в артефакте.
+`git diff --check` прошёл; локальный Gradle недоступен. На commit `aea52f35`
+[Fishing CI](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47576799271)
+и [модель монет](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47576799268)
+прошли. [Combined rehearsal](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47576799267)
+прошла на одноразовом синтетическом сервере; это не релиз. Игровой job
+[Build](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47576799266)
+прошёл, общий workflow failed на отложенной wiki. Никакая миграция или установка
+на рабочий сервер не выполнялась.
