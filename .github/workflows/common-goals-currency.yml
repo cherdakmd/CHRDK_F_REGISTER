@@ -25,6 +25,7 @@ jobs:
           set -o pipefail
           ./gradlew --no-daemon --no-configuration-cache -Pchrdk.papiJar=build/dependencies/PlaceholderAPI-2.12.3.jar :common-goals:test \
             --tests 'ru.cherdakmd.chrdkgoals.GoalsCurrencySafetyTest' \
+            --tests 'ru.cherdakmd.chrdkgoals.GoalsStartupLockTest' \
             --tests 'ru.cherdakmd.chrdkgoals.ChargeSourceTest' \
             --tests 'ru.cherdakmd.chrdkgoals.GoalBankTest' \
             --tests 'ru.cherdakmd.chrdkgoals.GoalRegistrationTest' \
@@ -44,8 +45,13 @@ jobs:
                   'changingCurrencyWhileResolvingRewardOwnerCannotCreditBank',
                   'changedCurrencyAfterCommitLeavesIntentAndNeverCommitsTwice',
                   'explicitlyTaggedGoalFilesAreNotLoadedOrOverwritten'},
+              'GoalsStartupLockTest': {'corruptedSourcePreservesFilesAndInstallsAuthOnlyLock',
+                  'unreadableWalDoesNotOverwriteSourceAndBlocksPlayers',
+                  'configurationFailureBeforeFinanceInitializationAlsoInstallsLock', 'normalStartupDoesNotInstallFailureLock',
+                  'failurePathExitsBeforeNormalListenersAndTasks'},
               'ChargeSourceTest': {'previewIsNotPublishedAndCommittedBankRecoveryWorksOfflineAfterRestart'},
-              'GoalBankTest': {'legacyPendingBecomesImmutableTotalAndCannotBePhysicallyClaimed'},
+              'GoalBankTest': {'legacyPendingBecomesImmutableTotalAndCannotBePhysicallyClaimed',
+                  'runtimeFailureAfterReplaceQuarantinesAndDoesNotOverwriteDisk'},
               'GoalRegistrationTest': {'chargeHistoryOrPendingPreventsAutomaticRegistration'},
           }.items():
               report=Path(f'common-goals/build/test-results/test/TEST-ru.cherdakmd.chrdkgoals.{name}.xml')

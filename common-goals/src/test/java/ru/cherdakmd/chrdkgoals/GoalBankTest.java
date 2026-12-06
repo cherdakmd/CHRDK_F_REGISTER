@@ -39,6 +39,16 @@ class GoalBankTest {
         assertThrows(java.io.IOException.class,()->s.progressAndRewards("hostile-slay","Alex",1,0));
         assertFalse(s.healthy()); assertEquals(0,source().entitlementOf("Alex")); assertFalse(source().goal("hostile-slay").orElseThrow().done);
     }
+    @Test void runtimeFailureAfterReplaceQuarantinesAndDoesNotOverwriteDisk() throws Exception {
+        var original=source();original.enableBank();original.addPendingReward("alex",5);original.saveStrict();
+        var uncertain=new GoalStore(dir,Logger.getAnonymousLogger(),()->{throw new IllegalStateException("after replace");});
+        uncertain.load();uncertain.addPendingReward("alex",7);
+        assertThrows(IllegalStateException.class,uncertain::saveStrict);assertFalse(uncertain.healthy());
+        String disk=Files.readString(dir.resolve("goals-data.json"));
+        assertEquals(12,source().entitlementOf("alex"));
+        uncertain.save();assertThrows(IllegalStateException.class,uncertain::saveStrict);
+        assertEquals(disk,Files.readString(dir.resolve("goals-data.json")));
+    }
     @Test void markerAndSourceIdentityAreRequiredAfterUpgrade() throws Exception {
         var s=source(); s.enableBank(); String original=Files.readString(dir.resolve("goals-data.json"));
         for (String field:List.of("incomeId","bankRegistered")) {

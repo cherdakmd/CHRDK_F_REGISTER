@@ -70,10 +70,10 @@ public final class GoalStore implements ru.cherdakmd.chrdkregister.api.ChargeInv
             Files.writeString(temp, JSON.toJson(next), StandardCharsets.UTF_8);
             try (FileChannel channel = FileChannel.open(temp, StandardOpenOption.WRITE)) { channel.force(true); }
             Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        checkpoint.afterReplace();
+            checkpoint.afterReplace();
             try (FileChannel directory = FileChannel.open(file.getParent(), StandardOpenOption.READ)) { directory.force(true); }
             data = next; dirty = false;
-        } catch (IOException error) { healthy = false; throw error; }
+        } catch (IOException | RuntimeException error) { healthy = false; throw error; }
     }
     private Data copy() { return JSON.fromJson(JSON.toJson(data), Data.class); }
     public synchronized void enableBank() throws IOException {

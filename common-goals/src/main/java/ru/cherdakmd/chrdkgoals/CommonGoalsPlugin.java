@@ -35,21 +35,15 @@ public final class CommonGoalsPlugin extends JavaPlugin implements Listener {
 
     @Override
     public void onEnable() {
-        saveDefaultConfig();
-        ConfigUpgrader.apply(this);
-        reloadGoalsConfig();
         try {
-            if (coreApi == null || ChrdkRegisterApi.class.getField("API_VERSION").getInt(null) < 38)
-                throw new IllegalStateException("Нужен Core API 38+");
-            this.store = new GoalStore(getDataFolder().toPath(), getLogger());
-            store.load();
-            if (!store.healthy()) throw new IllegalStateException("Источник целей повреждён");
-            this.service = new GoalsService(this);
-            service.startPayments();
+            saveDefaultConfig();
+            ConfigUpgrader.apply(this);
+            reloadGoalsConfig();
         } catch (Exception | LinkageError error) {
-            getLogger().log(java.util.logging.Level.SEVERE, "Цели остановлены без сброса данных", error);
-            Bukkit.getPluginManager().disablePlugin(this); return;
+            stopForFinanceUncertainty(error);
+            return;
         }
+        if (!initializeFinance()) return;
 
         Bukkit.getPluginManager().registerEvents(new GoalListeners(this), this);
         Bukkit.getPluginManager().registerEvents(this, this);
@@ -72,6 +66,31 @@ public final class CommonGoalsPlugin extends JavaPlugin implements Listener {
                 () -> store.saveAsync(this), SAVE_INTERVAL_TICKS, SAVE_INTERVAL_TICKS);
         getLogger().info("CHRDK_CommonGoals включён: волна целей до "
                 + new java.util.Date(store.rotationEndsAt()) + ", активных: " + store.goals().size());
+    }
+
+    /** On startup failure keep only an auth lock; do not start goals, payments or tasks. */
+    boolean initializeFinance() {
+        try {
+            if (coreApi == null || ChrdkRegisterApi.class.getField("API_VERSION").getInt(null) < 38)
+                throw new IllegalStateException("Нужен Core API 38+");
+            this.store = new GoalStore(getDataFolder().toPath(), getLogger());
+            store.load();
+            if (!store.healthy()) throw new IllegalStateException("Источник целей повреждён");
+            this.service = new GoalsService(this);
+            service.startPayments();
+            return true;
+        } catch (Exception | LinkageError error) {
+            stopForFinanceUncertainty(error);
+            return false;
+        }
+    }
+
+    private void stopForFinanceUncertainty(Throwable error) {
+        getLogger().log(java.util.logging.Level.SEVERE,
+                "Общие цели остановлены без сброса финансовых данных; вход приостановлен до сверки журнала", error);
+        var financeLock = new GoalFinanceLock();
+        Bukkit.getPluginManager().registerEvents(financeLock, this);
+        financeLock.lockOnline();
     }
 
     @Override
