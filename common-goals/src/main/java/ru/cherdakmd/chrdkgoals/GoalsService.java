@@ -27,11 +27,17 @@ public final class GoalsService {
         startAttempted = true;
         var core=currency.current();
         if (core != null) {
-            plugin.store().enableBank();
+            var folder=plugin.getDataFolder().toPath();
+            var recorded=ChargeJournal.recordedLineage(folder);
             if (currency.matches(core)) {
-                charges = new ChargeJournal(plugin.getDataFolder().toPath(), "common-goals", plugin.store().incomeId());
-                if (charges.pending() != null && !ChargeInventory.valid(charges.pending())) throw new java.io.IOException("Неверный план взноса целей");
-                startupDeferred = !currency.matches(core);
+                if (recorded!=null && !recorded.equals(plugin.store().incomeId()))
+                    throw new java.io.IOException("Журнал целей не совпадает с источником; данные не сброшены");
+                plugin.store().enableBank();
+                if (currency.matches(core)) {
+                    charges = new ChargeJournal(folder, "common-goals", plugin.store().incomeId());
+                    if (charges.pending() != null && !ChargeInventory.valid(charges.pending())) throw new java.io.IOException("Неверный план взноса целей");
+                    startupDeferred = !currency.matches(core);
+                }
             }
         }
         plugin.store().bindFinance(this::paymentsBusy);

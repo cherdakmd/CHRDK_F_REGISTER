@@ -37,6 +37,7 @@ jobs:
           for name, required in {
               'GoalsCurrencySafetyTest': {'unknownStartupNeverCreatesFilesOrSilentlyResumesAndLocksPlayers',
                   'unknownStartupDoesNotTouchExistingSourceOrPendingWal',
+                  'orphanOrUnreadableJournalNeverCreatesOrReidentifiesSource',
                   'changedCurrencyDuringStatusPreservesPendingThenLegacyRecoveryCompletes',
                   'replacedCoreDuringStatusCannotDiscardPending',
                   'missingCapabilityDefersWithoutCreatingSourceOrJournal',

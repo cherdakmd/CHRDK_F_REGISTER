@@ -70,6 +70,19 @@ class GoalsCurrencySafetyTest {
             verify(core,never()).bankChargeStatus(any());
         }
     }
+    @Test void orphanOrUnreadableJournalNeverCreatesOrReidentifiesSource() throws Exception {
+        var store=store();var core=core();var services=services(core);var plugin=plugin(store,core);
+        new ChargeJournal(dir,"common-goals",UUID.randomUUID());
+        String wal=Files.readString(dir.resolve("bank-charge.json"));
+        try(var bukkit=mockStatic(Bukkit.class)) {
+            bukkit.when(Bukkit::isPrimaryThread).thenReturn(true);bukkit.when(Bukkit::getServicesManager).thenReturn(services);
+            assertThrows(java.io.IOException.class,()->new GoalsService(plugin).startPayments());
+            assertFalse(Files.exists(dir.resolve("goals-data.json")));assertEquals(wal,Files.readString(dir.resolve("bank-charge.json")));
+            Files.writeString(dir.resolve("bank-charge.json"),"{broken");
+            assertThrows(java.io.IOException.class,()->new GoalsService(plugin).startPayments());
+            assertFalse(Files.exists(dir.resolve("goals-data.json")));assertEquals("{broken",Files.readString(dir.resolve("bank-charge.json")));
+        }
+    }
     @Test void changedCurrencyDuringStatusPreservesPendingThenLegacyRecoveryCompletes() throws Exception {
         var store=store();store.enableBank();store.markBankRegistered();store.replaceGoals(List.of(new GoalState("donate-diamonds",5,10)),1000);store.saveStrict();
         var journal=new ChargeJournal(dir,"common-goals",store.incomeId());
