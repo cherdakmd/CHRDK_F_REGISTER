@@ -108,3 +108,39 @@ body.dark .chrdk-home .chrdk-sidebar .ui.card { border-radius: 9px; overflow: hi
     .chrdk-forum-post > .content { padding: 18px !important; }
 }
 @media (prefers-reduced-motion: reduce) { .chrdk-home .chrdk-discover-item { transition: none; } }
+
+/* Compact server address and aligned editorial columns. */
+.chrdk-visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.chrdk-hero-inner { max-width: 100%; }
+.chrdk-address { margin: 0; }
+.chrdk-home button.chrdk-copy-address { gap: 14px; min-height: 68px; max-width: 100%; padding: 10px 14px; border: 1px solid #96b47f; border-radius: 10px; background: linear-gradient(120deg, #283f2a, #15281b); box-shadow: 0 10px 30px rgba(0, 0, 0, .32), inset 0 1px rgba(255, 255, 255, .08); text-align: left; }
+.chrdk-home button.chrdk-copy-address:hover { border-color: #d0e9aa; background: #304a30; }
+.chrdk-home .chrdk-copy-address .chrdk-address-icon { display: grid; place-items: center; flex: 0 0 42px; width: 42px; height: 42px; border: 1px solid #708f60; border-radius: 8px; background: #415c38; color: #e1efc7; font-size: 20px; }
+.chrdk-home .chrdk-copy-address .chrdk-address-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.chrdk-home .chrdk-copy-address .chrdk-address-label { color: #b9cdb0; font-size: 9px; letter-spacing: .13em; }
+.chrdk-home .chrdk-copy-address code { color: #f0f4e8; background: transparent; font-size: 16px; }
+.chrdk-home .chrdk-copy-address .chrdk-address-copy { display: inline-flex; gap: 6px; align-items: center; margin-left: 8px; padding-left: 14px; border-left: 1px solid #617a58; color: #d0e4bb; white-space: nowrap; }
+.chrdk-home .chrdk-copy-address .chrdk-address-copy span { font-size: 15px; }
+.chrdk-copy-status { margin-top: 9px; font-size: 12px; }
+.chrdk-home-grid { grid-template-areas: 'main-heading sidebar-heading' 'main sidebar'; column-gap: 24px; row-gap: 16px; }
+.chrdk-section-heading { grid-area: main-heading; margin: 0; }
+.chrdk-main-column { grid-area: main; }
+.chrdk-sidebar-heading { grid-area: sidebar-heading; display: flex; align-items: flex-end; padding-bottom: 17px; border-bottom: 1px solid #3b503c; }
+.chrdk-sidebar-heading .chrdk-eyebrow { margin-bottom: 2px; }
+.chrdk-sidebar { grid-area: sidebar; }
+.chrdk-chat { margin-bottom: 14px; padding: 18px; border: 1px solid #405943; border-radius: 9px; background: #19291f; }
+.chrdk-chat-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.chrdk-home .chrdk-chat h2 { margin: 6px 0 0; font-size: 25px; }
+.chrdk-chat-state { padding: 5px 7px; border: 1px solid #52654b; border-radius: 4px; color: #c5d2b8; font-size: 9px; font-weight: 700; white-space: nowrap; }
+.chrdk-chat-empty { margin-top: 16px; padding: 22px 12px; border: 1px dashed #475e49; border-radius: 7px; background: #15231a; text-align: center; }
+.chrdk-chat-icon { display: block; margin-bottom: 9px; color: #a9c494; font-size: 19px; }
+.chrdk-chat-empty p { margin: 0 0 5px; color: #e0e9db; font-size: 13px; }
+.chrdk-chat-empty > span:last-child { color: #a9bca4; font-size: 12px; }
+@media (max-width: 700px) {
+    .chrdk-home-grid { grid-template-areas: 'main-heading' 'main' 'sidebar-heading' 'sidebar'; row-gap: 14px; }
+    .chrdk-sidebar-heading { margin-top: 12px; }
+    .chrdk-home button.chrdk-copy-address { gap: 9px; padding: 9px; }
+    .chrdk-home .chrdk-copy-address .chrdk-address-icon { flex-basis: 34px; width: 34px; height: 34px; }
+    .chrdk-home .chrdk-copy-address code { font-size: 14px; }
+    .chrdk-home .chrdk-copy-address .chrdk-address-copy { margin-left: 0; padding-left: 8px; font-size: 8px; }
+}

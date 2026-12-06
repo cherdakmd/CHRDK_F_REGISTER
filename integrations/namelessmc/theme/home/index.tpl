@@ -1,6 +1,6 @@
 {include file='header.tpl'}
 {include file='navbar.tpl'}
-<link rel="stylesheet" href="{$TEMPLATE.path|escape:'html'}css/chrdk-home.css?v=4">
+<link rel="stylesheet" href="{$TEMPLATE.path|escape:'html'}css/chrdk-home.css?v=5">
 
 {if isset($HOME_SESSION_FLASH)}
 <div class="ui success icon message"><i class="check icon"></i><div class="content"><div class="header">{$SUCCESS_TITLE}</div>{$HOME_SESSION_FLASH}</div></div>
@@ -11,11 +11,9 @@
 
 <main class="chrdk-home">
     <section class="chrdk-hero" aria-labelledby="chrdk-hero-title">
+        <h1 id="chrdk-hero-title" class="chrdk-visually-hidden">Чердак — сервер Minecraft</h1>
         <div class="chrdk-hero-inner">
-            <span class="chrdk-eyebrow"><span class="chrdk-dot" aria-hidden="true"></span> MINECRAFT · СООБЩЕСТВО</span>
-            <h1 id="chrdk-hero-title">Твой мир.<br><span>Твои люди.</span></h1>
-            <p>Строй, исследуй и находи своих на Чердаке.</p>
-            <div class="chrdk-address"><span>АДРЕС СЕРВЕРА</span><button class="chrdk-copy-address" type="button" aria-label="Скопировать адрес сервера mc.chrdk.space"><code>mc.chrdk.space</code><span aria-hidden="true">КОПИРОВАТЬ ↗</span></button></div>
+            <div class="chrdk-address"><button class="chrdk-copy-address" type="button" aria-label="Скопировать адрес сервера mc.chrdk.space"><span class="chrdk-address-icon" aria-hidden="true">✦</span><span class="chrdk-address-text"><span class="chrdk-address-label">АДРЕС СЕРВЕРА</span><code>mc.chrdk.space</code></span><span class="chrdk-address-copy" aria-hidden="true">КОПИРОВАТЬ <span>↗</span></span></button></div>
             <span class="chrdk-copy-status" role="status" aria-live="polite"></span>
         </div>
         <div class="chrdk-hero-bottom" aria-hidden="true"><span>ЧЕРДАК / МИР ДЛЯ СВОИХ</span><span>ИССЛЕДУЙ · СОЗДАВАЙ · ОБЩАЙСЯ</span></div>
@@ -26,11 +24,11 @@
         {if isset($NAV_LINKS.forum.link)}<a class="chrdk-discover-item" href="{$NAV_LINKS.forum.link|escape:'html'}"><span class="chrdk-discover-icon" aria-hidden="true">⌘</span><span><small>ВМЕСТЕ ИНТЕРЕСНЕЕ</small><strong>Наше сообщество</strong></span><span class="chrdk-discover-arrow" aria-hidden="true">↗</span></a>{/if}
     </nav>
 
-    <div class="chrdk-home-grid{if !count($WIDGETS_RIGHT)} chrdk-home-grid-full{/if}" id="chrdk-updates">
+    <div class="chrdk-home-grid" id="chrdk-updates">
+        <div class="chrdk-section-heading"><div><span class="chrdk-eyebrow">СООБЩЕСТВО ЧЕРДАКА</span><h2 id="chrdk-community-title">Истории и обсуждения</h2></div>
+            {if isset($NAV_LINKS.forum.link)}<a href="{$NAV_LINKS.forum.link|escape:'html'}">Все обсуждения <span aria-hidden="true">↗</span></a>{/if}
+        </div>
         <section class="chrdk-main-column" aria-labelledby="chrdk-community-title">
-            <div class="chrdk-section-heading"><div><span class="chrdk-eyebrow">СООБЩЕСТВО ЧЕРДАКА</span><h2 id="chrdk-community-title">Истории и обсуждения</h2></div>
-                {if isset($NAV_LINKS.forum.link)}<a href="{$NAV_LINKS.forum.link|escape:'html'}">Все обсуждения <span aria-hidden="true">↗</span></a>{/if}
-            </div>
             {if $HOME_TYPE === 'news'}
                 {foreach from=$NEWS item=item}
                 <article class="ui fluid card chrdk-forum-post">
@@ -56,11 +54,14 @@
             </div>
             {if count($WIDGETS_LEFT)}<div class="chrdk-widgets-left">{foreach from=$WIDGETS_LEFT item=widget}{$widget}{/foreach}</div>{/if}
         </section>
-        {if count($WIDGETS_RIGHT)}
-        <aside class="chrdk-sidebar" aria-label="Новости и виджеты сайта"><span class="chrdk-eyebrow">В КУРСЕ СОБЫТИЙ</span>
+        <div class="chrdk-sidebar-heading"><span class="chrdk-eyebrow">В КУРСЕ СОБЫТИЙ</span></div>
+        <aside class="chrdk-sidebar" aria-label="Игровой чат и виджеты сайта">
+            <section class="chrdk-chat" aria-labelledby="chrdk-chat-title">
+                <div class="chrdk-chat-heading"><div><span class="chrdk-eyebrow">НА СЕРВЕРЕ</span><h2 id="chrdk-chat-title">Игровой чат</h2></div><span class="chrdk-chat-state">НЕ ПОДКЛЮЧЁН</span></div>
+                <div class="chrdk-chat-empty"><span class="chrdk-chat-icon" aria-hidden="true">✦</span><p>Здесь будет глобальный игровой чат.</p><span>Подключение пока не настроено.</span></div>
+            </section>
             {foreach from=$WIDGETS_RIGHT item=widget}{$widget}{/foreach}
         </aside>
-        {/if}
     </div>
 </main>
 <script src="{$TEMPLATE.path|escape:'html'}js/chrdk-home.js?v=1" defer></script>

@@ -12,7 +12,7 @@ const assert = require('node:assert/strict');
   const image = fs.readFileSync('web/src/main/resources/site/hero.png');
   const browser = await chromium.launch({executablePath: process.env.CHROME_BIN, args: ['--no-sandbox'], headless: true});
   try {
-    for (const [width, height] of [[1440, 1000], [390, 900], [320, 800]]) {
+    for (const [width, height] of [[1440, 1000], [900, 1000], [701, 1000], [390, 900], [320, 800]]) {
       const page = await browser.newPage({viewport: {width, height}, deviceScaleFactor: 1});
       await page.addInitScript(() => {
         Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {
@@ -38,6 +38,21 @@ const assert = require('node:assert/strict');
       assert.equal(await page.locator('.chrdk-discover-item').nth(1).getAttribute('href'), '/forum?foo=1&bar=2');
       assert.equal(await page.locator('.chrdk-forum-post').count(), 1);
       assert.equal(await page.getByText('Системное уведомление').isVisible(), true);
+      assert.equal(await page.locator('.chrdk-chat').count(), 1);
+      assert.equal(await page.locator('.chrdk-chat-state').innerText(), 'НЕ ПОДКЛЮЧЁН');
+      assert.equal(await page.locator('.chrdk-chat input, .chrdk-chat button, .chrdk-chat form').count(), 0);
+      assert.equal(await page.getByText('Твой мир.').count(), 0);
+      assert.equal(await page.getByText('Твои люди.').count(), 0);
+      assert.equal(await page.getByText('Строй, исследуй и находи своих на Чердаке.').count(), 0);
+      if (width > 700) {
+        const layout = await page.evaluate(() => {
+          const rect = selector => document.querySelector(selector).getBoundingClientRect();
+          return {left: rect('.chrdk-section-heading').toJSON(), right: rect('.chrdk-sidebar-heading').toJSON(),
+                  news: rect('.chrdk-forum-post').toJSON(), chat: rect('.chrdk-chat').toJSON()};
+        });
+        assert.ok(Math.abs(layout.left.bottom - layout.right.bottom) < 1, `Heading lines not aligned at ${width}: ${JSON.stringify(layout)}`);
+        assert.ok(Math.abs(layout.news.top - layout.chat.top) < 1, `Columns not aligned at ${width}: ${JSON.stringify(layout)}`);
+      }
       const copy = page.locator('.chrdk-copy-address');
       assert.match(await copy.innerText(), /mc\.chrdk\.space/);
       assert.doesNotMatch(await copy.innerText(), /25574/);
@@ -47,10 +62,9 @@ const assert = require('node:assert/strict');
         codeBackground: getComputedStyle(el.querySelector('code')).backgroundColor,
         rect: el.getBoundingClientRect().toJSON(),
       }));
-      assert.equal(styles.background, 'rgb(23, 41, 28)');
       assert.equal(styles.text, 'rgb(240, 244, 232)');
       assert.equal(styles.codeBackground, 'rgba(0, 0, 0, 0)');
-      assert.ok(styles.rect.width > 100 && styles.rect.height >= 33.5, `Copy button geometry at ${width}px: ${JSON.stringify(styles.rect)}`);
+      assert.ok(styles.rect.width > 180 && styles.rect.height >= 68, `Copy button geometry at ${width}px: ${JSON.stringify(styles.rect)}`);
       if (width === 1440) {
         const heroHeight = await page.locator('.chrdk-hero').evaluate(el => el.getBoundingClientRect().height);
         assert.ok(heroHeight < 360, `Desktop hero too tall: ${heroHeight}`);
