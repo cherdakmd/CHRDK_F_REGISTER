@@ -1082,3 +1082,12 @@ push. [Combined этапа 35](https://github.com/cherdakmd/CHRDK_F_REGISTER/act
 синхронизации событий на сервере. Нужна общая защита при отключённых модулях,
 сверка и подтверждение происхождения, межсистемная граница и отдельные
 испытания. Реальные данные не изменялись, релиз не публиковался.
+
+На `5bb639f5` прошли [Skills payment startup safety](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47653226918)
+(обязательные тесты без пропусков), [PvP](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47653226899),
+[профиль](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47653227094),
+[монетная модель](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47653226814) и
+[Build](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47653226895).
+[Combined этапа 35](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47652043657)
+на `7866fb06` также завершился успешно. Эти результаты не означают готовность
+к работе с реальными данными или выпуску общего релиза.
