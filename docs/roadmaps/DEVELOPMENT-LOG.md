@@ -855,8 +855,11 @@ PHP WASM прошли, `node --check` и `git diff --check` успешны. [CI 
 являются подтверждением корректности настоящего Core; адаптер не подключён.
 
 **Проверено:** `git diff --check` локально прошёл. Системного компилятора Java
-и SQLite JDBC в окружении нет; синтетические Java/SQLite-тесты и CI кодового
-commit будут записаны после запуска в GitHub. Предыдущий общий Build этапа 29
+и SQLite JDBC в окружении нет. На кодовом commit `6a8b4d22` прошли
+[модель и синтетические Java/SQLite-тесты бокса](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47588876431)
+и [изолированный игровой preview](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47588876443).
+[Общий Build](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47588876415)
+на момент записи ещё выполнялся. Предыдущий общий Build этапа 29
 [47587110805](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47587110805)
 завершился успешно. Никаких реальных данных, установки или релиза.
 
