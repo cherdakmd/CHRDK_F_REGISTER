@@ -37,12 +37,13 @@ class PaidActionsAuditTest(unittest.TestCase):
     def test_census_is_anonymous_and_refunds_are_cumulative(self):
         store, journal = fixtures()
         result = report(store, journal)
-        self.assertEqual(result['action_amount_units'], 'old_diamond_hundredths')
+        self.assertEqual(result['report_version'], 2)
+        self.assertEqual(result['action_amount_units'], 'UNPROVEN')
         self.assertEqual(result['ready_action_count'], 1)
-        self.assertEqual(result['ready_action_price_total'], 100)
+        self.assertIsNone(result['ready_action_price_total'])
         self.assertEqual(result['executing_action_count_unknown_outcome'], 1)
-        self.assertEqual(result['executing_action_price_total'], 50)
-        self.assertEqual(result['cumulative_refund_total_not_unpaid'], 25)
+        self.assertIsNone(result['executing_action_price_total'])
+        self.assertIsNone(result['cumulative_refund_total_not_unpaid'])
         self.assertEqual(result['manual_resolution_count_not_validated'], 1)
         self.assertFalse(result['charge_pending']); self.assertIsNone(result['pending_charge_uses_minor_units'])
         self.assertTrue(result['lineage_matches_between_these_two_files'])
@@ -50,12 +51,28 @@ class PaidActionsAuditTest(unittest.TestCase):
             self.assertNotIn(secret, json.dumps(result))
         self.assertIn('NOT_MIGRATION_APPROVAL', result['status'])
 
+    def test_action_amounts_are_never_inferred_even_when_schema_and_minor_look_legacy(self):
+        store, journal = fixtures()
+        journal['pending'] = {'payment': {'source': 'teleports', 'lineage': LINEAGE, 'sequence': 4,
+            'transaction': C, 'payer': A, 'price': 100, 'debit': 100, 'cash': 0, 'change': 0, 'minor': True}}
+        for schema in (1, 2):
+            store['schema'] = schema
+            for minor in (False, True):
+                journal['pending']['payment']['minor'] = minor
+                result = report(store, journal)
+                self.assertEqual(result['action_amount_units'], 'UNPROVEN')
+                self.assertEqual(result['pending_charge_amount_units'], 'UNPROVEN')
+                self.assertEqual(result['pending_charge_uses_minor_units'], minor)
+                for field in ('ready_action_price_total', 'executing_action_price_total', 'cumulative_refund_total_not_unpaid'):
+                    self.assertIsNone(result[field])
+
     def test_old_units_are_separate_and_mismatched_lineage_is_reported(self):
         store, journal = fixtures(1); journal['lineage'] = OTHER
         result = report(store, journal)
-        self.assertEqual(result['action_amount_units'], 'old_whole_diamonds')
+        self.assertEqual(result['action_schema'], 1)
+        self.assertEqual(result['action_amount_units'], 'UNPROVEN')
         self.assertFalse(result['lineage_matches_between_these_two_files'])
-        self.assertEqual(result['cumulative_refund_total_not_unpaid'], 25)
+        self.assertIsNone(result['cumulative_refund_total_not_unpaid'])
 
     def test_pending_is_never_called_paid_or_unpaid(self):
         store, journal = fixtures()
@@ -64,6 +81,7 @@ class PaidActionsAuditTest(unittest.TestCase):
         result = report(store, journal)
         self.assertTrue(result['charge_pending']); self.assertTrue(result['pending_charge_uses_cash_items'])
         self.assertTrue(result['pending_charge_uses_minor_units'])
+        self.assertEqual(result['pending_charge_amount_units'], 'UNPROVEN')
         self.assertNotIn('pending_charge_paid', result)
         self.assertNotIn('pending_charge_unpaid', result)
         del journal['pending']['payment']['minor']  # legacy JSON defaults to false in Gson

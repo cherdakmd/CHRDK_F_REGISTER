@@ -39,22 +39,23 @@ def census(action_text, charge_text):
     if not actions_doc['registered'] and (actions or refunds or resolutions):
         raise ValueError('unregistered obligations')
 
-    ready = executing = ready_total = executing_total = 0
+    ready = executing = 0
     for key, action in actions.items():
         if not isinstance(action, dict) or _uuid(action.get('id')) != key:
             raise ValueError('invalid action')
         _uuid(action.get('payer')); _uuid(action.get('actor'))
-        price = _integer(action.get('price'), 1, 100_000_000 if schema == 2 else 1_000_000)
+        _integer(action.get('price'), 1, 100_000_000 if schema == 2 else 1_000_000)
         kind, payload, phase = action.get('kind'), action.get('payload'), action.get('phase')
         if not isinstance(kind, str) or not re.fullmatch(r'[a-z-]{1,32}', kind) or not isinstance(payload, str):
             raise ValueError('invalid action data')
         if phase == 'READY':
-            ready += 1; ready_total += price
+            ready += 1
         elif phase == 'EXECUTING':
-            executing += 1; executing_total += price
+            executing += 1
         else:
             raise ValueError('invalid action phase')
-    refund_total = sum(_integer(value, 1, MAX_LONG) for value in refunds.values())
+    for value in refunds.values():
+        _integer(value, 1, MAX_LONG)
 
     _integer(charge.get('schema'), 1, 1)
     charge_lineage = _uuid(charge.get('lineage'))
@@ -86,22 +87,26 @@ def census(action_text, charge_text):
 
     return {
         'status': 'LIMITED_CENSUS_ONLY_NOT_MIGRATION_APPROVAL',
+        'report_version': 2,
         'action_schema': schema,
-        'action_amount_units': 'old_diamond_hundredths' if schema == 2 else 'old_whole_diamonds',
+        # A legacy parser would interpret schema 1/2 differently, but an
+        # untagged copy cannot establish its actual currency, units or origin.
+        'action_amount_units': 'UNPROVEN',
         'source_registered': actions_doc['registered'],
         'lineage_matches_between_these_two_files': lineage == charge_lineage,
         'ready_action_count': ready,
-        'ready_action_price_total': ready_total,
+        'ready_action_price_total': None,
         'executing_action_count_unknown_outcome': executing,
-        'executing_action_price_total': executing_total,
-        # Cumulative obligations, not a calculation of what is still unpaid.
+        'executing_action_price_total': None,
         'refund_owner_count': len(refunds),
-        'cumulative_refund_total_not_unpaid': refund_total,
+        'cumulative_refund_total_not_unpaid': None,
         'manual_resolution_count_not_validated': len(resolutions),
         'charge_sequence': sequence,
         'charge_pending': pending is not None,
         'pending_charge_uses_cash_items': pending_cash,
+        # This flag is a syntactic observation, not proof of denomination.
         'pending_charge_uses_minor_units': pending_minor,
+        'pending_charge_amount_units': 'UNPROVEN' if pending is not None else None,
         'domain_values_not_examined': True,
         'bank_and_inventory_not_examined': True,
     }

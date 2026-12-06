@@ -45,6 +45,11 @@ class PaidBankAuditTest(unittest.TestCase):
         self.assertEqual(result['refund_owners_without_receipt'], 0)
         self.assertEqual(result['receipts_without_refund_owner'], 1)
         self.assertEqual(result['refund_amount_comparison'], 'NOT_PERFORMED_RECEIPT_UNITS_UNPROVEN')
+        self.assertEqual(result['report_version'], 2)
+        self.assertEqual(result['action_amount_units'], 'UNPROVEN')
+        self.assertIsNone(result['cumulative_refund_total_not_unpaid'])
+        self.assertIsNone(result['ready_action_price_total'])
+        self.assertIsNone(result['executing_action_price_total'])
         for secret in (A, B, C, LINEAGE, 'teleports', 'private', 'sensitive'):
             self.assertNotIn(secret, json.dumps(result))
         self.assertIn('NOT_MIGRATION_APPROVAL', result['status'])
