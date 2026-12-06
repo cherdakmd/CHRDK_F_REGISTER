@@ -1005,3 +1005,10 @@ pending с предметной доплатой при авторизации �
 запускаются. [Claims CI](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47643747174)
 и ранее не прошедшая [Mining CI](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47643747033)
 на `13423d39` прошли.
+
+Повторный [Build](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47644087988)
+на `36cb9727` прошёл, как и [проверки банка](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47644087987).
+Отдельный [Paid actions](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47644088011)
+завершился ошибкой на Gradle-шаге без тестовых XML; лог недоступен через API
+из этого окружения. Добавлен вывод хвоста Gradle в аннотацию для диагностики;
+это не означает, что отдельная проверка прошла.
