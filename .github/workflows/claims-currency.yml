@@ -32,6 +32,7 @@ jobs:
             'ClaimFinanceTest': {'unavailableCurrencyStopsBeforeSourceRegistrationOrFileCreation', 'currencyChangeAfterQuoteDoesNotPrepareOrCharge', 'pendingCommittedReceiptCannotPublishDomainInUnknownCurrency'},
             'ClaimStoreTest': {'taggedCurrencyNeverLoadsOverwritesQuarantinesOrSeedsCleanReset', 'restoreRejectsTaggedCurrencyBeforeReplacingCurrentSnapshot'},
             'ClaimCleanStartTest': set(),
+            'ClaimTeleportStartupSafetyTest': {'unreadablePaymentSourceDoesNotDisableClaimsAndBlocksUnknownPlayerdata', 'paymentFailureDoesNotReturnBeforeProtectionListenerRegistration'},
           }
           for name, tests in required.items():
               path = Path('claims/build/test-results/test') / f'TEST-ru.cherdakmd.chrdkclaims.{name}.xml'

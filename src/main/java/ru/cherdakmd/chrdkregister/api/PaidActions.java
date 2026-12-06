@@ -20,6 +20,8 @@ public final class PaidActions {
     private final boolean bankOnly;
     private final PaidActionStore store;
     private final ChargeJournal journal;
+    /** An unverified startup never silently adopts a later bank; restart/reconciliation is required. */
+    private final boolean startupDeferred;
     private int refundCursor;
     // Only the narrowly guarded legacy upgrade may write while the public
     // service is paused; this does not make the service itself available.
@@ -32,15 +34,22 @@ public final class PaidActions {
     public PaidActions(JavaPlugin plugin, Supplier<ChrdkRegisterApi> api, Supplier<Messages> messages, String source, boolean bankOnly) throws IOException {
         this.plugin=plugin; this.api=api; this.legacyCurrency=new LegacyPaidActionCurrency(api); this.messages=messages; this.source=source;
         this.bankOnly=bankOnly||BankCharge.bankOnlySource(source);
-        store=new PaidActionStore(plugin.getDataFolder().toPath());
         var core=legacyCurrency.current();
-        UUID external=core instanceof IncomeSourceLineageProvider provider?provider.incomeSourceLineage(source):null;
-        if(core!=null&&!legacyCurrency.matches(core)) throw new IOException("Bank currency context changed while reading source lineage");
-        reconcileLineage(plugin.getDataFolder().toPath(),source,store,external,plugin.getLogger()::info);
-        var initial=new ChargeJournal(plugin.getDataFolder().toPath(),source,store.lineage());
-        if (initial.pending()!=null && !ChargeInventory.valid(initial.pending())) throw new IOException("Неверный предметный план услуги");
-        journal=new ChargeJournal(plugin.getDataFolder().toPath(),source,store.lineage());
-        store.bind(() -> legacyCurrency.current()==null || !upgradingLegacy && paused());
+        startupDeferred=core==null;
+        store=new PaidActionStore(plugin.getDataFolder().toPath(),!startupDeferred);
+        if(!startupDeferred) {
+            if(!legacyCurrency.matches(core)) throw new IOException("Bank currency context changed while opening paid source");
+            UUID external=core instanceof IncomeSourceLineageProvider provider?provider.incomeSourceLineage(source):null;
+            if(!legacyCurrency.matches(core)) throw new IOException("Bank currency context changed while reading source lineage");
+            reconcileLineage(plugin.getDataFolder().toPath(),source,store,external,plugin.getLogger()::info);
+            if(!legacyCurrency.matches(core)) throw new IOException("Bank currency context changed while reconciling source lineage");
+        }
+        journal=new ChargeJournal(plugin.getDataFolder().toPath(),source,store.lineage(),!startupDeferred);
+        if (journal.pending()!=null && !ChargeInventory.valid(journal.pending())) throw new IOException("Неверный предметный план услуги");
+        if(!startupDeferred&&!legacyCurrency.matches(core)) throw new IOException("Bank currency context changed while opening journal");
+        store.bindWriteFence(() -> !startupDeferred && legacyCurrency.current()!=null);
+        store.bind(() -> startupDeferred || legacyCurrency.current()==null || !upgradingLegacy && paused());
+        if(startupDeferred) plugin.getLogger().warning("Источник "+source+": валюта банка не подтверждена при запуске; журнал не создан, требуется сверка и перезапуск.");
         recover(null);
     }
     /** До первого обязательства пустой журнал вправе принять зарегистрированный lineage банка.
@@ -65,7 +74,7 @@ public final class PaidActions {
     public PaidActionStore store() { return store; }
     public boolean paused() { return !store.minor() || storagePaused(); }
     private boolean storagePaused() {
-        if (!store.healthy() || !journal.healthy() || journal.pending()!=null) return true;
+        if (startupDeferred || !store.healthy() || !journal.healthy() || journal.pending()!=null) return true;
         var core=legacyCurrency.current(); if(core==null) return true;
         long bankSequence=core.bankChargeSequence(source,store.lineage());
         return !legacyCurrency.matches(core)||sequenceMismatchRequiresPause(store.registered(), bankSequence, journal.nextSequence()-1, registrationRecoverable());
@@ -231,6 +240,10 @@ public final class PaidActions {
     public boolean recover(Player player) {
         try {
             var p=journal.pending();
+            if(startupDeferred) {
+                if(player!=null && p!=null && p.payment().payer().equals(player.getUniqueId()) && p.payment().cash()>0) lock(player);
+                return false;
+            }
             var core=legacyCurrency.current();
             var decision=ChargeInventory.recover(journal,core,player,store,()->legacyCurrency.matches(core));
             if (decision==ChargeRecovery.Decision.WAIT || decision==ChargeRecovery.Decision.CONFLICT) {
@@ -252,7 +265,9 @@ public final class PaidActions {
     /** Явный операторский отказ от потерянной истории, только для нового журнала генератора.
      * Это не доказательство исхода платежа и не выполняет услугу или возврат. */
     public boolean rebaseLostGeneratorHistory(UUID transaction, String operator) throws IOException {
-        return rebaseLostGeneratorHistory(source, store, journal, api.get(), transaction, operator, plugin.getLogger());
+        if(startupDeferred) return false;
+        var core=legacyCurrency.current(); if(core==null) return false;
+        return rebaseLostGeneratorHistory(source, store, journal, core, transaction, operator, plugin.getLogger());
     }
     public static boolean rebaseLostGeneratorHistory(String source, PaidActionStore store, ChargeJournal journal,
             ChrdkRegisterApi core, UUID transaction, String operator, java.util.logging.Logger logger) throws IOException {

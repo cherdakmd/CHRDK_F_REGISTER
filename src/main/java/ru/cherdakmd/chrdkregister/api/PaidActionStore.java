@@ -34,11 +34,14 @@ public final class PaidActionStore implements ChargeInventory.Source {
     private Data data;
     private boolean healthy = true;
     private BooleanSupplier busy = () -> false;
+    private BooleanSupplier writeFence = () -> true;
     public PaidActionStore(Path folder) throws IOException { this(folder, () -> { }); }
     public PaidActionStore(Path folder, ChargeJournal.WriteCheckpoint checkpoint) throws IOException { this(folder, checkpoint, StorageIo.shared()); }
-    public PaidActionStore(Path folder, ChargeJournal.WriteCheckpoint checkpoint, StorageIo io) throws IOException {
+    public PaidActionStore(Path folder, ChargeJournal.WriteCheckpoint checkpoint, StorageIo io) throws IOException { this(folder,checkpoint,io,true); }
+    PaidActionStore(Path folder, boolean createFresh) throws IOException { this(folder,()->{},StorageIo.shared(),createFresh); }
+    private PaidActionStore(Path folder, ChargeJournal.WriteCheckpoint checkpoint, StorageIo io, boolean createFresh) throws IOException {
         file = folder.resolve("paid-actions.json"); this.checkpoint = Objects.requireNonNull(checkpoint); this.io = Objects.requireNonNull(io, "io");
-        if (!Files.exists(file)) { write(new Data()); return; }
+        if (!Files.exists(file)) { if(createFresh) write(new Data()); else data=new Data(); return; }
         try {
             if (Files.size(file) > 32L*1024*1024) throw new IllegalArgumentException("source capacity");
             var object = JsonParser.parseString(Files.readString(file)).getAsJsonObject(); FinanceNumbers.requireIntegral(object);
@@ -86,10 +89,13 @@ public final class PaidActionStore implements ChargeInventory.Source {
     public synchronized boolean healthy() { return healthy; }
     public synchronized boolean registered() { return data.registered; }
     public synchronized void bind(BooleanSupplier busy) { this.busy=Objects.requireNonNull(busy); }
+    synchronized void bindWriteFence(BooleanSupplier fence) { this.writeFence=Objects.requireNonNull(fence); }
     private void writable() { if (!healthy || busy.getAsBoolean()) throw new IllegalStateException("paid actions paused"); }
     private Data copy() { return JSON.fromJson(JSON.toJson(data),Data.class); }
     private void write(Data next) throws IOException {
-        if (!healthy) throw new IOException("paid actions quarantined"); validate(next);
+        if (!healthy) throw new IOException("paid actions quarantined");
+        if (!writeFence.getAsBoolean()) throw new IOException("paid actions currency context unavailable");
+        validate(next);
         try {
             byte[] bytes=JSON.toJson(next).getBytes(StandardCharsets.UTF_8);
             if (bytes.length>32*1024*1024) throw new IllegalArgumentException("source capacity");

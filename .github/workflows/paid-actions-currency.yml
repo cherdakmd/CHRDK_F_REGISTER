@@ -37,6 +37,9 @@ jobs:
                    'changedContextAfterSourcePublicationKeepsWalUntilConfirmed',
                    'nullUnknownUnavailableBankAndOffThreadCannotReadStatus',
                    'guildChargeWithChangedEpochAfterCommitPreservesIntentAndNeverCommitsTwice',
+                   'unknownStartupCreatesNoFilesOrRegistrationAndRequiresRestart',
+                   'unknownStartupDoesNotReplaceMissingJournalOrCreateSourceBesideExistingJournal',
+                   'deferredStartupStillLocksPlayerWithHistoricalCashIntent',
                    'absentCapabilityOrBankRefusesRecoveryWithoutTouchingExistingFiles'}
           root=ET.parse(Path('build/test-results/test/TEST-ru.cherdakmd.chrdkregister.PaidActionsCurrencyRecoveryTest.xml')).getroot()
           if any(int(root.get(k,'0')) for k in ('failures','errors','skipped')):

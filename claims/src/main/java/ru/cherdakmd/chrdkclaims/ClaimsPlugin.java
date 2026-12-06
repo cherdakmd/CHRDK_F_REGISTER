@@ -89,14 +89,7 @@ public final class ClaimsPlugin extends JavaPlugin implements Listener {
         ru.cherdakmd.chrdkregister.api.VisualConfigMigration.apply(this);
         ConfigUpgrader.apply(this);
         reloadClaimsConfig();
-        try {
-            if (coreApi == null || ChrdkRegisterApi.class.getField("API_VERSION").getInt(null) < 45) throw new IllegalStateException("Нужен Core API 45+ для безопасной сверки Claims lineage");
-            teleportPayments = new ru.cherdakmd.chrdkregister.api.PaidActions(this,this::coreApi,this::messages,"claim-teleports",true);
-        } catch (Exception | LinkageError error) {
-            getLogger().log(java.util.logging.Level.SEVERE,"Приваты остановлены: платёжный протокол недоступен; данные не сброшены",error);
-            Bukkit.getPluginManager().disablePlugin(this); return;
-        }
-        teleportFinanceTask=Bukkit.getScheduler().runTaskTimer(this,teleportPayments::tick,100L,100L);
+        initializeTeleportFinance();
         this.store = new ClaimStore(getDataFolder().toPath(), getLogger());
         if(store.hasCleanState()) {
             store.load();
@@ -202,6 +195,20 @@ public final class ClaimsPlugin extends JavaPlugin implements Listener {
                 () -> store.saveAsync(this), SAVE_INTERVAL_TICKS, SAVE_INTERVAL_TICKS);
         getLogger().info("CHRDK_Claims включён: приватов " + store.all().size()
                 + ", цена чанка " + config.chunkPrice + ", рента " + config.upkeepPerDay + "/сут.");
+    }
+
+    /** A broken payment journal must not disable land protection. */
+    void initializeTeleportFinance() {
+        try {
+            if (coreApi() == null || ChrdkRegisterApi.class.getField("API_VERSION").getInt(null) < 45) throw new IllegalStateException("Нужен Core API 45+ для безопасной сверки Claims lineage");
+            teleportPayments = new ru.cherdakmd.chrdkregister.api.PaidActions(this,this::coreApi,this::messages,"claim-teleports",true);
+        } catch (Exception | LinkageError error) {
+            // Unknown historical item tender may affect any logged-in player.
+            getLogger().log(java.util.logging.Level.SEVERE,"Платежи телепортов остановлены; защита приватов остаётся включённой, нужна сверка журналов",error);
+            teleportPayments=null;
+            for(var player:Bukkit.getOnlinePlayers()) lockForUnknownTeleportFinance(player);
+        }
+        if(teleportPayments!=null) teleportFinanceTask=Bukkit.getScheduler().runTaskTimer(this,teleportPayments::tick,100L,100L);
     }
 
     /** The bank balance is never reset; only a matching or still-empty Claims cursor may cross the cutover. */
@@ -638,7 +645,13 @@ public final class ClaimsPlugin extends JavaPlugin implements Listener {
     /** Телепорт к приватам (/claim tp и клик в меню). */
     public ru.cherdakmd.chrdkregister.api.PaidActions teleportPayments() { return teleportPayments; }
     @EventHandler(priority=org.bukkit.event.EventPriority.LOWEST)
-    public void onTeleportFinanceAuth(PlayerAuthCompletedEvent event) { teleportPayments.recover(event.getPlayer()); }
+    public void onTeleportFinanceAuth(PlayerAuthCompletedEvent event) {
+        if(teleportPayments==null) lockForUnknownTeleportFinance(event.getPlayer());
+        else teleportPayments.recover(event.getPlayer());
+    }
+    private void lockForUnknownTeleportFinance(Player player) {
+        if(player!=null) player.kick(net.kyori.adventure.text.Component.text("Журнал оплаты телепортов недоступен: требуется сверка перед входом."));
+    }
     public ClaimTeleportService teleports() {
         return teleports;
     }

@@ -103,7 +103,7 @@ public final class ClaimTeleportService implements Listener {
         }
         if(!plugin.financeReady()) {plugin.messages().send(player,"finance.unavailable");return false;}
         if (plugin.coreApi()==null || !plugin.coreApi().isAuthenticated(player)) { plugin.messages().send(player,"need-auth"); return false; }
-        if (plugin.teleportPayments().occupied(player.getUniqueId())) { plugin.messages().send(player,"finance.service-wait"); return false; }
+        if (plugin.teleportPayments()==null || plugin.teleportPayments().occupied(player.getUniqueId())) { plugin.messages().send(player,"finance.service-wait"); return false; }
         if (!plugin.config().teleportEnabled) {
             plugin.messages().send(player, "tp-disabled");
             return false;
@@ -207,6 +207,7 @@ public final class ClaimTeleportService implements Listener {
                     if (target==null) { plugin.messages().send(player,"tp-unsafe","where",claim.where()); return; }
                     if (!valid(player,claim,state)) { plugin.messages().send(player,"tp-failed"); return; }
                     String payload=target.getWorld().getName()+":"+target.getX()+":"+target.getY()+":"+target.getZ();
+                    if(plugin.teleportPayments()==null) { plugin.messages().send(player,"finance.service-wait"); return; }
                     boolean success=plugin.teleportPayments().perform(player,player,state.price,"claim-tp",payload,()->{
                         state.dispatching=true;
                         return ru.cherdakmd.chrdkregister.api.PaidActions.teleport(player,target);

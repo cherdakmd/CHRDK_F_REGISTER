@@ -30,7 +30,9 @@ public final class ChargeJournal {
     private boolean healthy = true;
     public ChargeJournal(Path folder, String source, UUID lineage) throws IOException { this(folder, source, lineage, () -> { }); }
     public ChargeJournal(Path folder, String source, UUID lineage, WriteCheckpoint checkpoint) throws IOException { this(folder, source, lineage, checkpoint, StorageIo.shared()); }
-    public ChargeJournal(Path folder, String source, UUID lineage, WriteCheckpoint checkpoint, StorageIo io) throws IOException {
+    public ChargeJournal(Path folder, String source, UUID lineage, WriteCheckpoint checkpoint, StorageIo io) throws IOException { this(folder,source,lineage,checkpoint,io,true); }
+    ChargeJournal(Path folder, String source, UUID lineage, boolean createFresh) throws IOException { this(folder,source,lineage,()->{},StorageIo.shared(),createFresh); }
+    private ChargeJournal(Path folder, String source, UUID lineage, WriteCheckpoint checkpoint, StorageIo io, boolean createFresh) throws IOException {
         file = folder.resolve("bank-charge.json"); this.checkpoint = Objects.requireNonNull(checkpoint); this.io = Objects.requireNonNull(io, "io");
         if (source == null || !source.matches("[a-z][a-z0-9-]{0,47}") || lineage == null) throw new IllegalArgumentException("source identity");
         if (Files.exists(file)) {
@@ -44,7 +46,8 @@ public final class ChargeJournal {
                 if (!source.equals(data.source) || !lineage.equals(data.lineage)) throw new IllegalArgumentException("journal lineage");
             } catch (RuntimeException error) { healthy = false; throw new IOException("Повреждён bank-charge.json; не удаляйте журнал", error); }
         } else {
-            var fresh = new Data(); fresh.source = source; fresh.lineage = lineage; write(fresh);
+            var fresh = new Data(); fresh.source = source; fresh.lineage = lineage;
+            if(createFresh) write(fresh); else data=fresh;
         }
     }
     /** Lineage, записанный в bank-charge.json; null — файла ещё нет. Повреждённый файл — ошибка. */
