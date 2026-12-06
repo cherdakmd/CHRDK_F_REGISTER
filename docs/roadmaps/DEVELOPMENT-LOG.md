@@ -950,9 +950,19 @@ workflow расширен на полный набор Claims. На `65abad70` �
 операции. Предыдущий [Build этапа 32](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47603817224)
 успешен.
 
-**Проверки:** `git diff --check` локально; Java/Gradle и синтетические тесты
-запускаются в CI, результаты будут добавлены отдельно. Исходники не установлены,
-реальные данные и сервер не затрагивались.
+**Проверки:** `git diff --check` локально. На `8711fa9e` прошли [синтетические
+тесты платных действий](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47606962950),
+[банковские регрессии](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47606963454),
+[PvP](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47606962917),
+[Web Core](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47606962899) и
+[общий Build](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47606962965).
+[Mining CI](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47606962941)
+не прошёл на тестовом шаге; диагностический журнал недоступен, причина не
+установлена. Ручной повтор workflow отклонён правами GitHub; аналогичная проверка
+на предшествующем `c21e9971` прошла. Более ранний Web CI на `c21e9971` не
+прошёл из-за HTTP 429 Maven, на следующем коммите прошёл. [Combined-проверка](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47606962952)
+на момент записи ещё выполняется. Исходники не установлены, реальные данные и
+сервер не затрагивались.
 
 **Ограничения:** это не межсистемная блокировка и не мигратор. Конструкторы
 по-прежнему могут создать файлы до проверки; низкоуровневые публичные операции
