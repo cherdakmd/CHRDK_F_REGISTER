@@ -1046,3 +1046,14 @@ Skills оставляет магазин недоступным и не вызы
 Защита исторических предметных доплат в этих случаях не подтверждена и требует
 отдельной работы. Реальные журналы и playerdata не проверялись, команда
 согласования не запускалась, релиз не публиковался.
+
+На `7866fb06` прошли [Paid actions](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47652043739)
+с обязательными тестами без пропусков, [банк](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47652043615),
+[монетная модель](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47652043648),
+[Mining](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47652043644),
+[PvP](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47652043683),
+[Web Core](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47652043614),
+[профиль](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47652043613) и
+[Build](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47652043616).
+[Combined](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47652043657)
+на момент записи ещё выполняется. Результаты не подтверждают готовность релиза.
