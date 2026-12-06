@@ -144,3 +144,4 @@ body.dark .chrdk-home .chrdk-sidebar .ui.card { border-radius: 9px; overflow: hi
     .chrdk-home .chrdk-copy-address code { font-size: 14px; }
     .chrdk-home .chrdk-copy-address .chrdk-address-copy { margin-left: 0; padding-left: 8px; font-size: 8px; }
 }
+@media (max-width: 380px) { .chrdk-home .chrdk-copy-address .chrdk-address-icon { display: none; } }

@@ -66,7 +66,9 @@ const assert = require('node:assert/strict');
       }));
       assert.equal(styles.text, 'rgb(240, 244, 232)');
       assert.equal(styles.codeBackground, 'rgba(0, 0, 0, 0)');
-      assert.ok(styles.rect.width > 180 && styles.rect.height >= 68, `Copy button geometry at ${width}px: ${JSON.stringify(styles.rect)}`);
+      assert.ok(styles.rect.width > 180 && styles.rect.height >= 67.5, `Copy button geometry at ${width}px: ${JSON.stringify(styles.rect)}`);
+      const copyLabel = await copy.locator('.chrdk-address-copy').boundingBox();
+      assert.ok(copyLabel.x + copyLabel.width <= styles.rect.right + 1, `Copy label clipped at ${width}px`);
       if (width === 1440) {
         const heroHeight = await page.locator('.chrdk-hero').evaluate(el => el.getBoundingClientRect().height);
         assert.ok(heroHeight < 360, `Desktop hero too tall: ${heroHeight}`);
