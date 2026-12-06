@@ -25,6 +25,7 @@ jobs:
           ./gradlew --no-daemon --no-configuration-cache -Pchrdk.papiJar=build/dependencies/PlaceholderAPI-2.12.3.jar :test \
             --tests 'ru.cherdakmd.chrdkregister.PaidActionsCurrencyRecoveryTest' \
             --tests 'ru.cherdakmd.chrdkregister.PaidActionsLegacyTransitionTest' \
+            --tests 'ru.cherdakmd.chrdkregister.GeneratorLostJournalTest' \
             --tests 'ru.cherdakmd.chrdkregister.PaidActionStoreTest' \
             --tests 'ru.cherdakmd.chrdkregister.PaidActionRunnerTest' \
             --tests 'ru.cherdakmd.chrdkregister.ChargeNativePathTest' 2>&1 | tee paid-actions-gradle.log
@@ -41,6 +42,8 @@ jobs:
                    'unknownStartupCreatesNoFilesOrRegistrationAndRequiresRestart',
                    'unknownStartupDoesNotReplaceMissingJournalOrCreateSourceBesideExistingJournal',
                    'deferredStartupStillLocksPlayerWithHistoricalCashIntent',
+                   'generatorManualRebaseRefusesChangedCurrencyOrCoreAndPreservesEvidence',
+                   'deferredGeneratorStartupCannotManuallyRebaseAfterBankAppears',
                    'absentCapabilityOrBankRefusesRecoveryWithoutTouchingExistingFiles'}
           root=ET.parse(Path('build/test-results/test/TEST-ru.cherdakmd.chrdkregister.PaidActionsCurrencyRecoveryTest.xml')).getroot()
           if any(int(root.get(k,'0')) for k in ('failures','errors','skipped')):
@@ -53,6 +56,11 @@ jobs:
           found={x.get('name','').split('(')[0] for x in root.findall('testcase')}
           required={'changedContextAfterExecutingFenceNeverInvokesNativeOrRefunds', 'changedContextAfterNativeKeepsExecutingInsteadOfGuessing'}
           if not required.issubset(found): raise SystemExit(f'Missing runner tests: {sorted(required-found)}')
+          root=ET.parse(Path('build/test-results/test/TEST-ru.cherdakmd.chrdkregister.GeneratorLostJournalTest.xml')).getroot()
+          if any(int(root.get(k,'0')) for k in ('failures','errors','skipped')): raise SystemExit('Generator rebase suite failed/skipped')
+          found={x.get('name','').split('(')[0] for x in root.findall('testcase')}
+          required={'staticRebaseRejectsMissingCurrencyCapability', 'lostJournalRebasesOnlyAfterExplicitAcknowledgementAndPreservesEvidence'}
+          if not required.issubset(found): raise SystemExit(f'Missing rebase tests: {sorted(required-found)}')
           PY
       - name: Surface test failures
         if: failure()

@@ -172,6 +172,64 @@ class PaidActionsCurrencyRecoveryTest {
             verify(api,times(1)).commitGuildBankCharge(any(),eq(false));
         }
     }
+    @Test void generatorManualRebaseRefusesChangedCurrencyOrCoreAndPreservesEvidence() throws Exception {
+        String generator="generator-upgrades";
+        var s=new PaidActionStore(dir);s.markRegistered();var journal=new ChargeJournal(dir,generator,s.lineage());
+        String items=ChargeInventory.encode(new org.bukkit.inventory.ItemStack[36]);
+        var payment=journal.prepare(player,5,5,0,0,items,items,s.snapshot(),s.previewValue("tier","2"));
+        String originalSource=Files.readString(dir.resolve("paid-actions.json"));
+        String originalWal=Files.readString(dir.resolve("bank-charge.json"));
+        Path archive=dir.resolve("bank-charge-lost-"+payment.transaction()+".json");
+        var api=mock(ChrdkRegisterApi.class,withSettings().extraInterfaces(BankCurrencyEpochProvider.class));
+        var other=mock(ChrdkRegisterApi.class,withSettings().extraInterfaces(BankCurrencyEpochProvider.class));
+        var epoch=new AtomicReference<>("diamonds-v0");var current=new AtomicReference<ChrdkRegisterApi>(api);
+        when(api.personalBankAvailable()).thenReturn(true);when(other.personalBankAvailable()).thenReturn(true);
+        when(((BankCurrencyEpochProvider)api).bankCurrencyEpoch()).thenAnswer(i->epoch.get());
+        when(((BankCurrencyEpochProvider)other).bankCurrencyEpoch()).thenReturn("diamonds-v0");
+        when(api.bankChargeStatus(payment)).thenReturn(BankCharge.Status.UNAVAILABLE);
+        when(api.incomeSourceAvailable(generator,s.lineage())).thenReturn(true);
+        when(api.bankChargeSequence(generator,s.lineage())).thenReturn(5L);
+        var services=mock(ServicesManager.class);when(services.load(ChrdkRegisterApi.class)).thenAnswer(i->current.get());
+        try(var bukkit=mockStatic(Bukkit.class)) {
+            bukkit.when(Bukkit::isPrimaryThread).thenReturn(true);bukkit.when(Bukkit::getServicesManager).thenReturn(services);
+            var actions=new PaidActions(plugin(),current::get,()->null,generator,true);
+            when(api.bankChargeStatus(payment)).thenAnswer(i->{epoch.set("coins-v1");return BankCharge.Status.CONFLICT;});
+            assertFalse(actions.rebaseLostGeneratorHistory(payment.transaction(),"Console"));
+            assertEquals(originalWal,Files.readString(dir.resolve("bank-charge.json")));assertFalse(Files.exists(archive));
+            epoch.set("diamonds-v0");doReturn(BankCharge.Status.CONFLICT).when(api).bankChargeStatus(payment);
+            when(api.bankChargeSequence(generator,s.lineage())).thenAnswer(i->{current.set(other);return 5L;});
+            assertFalse(actions.rebaseLostGeneratorHistory(payment.transaction(),"Console"));
+            assertEquals(originalWal,Files.readString(dir.resolve("bank-charge.json")));assertFalse(Files.exists(archive));
+            assertEquals(originalSource,Files.readString(dir.resolve("paid-actions.json")));
+            current.set(api);doReturn(5L).when(api).bankChargeSequence(generator,s.lineage());
+            assertTrue(actions.rebaseLostGeneratorHistory(payment.transaction(),"Console"));
+            assertEquals(originalWal,Files.readString(archive));
+            var reopened=new ChargeJournal(dir,generator,s.lineage());assertNull(reopened.pending());assertEquals(6,reopened.nextSequence());
+            assertEquals(originalSource,Files.readString(dir.resolve("paid-actions.json")));
+            verify(other,never()).bankChargeStatus(any());verify(api,never()).creditEntitlementMinor(any(),any(),any(),any(),anyLong());
+        }
+    }
+    @Test void deferredGeneratorStartupCannotManuallyRebaseAfterBankAppears() throws Exception {
+        String generator="generator-upgrades";
+        var s=new PaidActionStore(dir);s.markRegistered();var journal=new ChargeJournal(dir,generator,s.lineage());
+        String items=ChargeInventory.encode(new org.bukkit.inventory.ItemStack[36]);
+        var payment=journal.prepare(player,5,5,0,0,items,items,s.snapshot(),s.previewValue("tier","2"));
+        String wal=Files.readString(dir.resolve("bank-charge.json"));
+        var api=mock(ChrdkRegisterApi.class,withSettings().extraInterfaces(BankCurrencyEpochProvider.class));
+        var epoch=new AtomicReference<>("coins-v1");
+        when(api.personalBankAvailable()).thenReturn(true);
+        when(((BankCurrencyEpochProvider)api).bankCurrencyEpoch()).thenAnswer(i->epoch.get());
+        var services=mock(ServicesManager.class);when(services.load(ChrdkRegisterApi.class)).thenReturn(api);
+        try(var bukkit=mockStatic(Bukkit.class)) {
+            bukkit.when(Bukkit::isPrimaryThread).thenReturn(true);bukkit.when(Bukkit::getServicesManager).thenReturn(services);
+            var actions=new PaidActions(plugin(),()->api,()->null,generator,true);
+            epoch.set("diamonds-v0");
+            assertFalse(actions.rebaseLostGeneratorHistory(payment.transaction(),"Console"));
+            assertEquals(wal,Files.readString(dir.resolve("bank-charge.json")));
+            assertFalse(Files.exists(dir.resolve("bank-charge-lost-"+payment.transaction()+".json")));
+            verify(api,never()).bankChargeStatus(any());
+        }
+    }
     @Test void changedContextAfterSourcePublicationKeepsWalUntilConfirmed() throws Exception {
         var payment=pending(); var journal=new ChargeJournal(dir,source,payment.lineage()); var store=new PaidActionStore(dir);
         var allowed=new java.util.concurrent.atomic.AtomicBoolean(true);

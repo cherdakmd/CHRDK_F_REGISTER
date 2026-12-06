@@ -267,24 +267,36 @@ public final class PaidActions {
     public boolean rebaseLostGeneratorHistory(UUID transaction, String operator) throws IOException {
         if(startupDeferred) return false;
         var core=legacyCurrency.current(); if(core==null) return false;
-        return rebaseLostGeneratorHistory(source, store, journal, core, transaction, operator, plugin.getLogger());
+        return rebaseLostGeneratorHistory(source, store, journal, core, transaction, operator, plugin.getLogger(),
+                () -> !startupDeferred && legacyCurrency.matches(core));
     }
+    /** Compatibility entry point; unlike the instance method it has no prior Core binding across calls. */
     public static boolean rebaseLostGeneratorHistory(String source, PaidActionStore store, ChargeJournal journal,
             ChrdkRegisterApi core, UUID transaction, String operator, java.util.logging.Logger logger) throws IOException {
-        if (!"generator-upgrades".equals(source) || core == null || transaction == null || operator == null || operator.isBlank()) return false;
+        var currency=new LegacyPaidActionCurrency(() -> core);
+        return rebaseLostGeneratorHistory(source, store, journal, core, transaction, operator, logger,
+                () -> currency.matches(core));
+    }
+    private static boolean rebaseLostGeneratorHistory(String source, PaidActionStore store, ChargeJournal journal,
+            ChrdkRegisterApi core, UUID transaction, String operator, java.util.logging.Logger logger,
+            BooleanSupplier currencyMatches) throws IOException {
+        if (!"generator-upgrades".equals(source) || core == null || transaction == null || operator == null || operator.isBlank()
+                || !currencyMatches.getAsBoolean()) return false;
         var pending = journal.pending();
         if (pending == null || !pending.payment().transaction().equals(transaction)) return false;
         var payment = pending.payment();
         if (!store.healthy() || !journal.healthy() || !store.registered() || !store.actions().isEmpty()
                 || !store.refunds().isEmpty() || !store.resolutions().isEmpty() || !store.values().isEmpty()
-                || !store.snapshot().equals(pending.beforeState()) || journal.nextSequence() != 1
-                || !core.personalBankAvailable() || !core.incomeSourceAvailable(source, store.lineage())
-                || core.bankChargeStatus(payment) != BankCharge.Status.CONFLICT) return false;
+                || !store.snapshot().equals(pending.beforeState()) || journal.nextSequence() != 1) return false;
+        if (!core.personalBankAvailable() || !currencyMatches.getAsBoolean()) return false;
+        if (!core.incomeSourceAvailable(source, store.lineage()) || !currencyMatches.getAsBoolean()) return false;
+        if (core.bankChargeStatus(payment) != BankCharge.Status.CONFLICT || !currencyMatches.getAsBoolean()) return false;
         long sequence = core.bankChargeSequence(source, store.lineage());
-        if (sequence <= payment.sequence() || sequence == Long.MAX_VALUE) return false;
+        if (!currencyMatches.getAsBoolean() || sequence <= payment.sequence() || sequence == Long.MAX_VALUE) return false;
         logger.warning("Ручное согласование утерянной истории генератора: оператор=" + operator
                 + ", transaction=" + transaction + ", bankSequence=" + sequence
                 + "; исход платежа неизвестен, услуга и возврат не выполняются. Архив: bank-charge-lost-" + transaction + ".json");
+        if (!currencyMatches.getAsBoolean()) return false;
         journal.archiveAndRebase(payment, sequence);
         logger.warning("Согласование журнала генератора завершено: transaction=" + transaction + ", bankSequence=" + sequence);
         return true;
