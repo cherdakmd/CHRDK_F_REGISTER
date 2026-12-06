@@ -831,7 +831,7 @@ PHP WASM прошли, `node --check` и `git diff --check` успешны. [CI 
 не прошли из-за дробной высоты 67,99998px при проверке порога 68px во время
 анимации; порог теста уточнён, узкий экран дополнительно адаптирован. Общий
 [Build](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47586885311)
-ещё выполняется, [последующий Build](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47587110805)
-ожидает очереди. Итог общей сборки этапа 28 [47585881297](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47585881297)
+на `4e8a5a56` прошёл, [последующий Build](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47587110805)
+на момент записи ещё не завершился. Итог общей сборки этапа 28 [47585881297](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47585881297)
 успешный. Предпросмотр использует только демонстрационный контент; реальный сайт
 и сервер не изменены. Установка, публикация, выпуск и миграция не проводились.
