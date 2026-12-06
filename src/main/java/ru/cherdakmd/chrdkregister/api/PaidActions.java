@@ -14,6 +14,7 @@ import java.util.function.*;
 public final class PaidActions {
     private final JavaPlugin plugin;
     private final Supplier<ChrdkRegisterApi> api;
+    private final LegacyPaidActionCurrency legacyCurrency;
     private final Supplier<Messages> messages;
     private final String source;
     private final boolean bankOnly;
@@ -29,16 +30,17 @@ public final class PaidActions {
     }
     /** @param bankOnly true prevents any physical-item tender for this service namespace. */
     public PaidActions(JavaPlugin plugin, Supplier<ChrdkRegisterApi> api, Supplier<Messages> messages, String source, boolean bankOnly) throws IOException {
-        this.plugin=plugin; this.api=api; this.messages=messages; this.source=source;
+        this.plugin=plugin; this.api=api; this.legacyCurrency=new LegacyPaidActionCurrency(api); this.messages=messages; this.source=source;
         this.bankOnly=bankOnly||BankCharge.bankOnlySource(source);
         store=new PaidActionStore(plugin.getDataFolder().toPath());
-        var core=api.get();
+        var core=legacyCurrency.current();
         UUID external=core instanceof IncomeSourceLineageProvider provider?provider.incomeSourceLineage(source):null;
+        if(core!=null&&!legacyCurrency.matches(core)) throw new IOException("Bank currency context changed while reading source lineage");
         reconcileLineage(plugin.getDataFolder().toPath(),source,store,external,plugin.getLogger()::info);
         var initial=new ChargeJournal(plugin.getDataFolder().toPath(),source,store.lineage());
         if (initial.pending()!=null && !ChargeInventory.valid(initial.pending())) throw new IOException("Неверный предметный план услуги");
         journal=new ChargeJournal(plugin.getDataFolder().toPath(),source,store.lineage());
-        store.bind(() -> !upgradingLegacy && paused());
+        store.bind(() -> legacyCurrency.current()==null || !upgradingLegacy && paused());
         recover(null);
     }
     /** До первого обязательства пустой журнал вправе принять зарегистрированный lineage банка.
@@ -64,22 +66,25 @@ public final class PaidActions {
     public boolean paused() { return !store.minor() || storagePaused(); }
     private boolean storagePaused() {
         if (!store.healthy() || !journal.healthy() || journal.pending()!=null) return true;
-        var core=api.get(); if(core==null) return true;
+        var core=legacyCurrency.current(); if(core==null) return true;
         long bankSequence=core.bankChargeSequence(source,store.lineage());
-        return sequenceMismatchRequiresPause(store.registered(), bankSequence, journal.nextSequence()-1, registrationRecoverable());
+        return !legacyCurrency.matches(core)||sequenceMismatchRequiresPause(store.registered(), bankSequence, journal.nextSequence()-1, registrationRecoverable());
     }
     /** Only a complete, empty receipt snapshot permits automatic unit upgrade.
      * Existing untagged receipts are ambiguous: never guess their units. */
     private boolean upgradeLegacyIfSafe() throws IOException {
         if (store.minor()) return true;
         if (storagePaused()) return false;
-        var core=api.get();
-        if (core==null || !core.personalBankAvailable()) return false;
-        if (!core.incomeSourceAvailable(source,store.lineage())) {
-            if (!registrationRecoverable() || !core.registerIncomeSource(source,store.lineage())) return false;
+        var core=legacyCurrency.current();
+        if (core==null) return false;
+        boolean available=core.incomeSourceAvailable(source,store.lineage());
+        if(!legacyCurrency.matches(core)) return false;
+        if (!available) {
+            if (!registrationRecoverable() || !core.registerIncomeSource(source,store.lineage()) || !legacyCurrency.matches(core)) return false;
         }
-        if (core.bankChargeSequence(source,store.lineage()) != journal.nextSequence()-1) return false;
+        if (core.bankChargeSequence(source,store.lineage()) != journal.nextSequence()-1 || !legacyCurrency.matches(core)) return false;
         var receipts=core.incomeSourceReceipts(source,store.lineage());
+        if(!legacyCurrency.matches(core)) return false;
         if (receipts==null || !receipts.isEmpty()) {
             if (!legacyWarning) {
                 legacyWarning=true;
@@ -108,10 +113,12 @@ public final class PaidActions {
     public boolean occupied(UUID player) { return paused() || store.occupied(player); }
     private void say(CommandSender p,String key,Object...args) { messages.get().send(p,"finance.service-"+key,args); }
     private boolean ready() throws IOException {
-        var core=api.get(); if (paused() || core==null || !core.personalBankAvailable()) return false;
-        if (core.incomeSourceAvailable(source,store.lineage())) { store.markRegistered(); return true; }
-        if (!registrationRecoverable()||!core.registerIncomeSource(source,store.lineage())) return false;
-        store.markRegistered(); return true;
+        var core=legacyCurrency.current(); if (core==null || paused() || !legacyCurrency.matches(core)) return false;
+        boolean available=core.incomeSourceAvailable(source,store.lineage());
+        if(!legacyCurrency.matches(core)) return false;
+        if (available) { store.markRegistered(); return legacyCurrency.matches(core); }
+        if (!registrationRecoverable()||!core.registerIncomeSource(source,store.lineage())||!legacyCurrency.matches(core)) return false;
+        store.markRegistered(); return legacyCurrency.matches(core);
     }
     private boolean eligible(Player p) {
         var core=api.get(); return p!=null && p.isOnline() && !p.isDead() && !p.hasMetadata("NPC") && core!=null && core.isAuthenticated(p)
@@ -120,19 +127,23 @@ public final class PaidActions {
     private boolean pay(Player payer,long price,Supplier<String> preview) throws IOException {
         if (!eligible(payer)) { say(payer,"mode"); return false; }
         if (!ready()) { say(payer,"wait"); return false; }
+        var core=legacyCurrency.current(); if(core==null) { say(payer,"wait"); return false; }
         var before=ChargeInventory.copy(payer.getInventory().getStorageContents());
-        var quote=api.get().diamondRate();
+        var quote=core.diamondRate();
         var plan=store.minor()
-                ?(bankOnly?ChargeInventory.planMinorBankOnly(before,price,api.get().spendableBankBalanceMinor(payer.getUniqueId()),quote.rateBps())
-                    :ChargeInventory.planMinor(before,price,api.get().spendableBankBalanceMinor(payer.getUniqueId()),quote.rateBps()))
-                :(bankOnly?ChargeInventory.planBankOnly(before,price,api.get().spendableBankBalance(payer.getUniqueId()))
-                    :ChargeInventory.plan(before,price,api.get().spendableBankBalance(payer.getUniqueId())));
+                ?(bankOnly?ChargeInventory.planMinorBankOnly(before,price,core.spendableBankBalanceMinor(payer.getUniqueId()),quote.rateBps())
+                    :ChargeInventory.planMinor(before,price,core.spendableBankBalanceMinor(payer.getUniqueId()),quote.rateBps()))
+                :(bankOnly?ChargeInventory.planBankOnly(before,price,core.spendableBankBalance(payer.getUniqueId()))
+                    :ChargeInventory.plan(before,price,core.spendableBankBalance(payer.getUniqueId())));
+        if(!legacyCurrency.matches(core)) { say(payer,"wait"); return false; }
         if (plan==null) { say(payer,"insufficient","cost",store.minor()?DiamondMoney.format(price):price); return false; }
         String afterState=preview.get();
+        if(!legacyCurrency.matches(core)) { say(payer,"wait"); return false; }
         var payment=store.minor()?journal.prepareMinor(payer.getUniqueId(),price,plan.debit(),plan.cash(),plan.change(),quote.rateBps(),ChargeInventory.encode(before),ChargeInventory.encode(plan.after()),store.snapshot(),afterState)
                 :journal.prepare(payer.getUniqueId(),price,plan.debit(),plan.cash(),plan.change(),ChargeInventory.encode(before),ChargeInventory.encode(plan.after()),store.snapshot(),afterState);
-        api.get().commitBankCharge(payer,payment,before);
-        var decision=ChargeInventory.recover(journal,api.get(),payer,store);
+        if(!legacyCurrency.matches(core)) { if(plan.cash()>0) lock(payer); say(payer,"wait"); return false; }
+        core.commitBankCharge(payer,payment,before);
+        var decision=ChargeInventory.recover(journal,core,payer,store,()->legacyCurrency.matches(core));
         if (decision==ChargeRecovery.Decision.ROLLBACK) { say(payer,"refused"); return false; }
         if (decision==ChargeRecovery.Decision.WAIT || decision==ChargeRecovery.Decision.CONFLICT) {
             if (plan.cash()>0) lock(payer); say(payer,"wait"); return false;
@@ -144,10 +155,13 @@ public final class PaidActions {
         if (!eligible(payer) || !eligible(actor)) { if (payer!=null) say(payer,"mode"); return false; }
         if (occupied(payer.getUniqueId()) || occupied(actor.getUniqueId())) { say(payer,"wait"); return false; }
         if (price<1 || price>1_000_000) { say(payer,"refused"); return false; }
-        int charged=store.minor()?Math.toIntExact(api.get().diamondRate().scaleMinor(price*100L)):price;
-        var a=new PaidActionStore.Action(UUID.randomUUID(),payer.getUniqueId(),actor.getUniqueId(),charged,kind,payload,PaidActionStore.Phase.READY);
         try {
+            var core=legacyCurrency.current(); if(core==null) { say(payer,"wait"); return false; }
+            int charged=store.minor()?Math.toIntExact(core.diamondRate().scaleMinor(price*100L)):price;
+            if(!legacyCurrency.matches(core)) { say(payer,"wait"); return false; }
+            var a=new PaidActionStore.Action(UUID.randomUUID(),payer.getUniqueId(),actor.getUniqueId(),charged,kind,payload,PaidActionStore.Phase.READY);
             if (!pay(payer,charged,()->store.preview(a))) return false;
+            if(!legacyCurrency.matches(core)) { say(payer,"wait"); return false; }
             boolean success=execute(store,a.id(),operation);
             if (!success) { flushRefunds(); say(payer,"refunding","cost",store.minor()?DiamondMoney.format(charged):price); }
             return success;
@@ -170,7 +184,9 @@ public final class PaidActions {
         try {
             if (occupied(payer.getUniqueId())) { say(payer,"wait"); return false; }
             if (price==0) { store.putValue(key,value); return true; }
-            long charged=store.minor()?api.get().diamondRate().scaleMinor(price*100L):price;
+            var core=legacyCurrency.current(); if(core==null) { say(payer,"wait"); return false; }
+            long charged=store.minor()?core.diamondRate().scaleMinor(price*100L):price;
+            if(!legacyCurrency.matches(core)) { say(payer,"wait"); return false; }
             return pay(payer,charged,()->store.previewValue(key,value));
         } catch (Exception error) { failure(payer,error); return false; }
     }
@@ -178,12 +194,17 @@ public final class PaidActions {
     public boolean putGuildBankValue(UUID payer, int price, String key, String value, boolean collectingDebt) {
         try {
             if (!source.equals("guilds") || payer == null || price < 1 || price > 1_000_000 || occupied(payer) || !ready()) return false;
+            var core=legacyCurrency.current(); if(core==null) return false;
             String empty = ChargeInventory.encode(new org.bukkit.inventory.ItemStack[36]);
-            long charged=store.minor()?api.get().diamondRate().scaleMinor(price*100L):price;
-            var payment=store.minor()?journal.prepareMinor(payer,charged,charged,0,0,api.get().diamondRate().rateBps(),empty,empty,store.snapshot(),store.previewValue(key,value))
-                    :journal.prepare(payer,price,price,0,0,empty,empty,store.snapshot(),store.previewValue(key,value));
-            api.get().commitGuildBankCharge(payment, collectingDebt);
-            var decision = ChargeInventory.recover(journal, api.get(), null, store);
+            var quote=core.diamondRate();
+            long charged=store.minor()?quote.scaleMinor(price*100L):price;
+            String before=store.snapshot(),after=store.previewValue(key,value);
+            if(!legacyCurrency.matches(core)) return false;
+            var payment=store.minor()?journal.prepareMinor(payer,charged,charged,0,0,quote.rateBps(),empty,empty,before,after)
+                    :journal.prepare(payer,price,price,0,0,empty,empty,before,after);
+            if(!legacyCurrency.matches(core)) return false;
+            core.commitGuildBankCharge(payment, collectingDebt);
+            var decision = ChargeInventory.recover(journal, core, null, store,()->legacyCurrency.matches(core));
             return decision == ChargeRecovery.Decision.COMPLETE;
         } catch (Exception error) { failure(null, error); return false; }
     }
@@ -203,17 +224,22 @@ public final class PaidActions {
     public boolean recover(Player player) {
         try {
             var p=journal.pending();
-            var decision=ChargeInventory.recover(journal,api.get(),player,store);
+            var core=legacyCurrency.current();
+            var decision=ChargeInventory.recover(journal,core,player,store,()->legacyCurrency.matches(core));
             if (decision==ChargeRecovery.Decision.WAIT || decision==ChargeRecovery.Decision.CONFLICT) {
                 if (player!=null && p!=null && p.payment().payer().equals(player.getUniqueId()) && p.payment().cash()>0) lock(player);
                 return false;
             }
-            if (storagePaused() || !upgradeLegacyIfSafe()) return false;
+            if (!legacyCurrency.matches(core) || storagePaused() || !upgradeLegacyIfSafe() || !legacyCurrency.matches(core)) return false;
             // Upgrade before any refund; otherwise a whole-unit receipt may
             // later be interpreted as minor units and paid a second time.
             // READY proves the native call never began; it may be refunded.
-            for (var a:store.actions()) if (a.phase()==PaidActionStore.Phase.READY) store.refundReady(a.id());
-            flushRefunds(); return true;
+            for (var a:store.actions()) if (a.phase()==PaidActionStore.Phase.READY) {
+                if(!legacyCurrency.matches(core)) return false;
+                store.refundReady(a.id());
+            }
+            if(!legacyCurrency.matches(core)) return false;
+            flushRefunds(); return legacyCurrency.matches(core);
         } catch (Exception error) { failure(player,error); return false; }
     }
     /** Явный операторский отказ от потерянной истории, только для нового журнала генератора.
@@ -244,10 +270,13 @@ public final class PaidActions {
     public void tick() { if (store.healthy() && journal.healthy()) recover(null); }
     public void flushRefunds() throws IOException {
         if (!ready()) return;
+        var core=legacyCurrency.current(); if(core==null) return;
         var rows=new ArrayList<>(store.refunds().entrySet()); if (rows.isEmpty()) return;
         for (int i=0;i<Math.min(16,rows.size());i++) {
+            if(!legacyCurrency.matches(core)) return;
             var row=rows.get(Math.floorMod(refundCursor++,rows.size()));
-            api.get().creditEntitlementMinor(source,store.lineage(),row.getKey().toString(),row.getKey(),row.getValue());
+            core.creditEntitlementMinor(source,store.lineage(),row.getKey().toString(),row.getKey(),row.getValue());
+            if(!legacyCurrency.matches(core)) return;
         }
     }
     public boolean admin(CommandSender sender,String[] args) {

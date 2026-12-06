@@ -3,6 +3,12 @@ package ru.cherdakmd.chrdkregister;
 import com.google.gson.JsonParser;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
+import org.bukkit.Bukkit;
+import org.bukkit.plugin.ServicesManager;
+import org.mockito.MockedStatic;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.io.TempDir;
 import ru.cherdakmd.chrdkregister.api.*;
 
@@ -20,6 +26,16 @@ class PaidActionsLegacyTransitionTest {
     @TempDir Path dir;
     final UUID owner = UUID.randomUUID();
     final String source = "teleports";
+    final AtomicReference<ChrdkRegisterApi> current=new AtomicReference<>();
+    MockedStatic<Bukkit> bukkit;
+    @BeforeEach void setupBukkit() {
+        var services=mock(ServicesManager.class);
+        when(services.load(ChrdkRegisterApi.class)).thenAnswer(i->current.get());
+        bukkit=mockStatic(Bukkit.class);
+        bukkit.when(Bukkit::isPrimaryThread).thenReturn(true);
+        bukkit.when(Bukkit::getServicesManager).thenReturn(services);
+    }
+    @AfterEach void closeBukkit() { bukkit.close(); }
 
     private PaidActionStore legacyWithRefund() throws Exception {
         var store = new PaidActionStore(dir); store.markRegistered();
@@ -38,7 +54,8 @@ class PaidActionsLegacyTransitionTest {
     }
     private ChrdkRegisterApi api(BankStore bank, boolean receiptsAvailable) { return api(bank, receiptsAvailable, false); }
     private ChrdkRegisterApi api(BankStore bank, boolean receiptsAvailable, boolean loseCreditAck) {
-        return (ChrdkRegisterApi) Proxy.newProxyInstance(ChrdkRegisterApi.class.getClassLoader(), new Class<?>[]{ChrdkRegisterApi.class}, (proxy, method, a) -> switch (method.getName()) {
+        return (ChrdkRegisterApi) Proxy.newProxyInstance(ChrdkRegisterApi.class.getClassLoader(), new Class<?>[]{ChrdkRegisterApi.class,BankCurrencyEpochProvider.class}, (proxy, method, a) -> switch (method.getName()) {
+            case "bankCurrencyEpoch" -> "diamonds-v0";
             case "personalBankAvailable" -> bank.available();
             case "bankChargeSequence" -> bank.bankChargeSequence((String)a[0], (UUID)a[1]);
             case "incomeSourceAvailable" -> bank.incomeSourceAvailable((String)a[0], (UUID)a[1]);
@@ -56,6 +73,7 @@ class PaidActionsLegacyTransitionTest {
         var plugin = mock(JavaPlugin.class);
         when(plugin.getDataFolder()).thenReturn(dir.toFile());
         when(plugin.getLogger()).thenReturn(Logger.getAnonymousLogger());
+        current.set(api);
         return new PaidActions(plugin, () -> api, () -> null, source);
     }
 
@@ -133,7 +151,7 @@ class PaidActionsLegacyTransitionTest {
         journal.prepare(owner,3,3,0,0,inventory,inventory,before,after);
         String sourceBefore=Files.readString(dir.resolve("paid-actions.json")); String journalBefore=Files.readString(dir.resolve("bank-charge.json"));
         var delegate=api(bank,true);
-        var unknown=(ChrdkRegisterApi)Proxy.newProxyInstance(ChrdkRegisterApi.class.getClassLoader(),new Class<?>[]{ChrdkRegisterApi.class},
+        var unknown=(ChrdkRegisterApi)Proxy.newProxyInstance(ChrdkRegisterApi.class.getClassLoader(),new Class<?>[]{ChrdkRegisterApi.class,BankCurrencyEpochProvider.class},
                 (proxy,method,args)->method.getName().equals("bankChargeStatus") ? BankCharge.Status.UNAVAILABLE : method.invoke(delegate,args));
         var payments=open(unknown); assertTrue(payments.paused()); assertFalse(payments.store().minor());
         assertEquals(sourceBefore,Files.readString(dir.resolve("paid-actions.json")));

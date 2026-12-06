@@ -136,11 +136,19 @@ public final class ChargeInventory {
     }
     /** При cash=0 актуальный playerdata не нужен; при доплате нужен durable native nonce. */
     public static ChargeRecovery.Decision recover(ChargeJournal journal,ChrdkRegisterApi api,Player player,Source source) throws IOException {
+        return recover(journal,api,player,source,()->true);
+    }
+    /** Caller-supplied context fence. A failed/changed check preserves the pending journal. */
+    public static ChargeRecovery.Decision recover(ChargeJournal journal,ChrdkRegisterApi api,Player player,Source source,
+                                                   java.util.function.BooleanSupplier context) throws IOException {
+        if(!context.getAsBoolean()) return ChargeRecovery.Decision.WAIT;
         var pending=journal.pending(); if(pending==null) return ChargeRecovery.Decision.COMPLETE;
         if(!journal.healthy()||!valid(pending)) return ChargeRecovery.Decision.CONFLICT;
         if(api==null) return ChargeRecovery.Decision.WAIT;
-        return ChargeRecovery.recover(journal,api.bankChargeStatus(pending.payment()),
-                pending.payment().cash()==0?null:inventory(player,pending.payment().source(),()->api.isAuthenticated(player)),source);
+        var status=api.bankChargeStatus(pending.payment());
+        if(!context.getAsBoolean()) return ChargeRecovery.Decision.WAIT;
+        return ChargeRecovery.recover(journal,status,
+                pending.payment().cash()==0?null:inventory(player,pending.payment().source(),()->api.isAuthenticated(player)),source,context);
     }
     private ChargeInventory() { }
 }

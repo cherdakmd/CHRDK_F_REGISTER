@@ -24,6 +24,12 @@ public final class ChargeRecovery {
      * Источник/журнал не закрываются, пока playerdata checkpoint не вернулся без исключения. */
     public static Decision recover(ChargeJournal journal,BankCharge.Status status,InventoryTransfer.Inventory inventory,
                                    ChargeInventory.Source source) throws IOException {
+        return recover(journal,status,inventory,source,()->true);
+    }
+    /** The context check is observational and cannot provide exclusive cross-store locking. */
+    public static Decision recover(ChargeJournal journal,BankCharge.Status status,InventoryTransfer.Inventory inventory,
+                                   ChargeInventory.Source source,java.util.function.BooleanSupplier context) throws IOException {
+        if(!context.getAsBoolean()) return Decision.WAIT;
         var pending=journal.pending(); if(pending==null) return Decision.COMPLETE;
         if(!journal.healthy()) return Decision.CONFLICT;
         var c=pending.payment(); String state=source.snapshot();
@@ -33,13 +39,20 @@ public final class ChargeRecovery {
         var decision=decide(status,c.cash(),before,after,c.cash()>0&&inventory.matches(pending.beforeInventory()),
                 c.cash()>0&&inventory.matches(pending.afterInventory()),witness);
         if(decision==Decision.APPLY_AFTER||decision==Decision.COMPLETE) {
+            if(!context.getAsBoolean()) return Decision.WAIT;
             if(c.cash()>0) {
                 var proof=InventoryTransfer.recover(new InventoryTransfer.Intent(c.transaction(),c.payer(),pending.beforeInventory(),pending.afterInventory()),inventory);
                 if(proof==InventoryTransfer.Decision.WAIT) return Decision.WAIT;
                 if(proof!=InventoryTransfer.Decision.APPLIED) return Decision.CONFLICT;
             }
-            source.publish(pending.beforeState(),pending.afterState()); journal.complete(c);
-        } else if(decision==Decision.ROLLBACK) journal.rollback(c);
+            if(!context.getAsBoolean()) return Decision.WAIT;
+            source.publish(pending.beforeState(),pending.afterState());
+            if(!context.getAsBoolean()) return Decision.WAIT;
+            journal.complete(c);
+        } else if(decision==Decision.ROLLBACK) {
+            if(!context.getAsBoolean()) return Decision.WAIT;
+            journal.rollback(c);
+        }
         return decision;
     }
     private ChargeRecovery() { }

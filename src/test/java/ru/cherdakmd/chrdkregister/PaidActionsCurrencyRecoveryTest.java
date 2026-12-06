@@ -1,0 +1,123 @@
+package ru.cherdakmd.chrdkregister;
+
+import org.bukkit.Bukkit;
+import org.bukkit.plugin.ServicesManager;
+import org.bukkit.plugin.java.JavaPlugin;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import ru.cherdakmd.chrdkregister.api.*;
+import java.nio.file.*;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.logging.Logger;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+/** Synthetic snapshots; these checks do not establish cross-store exclusivity or data provenance. */
+class PaidActionsCurrencyRecoveryTest {
+    @TempDir Path dir;
+    final UUID player=UUID.randomUUID();
+    final String source="claim-teleports";
+    private BankCharge pending() throws Exception {
+        var s=new PaidActionStore(dir);s.markRegistered();
+        var j=new ChargeJournal(dir,source,s.lineage());
+        var items=ChargeInventory.encode(new org.bukkit.inventory.ItemStack[36]);
+        return j.prepareMinor(player,100,100,0,0,10000,items,items,s.snapshot(),s.previewValue("target","synthetic"));
+    }
+    private JavaPlugin plugin() {
+        var plugin=mock(JavaPlugin.class);
+        when(plugin.getDataFolder()).thenReturn(dir.toFile());when(plugin.getLogger()).thenReturn(Logger.getAnonymousLogger());
+        return plugin;
+    }
+    @Test void unknownAndChangedEpochLeavePendingUntilConfirmedLegacyRecovery() throws Exception {
+        var payment=pending();String before=Files.readString(dir.resolve("paid-actions.json"));String wal=Files.readString(dir.resolve("bank-charge.json"));
+        var api=mock(ChrdkRegisterApi.class,withSettings().extraInterfaces(BankCurrencyEpochProvider.class));
+        var epoch=new AtomicReference<>("coins-v1");
+        when(api.personalBankAvailable()).thenReturn(true);
+        when(((BankCurrencyEpochProvider)api).bankCurrencyEpoch()).thenAnswer(i->epoch.get());
+        when(api.bankChargeStatus(payment)).thenAnswer(i->{epoch.set("coins-v1");return BankCharge.Status.COMMITTED;});
+        var services=mock(ServicesManager.class);when(services.load(ChrdkRegisterApi.class)).thenReturn(api);
+        try(var bukkit=mockStatic(Bukkit.class)) {
+            bukkit.when(Bukkit::isPrimaryThread).thenReturn(true);bukkit.when(Bukkit::getServicesManager).thenReturn(services);
+            var actions=new PaidActions(plugin(),()->api,()->null,source,true);
+            assertTrue(actions.paused());assertFalse(actions.recover(null));actions.tick();
+            assertThrows(IllegalStateException.class,()->actions.store().putValue("other","value"));
+            assertEquals(before,Files.readString(dir.resolve("paid-actions.json")));assertEquals(wal,Files.readString(dir.resolve("bank-charge.json")));
+            verify(api,never()).bankChargeStatus(any());verify(api,never()).creditEntitlementMinor(any(),any(),any(),any(),anyLong());
+            epoch.set("diamonds-v0");assertFalse(actions.recover(null));
+            assertEquals(before,Files.readString(dir.resolve("paid-actions.json")));assertEquals(wal,Files.readString(dir.resolve("bank-charge.json")));
+            doReturn(BankCharge.Status.COMMITTED).when(api).bankChargeStatus(payment);
+            when(api.bankChargeSequence(source,payment.lineage())).thenReturn(1L);
+            when(api.incomeSourceAvailable(source,payment.lineage())).thenReturn(true);
+            epoch.set("diamonds-v0");assertTrue(actions.recover(null));
+            assertNull(new ChargeJournal(dir,source,payment.lineage()).pending());
+            assertEquals("synthetic",new PaidActionStore(dir).values().get("target"));
+            verify(api,times(2)).bankChargeStatus(payment);
+        }
+    }
+    @Test void replacedCoreDuringStatusCannotRollbackMissingReceipt() throws Exception {
+        var payment=pending();String before=Files.readString(dir.resolve("paid-actions.json"));String wal=Files.readString(dir.resolve("bank-charge.json"));
+        var api=mock(ChrdkRegisterApi.class,withSettings().extraInterfaces(BankCurrencyEpochProvider.class));
+        var other=mock(ChrdkRegisterApi.class,withSettings().extraInterfaces(BankCurrencyEpochProvider.class));
+        when(api.personalBankAvailable()).thenReturn(true);when(other.personalBankAvailable()).thenReturn(true);
+        when(((BankCurrencyEpochProvider)api).bankCurrencyEpoch()).thenReturn("diamonds-v0");
+        when(((BankCurrencyEpochProvider)other).bankCurrencyEpoch()).thenReturn("diamonds-v0");
+        var current=new AtomicReference<ChrdkRegisterApi>(api);var services=mock(ServicesManager.class);
+        when(services.load(ChrdkRegisterApi.class)).thenAnswer(i->current.get());
+        when(api.bankChargeStatus(payment)).thenAnswer(i->{current.set(other);return BankCharge.Status.MISSING;});
+        try(var bukkit=mockStatic(Bukkit.class)) {
+            bukkit.when(Bukkit::isPrimaryThread).thenReturn(true);bukkit.when(Bukkit::getServicesManager).thenReturn(services);
+            var actions=new PaidActions(plugin(),current::get,()->null,source,true);
+            assertTrue(actions.paused());assertFalse(actions.recover(null));
+            assertEquals(before,Files.readString(dir.resolve("paid-actions.json")));assertEquals(wal,Files.readString(dir.resolve("bank-charge.json")));
+            verify(other,never()).bankChargeStatus(any());
+            current.set(api);doReturn(BankCharge.Status.MISSING).when(api).bankChargeStatus(payment);
+            when(api.bankChargeSequence(source,payment.lineage())).thenReturn(0L);
+            when(api.incomeSourceAvailable(source,payment.lineage())).thenReturn(true);
+            assertTrue(actions.recover(null));assertNull(new ChargeJournal(dir,source,payment.lineage()).pending());
+            assertEquals(before,Files.readString(dir.resolve("paid-actions.json")));
+        }
+    }
+    @Test void nullUnknownUnavailableBankAndOffThreadCannotReadStatus() throws Exception {
+        pending();String before=Files.readString(dir.resolve("paid-actions.json"));String wal=Files.readString(dir.resolve("bank-charge.json"));
+        var api=mock(ChrdkRegisterApi.class,withSettings().extraInterfaces(BankCurrencyEpochProvider.class));
+        var epoch=new AtomicReference<String>(null);var available=new java.util.concurrent.atomic.AtomicBoolean(true);
+        when(api.personalBankAvailable()).thenAnswer(i->available.get());
+        when(((BankCurrencyEpochProvider)api).bankCurrencyEpoch()).thenAnswer(i->epoch.get());
+        var services=mock(ServicesManager.class);when(services.load(ChrdkRegisterApi.class)).thenReturn(api);
+        try(var bukkit=mockStatic(Bukkit.class)) {
+            bukkit.when(Bukkit::isPrimaryThread).thenReturn(true);bukkit.when(Bukkit::getServicesManager).thenReturn(services);
+            var actions=new PaidActions(plugin(),()->api,()->null,source,true);
+            assertFalse(actions.recover(null));epoch.set("unknown");assertFalse(actions.recover(null));
+            epoch.set("diamonds-v0");available.set(false);assertFalse(actions.recover(null));
+            available.set(true);bukkit.when(Bukkit::isPrimaryThread).thenReturn(false);assertFalse(actions.recover(null));
+            verify(api,never()).bankChargeStatus(any());
+            assertEquals(before,Files.readString(dir.resolve("paid-actions.json")));assertEquals(wal,Files.readString(dir.resolve("bank-charge.json")));
+        }
+    }
+    @Test void changedContextAfterSourcePublicationKeepsWalUntilConfirmed() throws Exception {
+        var payment=pending(); var journal=new ChargeJournal(dir,source,payment.lineage()); var store=new PaidActionStore(dir);
+        var allowed=new java.util.concurrent.atomic.AtomicBoolean(true);
+        ChargeInventory.Source changedAfterPublish=new ChargeInventory.Source() {
+            public String snapshot() { return store.snapshot(); }
+            public void publish(String before,String after) throws java.io.IOException { store.publish(before,after);allowed.set(false); }
+        };
+        assertEquals(ChargeRecovery.Decision.WAIT,ChargeRecovery.recover(journal,BankCharge.Status.COMMITTED,null,changedAfterPublish,allowed::get));
+        assertNotNull(journal.pending());assertEquals("synthetic",store.values().get("target"));
+        allowed.set(true);
+        assertEquals(ChargeRecovery.Decision.COMPLETE,ChargeRecovery.recover(journal,BankCharge.Status.COMMITTED,null,store,allowed::get));
+        assertNull(journal.pending());assertEquals("synthetic",store.values().get("target"));
+    }
+    @Test void absentCapabilityOrBankRefusesRecoveryWithoutTouchingExistingFiles() throws Exception {
+        pending();var before=Files.readString(dir.resolve("paid-actions.json"));var wal=Files.readString(dir.resolve("bank-charge.json"));
+        var api=mock(ChrdkRegisterApi.class);when(api.personalBankAvailable()).thenReturn(true);
+        var services=mock(ServicesManager.class);when(services.load(ChrdkRegisterApi.class)).thenReturn(api);
+        try(var bukkit=mockStatic(Bukkit.class)) {
+            bukkit.when(Bukkit::isPrimaryThread).thenReturn(true);bukkit.when(Bukkit::getServicesManager).thenReturn(services);
+            var actions=new PaidActions(plugin(),()->api,()->null,source,true);
+            assertTrue(actions.paused());assertFalse(actions.recover(null));
+            assertEquals(before,Files.readString(dir.resolve("paid-actions.json")));assertEquals(wal,Files.readString(dir.resolve("bank-charge.json")));
+            verify(api,never()).bankChargeStatus(any());
+        }
+    }
+}
