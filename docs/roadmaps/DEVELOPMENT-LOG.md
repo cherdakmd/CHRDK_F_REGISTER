@@ -1187,3 +1187,10 @@ listener или необработанной ошибке вне охвачен�
 fence по-прежнему не атомарны; асинхронный save, совместное владение и история
 обязательств требуют дальнейшей работы. Реальные данные не изменялись, релиз
 не публиковался.
+
+На `d35727af` прошли [Common Goals CI](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47669781164)
+с обязательными синтетическими тестами без пропусков, [PvP](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47669781135),
+[монетная модель](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47669781163) и
+[общий Build](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47669781195).
+Проверки не подтверждают работу listener на установленном сервере и не
+разрешают миграцию или выпуск общего релиза.
