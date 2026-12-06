@@ -43,4 +43,5 @@ jobs:
         run: |
           npm ci --prefix web --ignore-scripts
           export CHROME_BIN="$(command -v google-chrome || command -v google-chrome-stable)"
-          node integrations/namelessmc/tests/home-browser.cjs /tmp/chrdk-home-fixture.html
+          set -o pipefail
+          node integrations/namelessmc/tests/home-browser.cjs /tmp/chrdk-home-fixture.html 2>&1 | tee /tmp/chrdk-home-browser.log || { echo "::error title=Home browser fixture::$(tail -15 /tmp/chrdk-home-browser.log | tr '\n' ' ')"; exit 1; }
