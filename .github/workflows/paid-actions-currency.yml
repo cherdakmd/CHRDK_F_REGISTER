@@ -53,3 +53,15 @@ jobs:
           required={'changedContextAfterExecutingFenceNeverInvokesNativeOrRefunds', 'changedContextAfterNativeKeepsExecutingInsteadOfGuessing'}
           if not required.issubset(found): raise SystemExit(f'Missing runner tests: {sorted(required-found)}')
           PY
+      - name: Surface test failures
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          for p in Path('build/test-results/test').glob('TEST-*.xml'):
+              for case in ET.parse(p).getroot().findall('testcase'):
+                  for failure in case.findall('failure')+case.findall('error'):
+                      message=(failure.text or failure.get('message','failure'))[:5000].replace('%','%25').replace('\n','%0A').replace('\r','%0D')
+                      print(f'::error title={case.get("classname")}.{case.get("name")}::{message}')
+          PY

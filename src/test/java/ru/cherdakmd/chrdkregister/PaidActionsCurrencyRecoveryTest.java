@@ -109,7 +109,7 @@ class PaidActionsCurrencyRecoveryTest {
             epoch.set("diamonds-v0");actions.tick();assertTrue(actions.paused());assertFalse(actions.recover(null));
             assertThrows(IllegalStateException.class,()->actions.store().putValue("x","y"));
             String before=actions.store().snapshot();
-            String after=before.replace("\"registered\":false","\"registered\":true").replace("\"valuesInitialized\":false","\"valuesInitialized\":true");
+            String after=before.replace("\"registered\": false","\"registered\": true").replace("\"valuesInitialized\": false","\"valuesInitialized\": true");
             assertNotEquals(before,after);
             assertThrows(java.io.IOException.class,()->actions.store().publish(before,after));
             assertFalse(Files.exists(dir.resolve("paid-actions.json")));assertFalse(Files.exists(dir.resolve("bank-charge.json")));
