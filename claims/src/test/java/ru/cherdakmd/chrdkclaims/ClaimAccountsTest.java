@@ -101,7 +101,7 @@ class ClaimAccountsTest {
         assertFalse(bridge.contains("fundClaimPaymentMinor"),"Claims must never supplement /bal with physical items");
         assertTrue(bridge.contains("knownBankPlayer(name)"));
         assertTrue(bridge.contains("commitClaimExchange(t)"));
-        assertTrue(bridge.contains("financialPending()==null"));
+        assertTrue(bridge.contains("financialPending()!=null"),"pending WAL must reject account readiness");
         assertTrue(service.contains("ClaimUpkeep.day")); assertTrue(service.contains("finance.bank-commands"));
         var userFile=dir.resolve("messages.yml");
         Files.writeString(userFile,"claims:\n  profile-treasury: 'Старая пользовательская казна'\n");

@@ -21,11 +21,7 @@ jobs:
       - run: python3 .github/scripts/prepare_papi.py
       - name: Test Claims store, legacy currency gate and financial recovery
         run: |
-          ./gradlew --no-daemon --no-configuration-cache -Pchrdk.papiJar=build/dependencies/PlaceholderAPI-2.12.3.jar :claims:test \
-            --tests 'ru.cherdakmd.chrdkclaims.ClaimBankBridgeCurrencyTest' \
-            --tests 'ru.cherdakmd.chrdkclaims.ClaimFinanceTest' \
-            --tests 'ru.cherdakmd.chrdkclaims.ClaimStoreTest' \
-            --tests 'ru.cherdakmd.chrdkclaims.ClaimCleanStartTest'
+          ./gradlew --no-daemon --no-configuration-cache -Pchrdk.papiJar=build/dependencies/PlaceholderAPI-2.12.3.jar :claims:test
       - name: Ensure required tests executed without skips
         run: |
           python3 - <<'PY'
