@@ -48,9 +48,11 @@ const assert = require('node:assert/strict');
         const layout = await page.evaluate(() => {
           const rect = selector => document.querySelector(selector).getBoundingClientRect();
           return {left: rect('.chrdk-section-heading').toJSON(), right: rect('.chrdk-sidebar-heading').toJSON(),
+                  title: rect('#chrdk-community-title').toJSON(), sideTitle: rect('.chrdk-sidebar-heading .chrdk-eyebrow').toJSON(),
                   news: rect('.chrdk-forum-post').toJSON(), chat: rect('.chrdk-chat').toJSON()};
         });
         assert.ok(Math.abs(layout.left.bottom - layout.right.bottom) < 1, `Heading lines not aligned at ${width}: ${JSON.stringify(layout)}`);
+        assert.ok(Math.abs(layout.title.bottom - layout.sideTitle.bottom) <= 4, `Heading text not aligned at ${width}: ${JSON.stringify(layout)}`);
         assert.ok(Math.abs(layout.news.top - layout.chat.top) < 1, `Columns not aligned at ${width}: ${JSON.stringify(layout)}`);
       }
       const copy = page.locator('.chrdk-copy-address');
