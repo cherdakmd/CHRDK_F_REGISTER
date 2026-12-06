@@ -20,7 +20,8 @@ class ClaimFinanceTest {
     ClaimStore store; Bank bank;
     class Bank implements ClaimFinance.Bank {
         BankStore root=new BankStore(dir.resolve("root"),log);
-        boolean hide,hideAfterCommit,refuse; int commits; long inventoryDiamonds=28; Runnable afterResolve=()->{};
+        boolean hide,hideAfterCommit,refuse,legacyCurrency=true; int commits; long inventoryDiamonds=28; Runnable afterResolve=()->{};
+        public boolean currencyReady() { return legacyCurrency; }
         Bank() {root.load();root.open(owner,"Owner");root.open(buyer,"Buyer");root.deposit(buyer,"Buyer",100);root.flush();}
         UUID id(String name) {return name.equalsIgnoreCase("Owner")?owner:name.equalsIgnoreCase("Buyer")?buyer:null;}
         public boolean ready(String name) {return !hide&&id(name)!=null&&root.importLegacyClaims(id(name),name,store.legacyTreasuryOf(name));}
@@ -51,6 +52,27 @@ class ClaimFinanceTest {
     Path file() {return dir.resolve("claims/claims-data.json");}
     Claim claim() {var c=new Claim("world",0,0,"Owner",now);c.members.add("Friend");c.setRole("Friend",Claim.Role.ACCESS);store.add(c);return c;}
     boolean buy() {return ClaimLand.buy(store,"world",0,0,"Buyer",30,now+ClaimMath.DAY_MILLIS);}
+    @Test void unavailableCurrencyStopsBeforeSourceRegistrationOrFileCreation() {
+        store=new ClaimStore(dir.resolve("fresh-claims"),log);store.load();bank=new Bank();bank.legacyCurrency=false;
+        store.accounts(bank);store.finance=new ClaimFinance(store,bank);
+        assertFalse(store.finance.binding());assertFalse(store.finance.recover());
+        assertFalse(Files.exists(dir.resolve("fresh-claims/claims-data.json")));
+        assertNull(bank.root.incomeSourceLineage("claim-land"));
+    }
+    @Test void currencyChangeAfterQuoteDoesNotPrepareOrCharge() throws Exception {
+        start(); String before=Files.readString(file()); bank.afterResolve=()->bank.legacyCurrency=false;
+        assertFalse(buy());assertEquals(0,bank.commits);assertEquals(100,bank.balance("Buyer"));
+        assertNull(store.financialPending());assertEquals(before,Files.readString(file()));
+    }
+    @Test void pendingCommittedReceiptCannotPublishDomainInUnknownCurrency() throws Exception {
+        start();bank.hideAfterCommit=true;assertFalse(buy());assertNotNull(store.financialPending());
+        assertEquals(70,bank.balance("Buyer"));String pending=Files.readString(file());
+        bank.hide=false;bank.hideAfterCommit=false;bank.legacyCurrency=false;
+        assertFalse(store.finance.recover());assertNotNull(store.financialPending());assertNull(store.claimAt("world",0,0));
+        assertEquals(pending,Files.readString(file()));assertEquals(1,bank.commits);
+        bank.legacyCurrency=true;assertTrue(store.finance.recover());
+        assertEquals("Buyer",store.claimAt("world",0,0).owner);assertEquals(70,bank.balance("Buyer"));assertEquals(1,bank.commits);
+    }
     @Test void readReadyCannotRegisterImportFundsRecoverOrChangeEitherSnapshot() {
         start();String source=store.domainJson(),root=bank.root.snapshotJson();
         assertTrue(store.finance.readReady());assertEquals(source,store.domainJson());assertEquals(root,bank.root.snapshotJson());

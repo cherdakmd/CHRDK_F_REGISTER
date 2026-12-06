@@ -206,17 +206,18 @@ public final class ClaimsPlugin extends JavaPlugin implements Listener {
 
     /** The bank balance is never reset; only a matching or still-empty Claims cursor may cross the cutover. */
     private boolean cleanResetBankSafe(ClaimStore.CleanSeed seed) {
-        if(coreApi==null||!coreApi.personalBankAvailable()) return false;
-        java.util.UUID external=coreApi.claimSourceLineage();
-        if(seed==null) {
-            if(external==null) return true;
-            return coreApi.claimExchangeSequence(external)==0;
+        var api=coreApi;
+        if(!ClaimBankBridge.legacyCurrencyAvailable(this,api)) return false;
+        java.util.UUID external=api.claimSourceLineage();
+        boolean safe;
+        if(seed==null) safe=external==null||api.claimExchangeSequence(external)==0;
+        else if(external==null) safe=!seed.registered()&&seed.sequence()==0;
+        else {
+            long highWater=api.claimExchangeSequence(external);
+            safe=highWater>=0&&(seed.sequence()==0&&highWater==0
+                    ||seed.registered()&&seed.lineage().equals(external)&&seed.sequence()==highWater);
         }
-        if(external==null) return !seed.registered()&&seed.sequence()==0;
-        long highWater=coreApi.claimExchangeSequence(external);
-        if(highWater<0) return false;
-        if(seed.sequence()==0&&highWater==0) return true;
-        return seed.registered()&&seed.lineage().equals(external)&&seed.sequence()==highWater;
+        return safe&&ClaimBankBridge.legacyCurrencyAvailable(this,api);
     }
 
     @Override

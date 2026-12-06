@@ -5,7 +5,6 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.reflect.TypeToken;
 
 import java.io.IOException;
-import java.io.Reader;
 import java.io.Writer;
 import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
@@ -360,6 +359,12 @@ public final class ClaimStore {
         if (data == null) {
             return invalidRead(new IllegalArgumentException("Пустой файл приватов"), quarantineInvalid);
         }
+        // This version understands only untagged legacy amounts. Do not quarantine,
+        // rewrite, or interpret ANY explicitly tagged future currency as diamonds.
+        if (data.containsKey("currencyEpoch")) {
+            protectUnknownState("Неподдерживаемая валютная эпоха Claims");
+            return false;
+        }
         try {
             read(data);
             var json=GSON.toJsonTree(data).getAsJsonObject();
@@ -707,6 +712,7 @@ public final class ClaimStore {
         if(!after.equals(copy.domainJson())) throw new IllegalArgumentException("noncanonical/normalizing frozen domain");
     }
     private static void validateDomain(com.google.gson.JsonObject json) {
+        if(json.has("currencyEpoch")) throw new IllegalArgumentException("unsupported claim domain currency epoch");
         ru.cherdakmd.chrdkregister.api.FinanceNumbers.requireIntegral(json);
         if(integer(json,"version")!=4||!json.has("claims")||!json.get("claims").isJsonArray()||!json.has("treasury")||!json.get("treasury").isJsonObject()) throw new IllegalArgumentException("claim domain");
         var seen=new java.util.HashSet<String>();
@@ -833,9 +839,9 @@ public final class ClaimStore {
 
     /** Проверка, что файл — корректный JSON-объект данных (до подмены рабочего файла). */
     private boolean isReadableData(Path source) {
-        try (Reader reader = Files.newBufferedReader(source, StandardCharsets.UTF_8)) {
-            Map<String, Object> data = GSON.fromJson(reader, DATA_TYPE);
-            return data != null;
+        try {
+            // Never replace the active file with an explicitly tagged future currency.
+            return !ClaimJson.read(source).has("currencyEpoch");
         } catch (IOException | RuntimeException exception) {
             logger.warning("[CHRDK_Claims] Копия " + source.getFileName()
                     + " не читается как данные приватов: " + exception.getMessage());

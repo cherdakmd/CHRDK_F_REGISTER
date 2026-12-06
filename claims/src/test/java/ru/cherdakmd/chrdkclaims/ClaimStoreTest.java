@@ -27,6 +27,34 @@ class ClaimStoreTest {
     }
 
     @Test
+    void taggedCurrencyNeverLoadsOverwritesQuarantinesOrSeedsCleanReset() throws IOException {
+        Path file=dir.resolve("claims-data.json");
+        for(String marker:List.of("null", "\"diamonds-v0\"", "\"coins-v1\"", "false")) {
+            String source="{\"currencyEpoch\":"+marker+",\"claims\":[]}";
+            Files.writeString(file,source,StandardCharsets.UTF_8);
+            var target=store();target.load();assertFalse(target.moneyAvailable());
+            assertNotNull(target.protectedClaimAt("world",1,2));
+            target.markDirty();target.save();assertEquals(source,Files.readString(file));
+            var readOnly=store();assertFalse(readOnly.loadReadOnly());
+            org.junit.jupiter.api.Assertions.assertThrows(IOException.class,()->ClaimStore.inspectCleanSeed(dir,Logger.getAnonymousLogger()));
+            try(var paths=Files.list(dir)) {
+                assertFalse(paths.anyMatch(p->p.getFileName().toString().contains(".corrupt-")||p.getFileName().toString().contains(".pre-clean-")));
+            }
+        }
+    }
+    @Test
+    void restoreRejectsTaggedCurrencyBeforeReplacingCurrentSnapshot() throws IOException {
+        var target=store();target.addTreasury("Steve",5);target.save();
+        Path file=dir.resolve("claims-data.json"), backup=dir.resolve("claims-data.json.tagged");
+        String before=Files.readString(file);
+        for(String marker:List.of("null", "\"diamonds-v0\"", "\"coins-v1\"")) {
+            Files.writeString(backup,"{\"currencyEpoch\":"+marker+",\"claims\":[]}");
+            assertEquals(ClaimStore.RestoreResult.INVALID,target.restoreFrom(backup.getFileName().toString()));
+            assertEquals(before,Files.readString(file));
+        }
+    }
+
+    @Test
     void roundTripKeepsClaimsTreasuryNoticesAndStats() {
         ClaimStore store = store();
         Claim claim = new Claim("world", 3, -7, "Steve", 1_700_000_000_000L);
