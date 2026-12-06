@@ -14,6 +14,10 @@ import java.util.function.Supplier;
  * and this bank source for the complete delivery, not just one method call.
  * The boolean callback reports that external lease; this class cannot acquire or
  * verify it. A full snapshot, correct bank currency and lineage are mandatory.
+ * The first successfully verified service is pinned for this adapter's lifetime;
+ * a replacement or changed context fails closed rather than mixing snapshots.
+ * This detects some changes, not an ABA, mutation within one service, or races
+ * between checks. It does not replace the exclusive lease.
  */
 public final class CoreCoinBank implements BoxCoinDelivery.Bank {
     private static final long MAX_CREDIT_MINOR = 100_000_000_000L;
@@ -22,6 +26,8 @@ public final class CoreCoinBank implements BoxCoinDelivery.Bank {
     private final UUID lineage;
     private final Class<?> api, epochProvider;
     private final Method available, epoch, sourceAvailable, allReceipts, credited, credit;
+    // Accessed only while holding this instance's monitor. Never silently adopt a replacement.
+    private Object boundService;
 
     /** Resolve the capability on Core's own classloader. Older Core fails closed. */
     public CoreCoinBank(Class<?> api, Supplier<?> services, UUID lineage, BooleanSupplier exclusive)
@@ -44,9 +50,13 @@ public final class CoreCoinBank implements BoxCoinDelivery.Bank {
         if (!BoxCoinDelivery.SOURCE.equals(source) || !lineage.equals(requested)
                 || !BoxCoinDelivery.EPOCH.equals(requiredEpoch) || !exclusive.getAsBoolean()) return null;
         Object service=services.get();
-        if (!api.isInstance(service) || !epochProvider.isInstance(service)) return null;
+        if ((boundService!=null && boundService!=service) || !api.isInstance(service) || !epochProvider.isInstance(service)) return null;
         if (!Boolean.TRUE.equals(available.invoke(service)) || !BoxCoinDelivery.EPOCH.equals(epoch.invoke(service))
                 || !Boolean.TRUE.equals(sourceAvailable.invoke(service,source,lineage))) return null;
+        // Verify again after potentially re-entrant calls before pinning/using it.
+        if (!Boolean.TRUE.equals(available.invoke(service)) || !BoxCoinDelivery.EPOCH.equals(epoch.invoke(service))
+                || !exclusive.getAsBoolean() || services.get()!=service) return null;
+        if (boundService==null) boundService=service;
         return service;
     }
     private static boolean canonicalKey(String key) {
@@ -54,10 +64,10 @@ public final class CoreCoinBank implements BoxCoinDelivery.Bank {
         try { return UUID.fromString(key).toString().equals(key); }
         catch (IllegalArgumentException invalid) { return false; }
     }
-    @Override public boolean verifiedCoinContext(String source, UUID requested, String requiredEpoch) throws Exception {
+    @Override public synchronized boolean verifiedCoinContext(String source, UUID requested, String requiredEpoch) throws Exception {
         return ready(source,requested,requiredEpoch)!=null;
     }
-    @Override public Map<UUID, Map<String, Long>> receipts(String source, UUID requested) throws Exception {
+    @Override public synchronized Map<UUID, Map<String, Long>> receipts(String source, UUID requested) throws Exception {
         Object service=ready(source,requested,BoxCoinDelivery.EPOCH); if (service==null) return null;
         Object value=allReceipts.invoke(service,source,lineage); if (value==null) return null;
         if (!(value instanceof Map<?,?> snapshot)) throw new IllegalStateException("invalid Core receipt snapshot");
@@ -73,18 +83,20 @@ public final class CoreCoinBank implements BoxCoinDelivery.Bank {
             }
             if (result.put(owner,Map.copyOf(copy))!=null) throw new IllegalStateException("duplicate Core receipt owner");
         }
-        return Map.copyOf(result);
+        // Reject results observed across a lost lease, mode change or service replacement.
+        return ready(source,requested,BoxCoinDelivery.EPOCH)==service ? Map.copyOf(result) : null;
     }
-    @Override public long credited(String source, UUID requested, String key, UUID owner) throws Exception {
+    @Override public synchronized long credited(String source, UUID requested, String key, UUID owner) throws Exception {
         if (!canonicalKey(key) || owner==null) return -1;
         Object service=ready(source,requested,BoxCoinDelivery.EPOCH); if (service==null) return -1;
         long amount=(long) credited.invoke(service,source,lineage,key,owner);
-        return amount<0 ? -1 : amount;
+        return amount<0 || ready(source,requested,BoxCoinDelivery.EPOCH)!=service ? -1 : amount;
     }
-    @Override public boolean credit(String source, UUID requested, String key, UUID owner, long amountMinor) throws Exception {
+    @Override public synchronized boolean credit(String source, UUID requested, String key, UUID owner, long amountMinor) throws Exception {
         if (!canonicalKey(key) || owner==null || amountMinor<1 || amountMinor>MAX_CREDIT_MINOR) return false;
         Object service=ready(source,requested,BoxCoinDelivery.EPOCH); if (service==null) return false;
         // A false result or thrown exception can still mean the credit committed.
-        return Boolean.TRUE.equals(credit.invoke(service,source,lineage,key,owner,amountMinor));
+        boolean accepted=Boolean.TRUE.equals(credit.invoke(service,source,lineage,key,owner,amountMinor));
+        return ready(source,requested,BoxCoinDelivery.EPOCH)==service && accepted;
     }
 }

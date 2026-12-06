@@ -28,6 +28,7 @@ public final class CoreCoinBankTest {
         final UUID lineage; final AtomicBoolean lease; final Map<UUID,Map<String,Long>> amounts=new HashMap<>();
         String epoch=LEGACY_DIAMONDS; boolean ready=true, unavailableSnapshot=false, loseLeaseAfterCredit=false;
         int writes; Map<?,?> overrideSnapshot;
+        Runnable afterSnapshot=()->{}, afterRead=()->{}, afterCredit=()->{};
         CoinService(UUID lineage,AtomicBoolean lease) { this.lineage=lineage; this.lease=lease; }
         public String bankCurrencyEpoch() { return epoch; }
         public boolean personalBankAvailable() { return ready; }
@@ -36,19 +37,59 @@ public final class CoreCoinBankTest {
             if (unavailableSnapshot) return null;
             if (overrideSnapshot!=null) return (Map) overrideSnapshot;
             var copy=new HashMap<UUID,Map<String,Long>>(); amounts.forEach((owner,rows)->copy.put(owner,Map.copyOf(rows)));
-            return Map.copyOf(copy);
+            afterSnapshot.run(); return Map.copyOf(copy);
         }
-        public long creditedEntitlement(String s,UUID l,String key,UUID owner) { return amounts.getOrDefault(owner,Map.of()).getOrDefault(key,0L); }
+        public long creditedEntitlement(String s,UUID l,String key,UUID owner) {
+            long result=amounts.getOrDefault(owner,Map.of()).getOrDefault(key,0L); afterRead.run(); return result;
+        }
         public boolean creditEntitlementMinor(String s,UUID l,String key,UUID owner,long amount) {
             writes++; amounts.computeIfAbsent(owner,ignored -> new HashMap<>()).put(key,amount);
             if (loseLeaseAfterCredit) lease.set(false);
-            return true;
+            afterCredit.run(); return true;
         }
     }
     private static void check(boolean condition,String message) { if (!condition) throw new AssertionError(message); }
     private static UUID opening(BoxJournal journal,UUID owner,String event) throws Exception {
         journal.grant("site",event,owner,1); var id=UUID.randomUUID();
         journal.open(id,owner,BoxOdds.DEFAULT_CURVE,n -> new BoxJournal.Reward("coin","coins-v1:250")); return id;
+    }
+    private static void contextChanges(java.nio.file.Path dir) throws Exception {
+        for (String mode : new String[]{"snapshot-swap", "read-swap", "credit-swap", "snapshot-epoch", "read-lease", "credit-epoch"}) {
+            UUID lineage=UUID.randomUUID(), owner=UUID.randomUUID(); var lease=new AtomicBoolean(true);
+            var first=new CoinService(lineage,lease); first.epoch=BankCurrencyEpochProvider.COINS_V1;
+            var second=new CoinService(lineage,lease); second.epoch=BankCurrencyEpochProvider.COINS_V1;
+            var current=new AtomicReference<Object>(first);
+            try (var journal=new BoxJournal(dir.resolve(mode+".db"),lineage,true)) {
+                var adapter=new CoreCoinBank(CoreApiFixture.class,current::get,lineage,lease::get);
+                var delivery=new BoxCoinDelivery(journal,lineage,adapter); UUID request=opening(journal,owner,mode);
+                switch (mode) {
+                    case "snapshot-swap" -> first.afterSnapshot=()->current.set(second);
+                    case "read-swap" -> first.afterRead=()->current.set(second);
+                    case "credit-swap" -> first.afterCredit=()->current.set(second);
+                    case "snapshot-epoch" -> first.afterSnapshot=()->first.epoch=BankCurrencyEpochProvider.LEGACY_DIAMONDS;
+                    case "read-lease" -> first.afterRead=()->lease.set(false);
+                    case "credit-epoch" -> first.afterCredit=()->first.epoch=BankCurrencyEpochProvider.LEGACY_DIAMONDS;
+                    default -> throw new AssertionError(mode);
+                }
+                boolean afterWrite=mode.startsWith("credit-");
+                check(delivery.deliver(request)==(afterWrite?BoxCoinDelivery.Result.REVIEW:BoxCoinDelivery.Result.WAIT),mode+" outcome");
+                check(first.writes==(afterWrite?1:0) && second.writes==0,mode+" writes");
+                check(journal.opening(request).state()==(afterWrite?BoxJournal.State.REVIEW:BoxJournal.State.PENDING),mode+" state");
+                current.set(first); first.epoch=BankCurrencyEpochProvider.COINS_V1; lease.set(true);
+                first.afterSnapshot=()->{}; first.afterRead=()->{}; first.afterCredit=()->{};
+                if (afterWrite) check(delivery.deliver(request)==BoxCoinDelivery.Result.REVIEW && first.writes==1,mode+" no retry");
+            }
+        }
+        UUID lineage=UUID.randomUUID(), owner=UUID.randomUUID(); var lease=new AtomicBoolean(true);
+        var first=new CoinService(lineage,lease); first.epoch=BankCurrencyEpochProvider.COINS_V1;
+        var second=new CoinService(lineage,lease); second.epoch=BankCurrencyEpochProvider.COINS_V1;
+        var current=new AtomicReference<Object>(first); var adapter=new CoreCoinBank(CoreApiFixture.class,current::get,lineage,lease::get);
+        check(adapter.verifiedCoinContext(BoxCoinDelivery.SOURCE,lineage,BoxCoinDelivery.EPOCH),"first service pinned");
+        current.set(second); String key=UUID.randomUUID().toString();
+        check(!adapter.verifiedCoinContext(BoxCoinDelivery.SOURCE,lineage,BoxCoinDelivery.EPOCH),"replacement refused");
+        check(adapter.receipts(BoxCoinDelivery.SOURCE,lineage)==null,"replacement snapshot refused");
+        check(adapter.credited(BoxCoinDelivery.SOURCE,lineage,key,owner)==-1,"replacement read refused");
+        check(!adapter.credit(BoxCoinDelivery.SOURCE,lineage,key,owner,100) && second.writes==0,"replacement credit refused");
     }
     public static void main(String[] args) throws Exception {
         Class.forName("org.sqlite.JDBC"); var dir=Files.createTempDirectory("core-coin-bank-");
@@ -91,6 +132,7 @@ public final class CoreCoinBankTest {
                 check(delivery.deliver(uncertain)==BoxCoinDelivery.Result.REVIEW && service.writes==2,"uncertain credit not retried");
                 current.set(null); check(!adapter.verifiedCoinContext(BoxCoinDelivery.SOURCE,lineage,"coins-v1"),"missing service");
             }
+            contextChanges(dir);
             try { new CoreCoinBank(String.class,current::get,lineage,lease::get); throw new AssertionError("accepted missing API methods"); }
             catch (ReflectiveOperationException expected) { }
             System.out.println("Core-shaped adapter: capability, denomination, lease, snapshots and uncertain credit OK");
