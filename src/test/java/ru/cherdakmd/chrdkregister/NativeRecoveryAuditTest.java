@@ -38,6 +38,24 @@ class NativeRecoveryAuditTest {
         assertThrows(IOException.class,()->recover(bank().bankChargeStatus(c),bag)); assertThrows(IOException.class,()->recover(bank().bankChargeStatus(c),bag)); assertNotNull(journal().pending()); assertNull(bag.durableToken);
         bag.failSave=false; assertEquals(ChargeRecovery.Decision.COMPLETE,recover(bank().bankChargeStatus(c),bag)); assertEquals(1,bag.applies); assertNull(journal().pending());
     }
+    @Test void matchingEmptyBankWitnessesCannotRevealUncommittedCashIntent() throws Exception {
+        var c=prepare(true);var b=bank();
+        assertEquals(BankCharge.Status.MISSING,b.bankChargeStatus(c));
+        assertEquals(Map.of(),b.chargeWitnesses(owner));
+        // The root witness guard alone sees the same empty markers with or without this pending WAL.
+        assertTrue(BankChargeGuard.matches(b.chargeWitnesses(owner),Map.of()));
+        assertNotNull(journal().pending());
+        var bag=new InventoryTransferTest.Bag(owner);bag.state="inventory changed before recovery";
+        assertEquals(ChargeRecovery.Decision.CONFLICT,recover(b.bankChargeStatus(c),bag));
+        assertEquals(0,bag.applies);assertNotNull(journal().pending());
+    }
+    @Test void matchingCommittedWitnessDoesNotProveSourceJournalIsClosed() throws Exception {
+        var c=prepare(true);var b=bank();assertTrue(b.settleCharge(c));
+        assertTrue(BankChargeGuard.matches(b.chargeWitnesses(owner),Map.of("guilds",c.transaction().toString())));
+        assertNotNull(journal().pending());
+        // A matching native marker does not itself publish the source or close the WAL.
+        assertEquals(BankCharge.Status.COMMITTED,b.bankChargeStatus(c));
+    }
     @Test void bankUnavailableOrUnknownReceiptNeverTouchesPlayerdata() throws Exception {
         prepare(true); var bag=new InventoryTransferTest.Bag(owner);
         assertEquals(ChargeRecovery.Decision.WAIT,recover(BankCharge.Status.UNAVAILABLE,bag)); assertEquals(ChargeRecovery.Decision.CONFLICT,recover(BankCharge.Status.CONFLICT,bag)); assertEquals(0,bag.applies); assertEquals(0,bag.checkpoints); assertNotNull(journal().pending());

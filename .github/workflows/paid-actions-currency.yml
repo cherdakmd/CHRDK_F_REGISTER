@@ -28,6 +28,7 @@ jobs:
             --tests 'ru.cherdakmd.chrdkregister.GeneratorLostJournalTest' \
             --tests 'ru.cherdakmd.chrdkregister.PaidActionStoreTest' \
             --tests 'ru.cherdakmd.chrdkregister.PaidActionRunnerTest' \
+            --tests 'ru.cherdakmd.chrdkregister.NativeRecoveryAuditTest' \
             --tests 'ru.cherdakmd.chrdkregister.ChargeNativePathTest' 2>&1 | tee paid-actions-gradle.log
       - name: Verify guard test cases ran without skips
         run: |
@@ -61,6 +62,11 @@ jobs:
           found={x.get('name','').split('(')[0] for x in root.findall('testcase')}
           required={'staticRebaseRejectsMissingCurrencyCapability', 'lostJournalRebasesOnlyAfterExplicitAcknowledgementAndPreservesEvidence'}
           if not required.issubset(found): raise SystemExit(f'Missing rebase tests: {sorted(required-found)}')
+          root=ET.parse(Path('build/test-results/test/TEST-ru.cherdakmd.chrdkregister.NativeRecoveryAuditTest.xml')).getroot()
+          if any(int(root.get(k,'0')) for k in ('failures','errors','skipped')): raise SystemExit('Native recovery audit failed/skipped')
+          found={x.get('name','').split('(')[0] for x in root.findall('testcase')}
+          required={'matchingEmptyBankWitnessesCannotRevealUncommittedCashIntent', 'matchingCommittedWitnessDoesNotProveSourceJournalIsClosed'}
+          if not required.issubset(found): raise SystemExit(f'Missing evidence tests: {sorted(required-found)}')
           PY
       - name: Surface test failures
         if: failure()
