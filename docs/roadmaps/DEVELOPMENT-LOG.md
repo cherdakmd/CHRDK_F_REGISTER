@@ -899,5 +899,8 @@ ABA/гонку после проверки или согласованный о�
 [Общий Build](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47602872175)
 не прошёл: один старый текстовый тест требовал конкретную запись условия WAL,
 хотя новое раннее условие логически эквивалентно. Тест обновлён, отдельный
-workflow расширен на полный набор Claims; повторные проверки выполняются. Предыдущий [Build этапа 30](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47588876415)
+workflow расширен на полный набор Claims. На `65abad70` прошли [полный набор Claims](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47603299380)
+и [проверки PvP/территорий](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47603299353),
+[повторный общий Build](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47603299314)
+ещё выполняется на момент записи. Предыдущий [Build этапа 30](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47588876415)
 прошёл. Реальные данные и сервер не изменялись, релиз не публиковался.
