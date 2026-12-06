@@ -36,6 +36,7 @@ jobs:
                    'replacedCoreDuringStatusCannotRollbackMissingReceipt',
                    'changedContextAfterSourcePublicationKeepsWalUntilConfirmed',
                    'nullUnknownUnavailableBankAndOffThreadCannotReadStatus',
+                   'guildChargeWithChangedEpochAfterCommitPreservesIntentAndNeverCommitsTwice',
                    'absentCapabilityOrBankRefusesRecoveryWithoutTouchingExistingFiles'}
           root=ET.parse(Path('build/test-results/test/TEST-ru.cherdakmd.chrdkregister.PaidActionsCurrencyRecoveryTest.xml')).getroot()
           if any(int(root.get(k,'0')) for k in ('failures','errors','skipped')):
@@ -43,4 +44,9 @@ jobs:
           found={x.get('name','').split('(')[0] for x in root.findall('testcase')}
           if not names.issubset(found): raise SystemExit(f'Missing guard tests: {sorted(names-found)}')
           print(f'Guard tests: {len(found)} executed')
+          root=ET.parse(Path('build/test-results/test/TEST-ru.cherdakmd.chrdkregister.PaidActionRunnerTest.xml')).getroot()
+          if any(int(root.get(k,'0')) for k in ('failures','errors','skipped')): raise SystemExit('Runner suite failed/skipped')
+          found={x.get('name','').split('(')[0] for x in root.findall('testcase')}
+          required={'changedContextAfterExecutingFenceNeverInvokesNativeOrRefunds', 'changedContextAfterNativeKeepsExecutingInsteadOfGuessing'}
+          if not required.issubset(found): raise SystemExit(f'Missing runner tests: {sorted(required-found)}')
           PY

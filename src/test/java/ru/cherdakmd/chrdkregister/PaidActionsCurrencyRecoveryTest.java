@@ -95,6 +95,31 @@ class PaidActionsCurrencyRecoveryTest {
             assertEquals(before,Files.readString(dir.resolve("paid-actions.json")));assertEquals(wal,Files.readString(dir.resolve("bank-charge.json")));
         }
     }
+    @Test void guildChargeWithChangedEpochAfterCommitPreservesIntentAndNeverCommitsTwice() throws Exception {
+        var s=new PaidActionStore(dir);s.markRegistered();new ChargeJournal(dir,"guilds",s.lineage());
+        var api=mock(ChrdkRegisterApi.class,withSettings().extraInterfaces(BankCurrencyEpochProvider.class));
+        var epoch=new AtomicReference<>("diamonds-v0");
+        when(api.personalBankAvailable()).thenReturn(true);
+        when(((BankCurrencyEpochProvider)api).bankCurrencyEpoch()).thenAnswer(i->epoch.get());
+        when(api.incomeSourceAvailable("guilds",s.lineage())).thenReturn(true);
+        when(api.bankChargeSequence("guilds",s.lineage())).thenReturn(0L);
+        when(api.diamondRate()).thenReturn(new DiamondExchangePolicy.Quote(10000,0,0,0,0,0));
+        when(api.commitGuildBankCharge(any(),eq(false))).thenAnswer(i->{epoch.set("coins-v1");return true;});
+        var services=mock(ServicesManager.class);when(services.load(ChrdkRegisterApi.class)).thenReturn(api);
+        try(var bukkit=mockStatic(Bukkit.class)) {
+            bukkit.when(Bukkit::isPrimaryThread).thenReturn(true);bukkit.when(Bukkit::getServicesManager).thenReturn(services);
+            var actions=new PaidActions(plugin(),()->api,()->null,"guilds");
+            assertFalse(actions.putGuildBankValue(player,5,"level","new",false));
+            var journal=new ChargeJournal(dir,"guilds",s.lineage());var intent=journal.pending();assertNotNull(intent);
+            assertFalse(new PaidActionStore(dir).values().containsKey("level"));
+            verify(api,times(1)).commitGuildBankCharge(any(),eq(false));verify(api,never()).bankChargeStatus(any());
+            epoch.set("diamonds-v0");when(api.bankChargeStatus(intent.payment())).thenReturn(BankCharge.Status.COMMITTED);
+            when(api.bankChargeSequence("guilds",s.lineage())).thenReturn(1L);
+            assertTrue(actions.recover(null));assertNull(new ChargeJournal(dir,"guilds",s.lineage()).pending());
+            assertEquals("new",new PaidActionStore(dir).values().get("level"));
+            verify(api,times(1)).commitGuildBankCharge(any(),eq(false));
+        }
+    }
     @Test void changedContextAfterSourcePublicationKeepsWalUntilConfirmed() throws Exception {
         var payment=pending(); var journal=new ChargeJournal(dir,source,payment.lineage()); var store=new PaidActionStore(dir);
         var allowed=new java.util.concurrent.atomic.AtomicBoolean(true);

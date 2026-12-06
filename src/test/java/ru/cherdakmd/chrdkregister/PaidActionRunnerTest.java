@@ -35,6 +35,19 @@ class PaidActionRunnerTest {
         String runner=code.substring(code.indexOf("public static boolean execute"),code.indexOf("/** Позиция"));
         assertTrue(runner.indexOf("store.begin")<runner.indexOf("operation.getAsBoolean")); assertTrue(runner.indexOf("operation.getAsBoolean")<runner.indexOf("store.finish"));
     }
+    @Test void changedContextAfterExecutingFenceNeverInvokesNativeOrRefunds() throws Exception {
+        var s=ready(); var checks=new AtomicInteger(); var calls=new AtomicInteger();
+        assertThrows(IllegalStateException.class,()->PaidActions.execute(s,id,()->{calls.incrementAndGet();return true;},()->checks.incrementAndGet()==1));
+        assertEquals(0,calls.get());var restored=new PaidActionStore(dir);
+        assertEquals(PaidActionStore.Phase.EXECUTING,restored.actions().getFirst().phase());
+        assertTrue(restored.refunds().isEmpty());assertFalse(restored.refundReady(id));
+    }
+    @Test void changedContextAfterNativeKeepsExecutingInsteadOfGuessing() throws Exception {
+        var s=ready();var allowed=new java.util.concurrent.atomic.AtomicBoolean(true);var calls=new AtomicInteger();
+        assertThrows(IllegalStateException.class,()->PaidActions.execute(s,id,()->{calls.incrementAndGet();allowed.set(false);return false;},allowed::get));
+        assertEquals(1,calls.get());var restored=new PaidActionStore(dir);
+        assertEquals(PaidActionStore.Phase.EXECUTING,restored.actions().getFirst().phase());assertTrue(restored.refunds().isEmpty());
+    }
     @Test void cannotCallNativeUntilExecutingFenceIsDurable() throws Exception {
         var s=ready(); Files.createDirectory(dir.resolve("paid-actions.json.tmp"));
         assertThrows(java.io.IOException.class,()->PaidActions.execute(s,id,()->{fail("no durable executing fence"); return true;}));

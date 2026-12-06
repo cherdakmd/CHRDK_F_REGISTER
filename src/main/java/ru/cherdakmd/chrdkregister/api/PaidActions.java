@@ -162,15 +162,22 @@ public final class PaidActions {
             var a=new PaidActionStore.Action(UUID.randomUUID(),payer.getUniqueId(),actor.getUniqueId(),charged,kind,payload,PaidActionStore.Phase.READY);
             if (!pay(payer,charged,()->store.preview(a))) return false;
             if(!legacyCurrency.matches(core)) { say(payer,"wait"); return false; }
-            boolean success=execute(store,a.id(),operation);
+            boolean success=execute(store,a.id(),operation,()->legacyCurrency.matches(core));
             if (!success) { flushRefunds(); say(payer,"refunding","cost",store.minor()?DiamondMoney.format(charged):price); }
             return success;
         } catch (Exception error) { failure(payer,error); return false; }
     }
     /** Исполнитель production-пути; исключение native вызова оставляет durable EXECUTING. */
     public static boolean execute(PaidActionStore store, UUID id, BooleanSupplier operation) throws IOException {
+        return execute(store,id,operation,()->true);
+    }
+    /** If context changes after EXECUTING, preserve the ambiguous durable reservation. */
+    public static boolean execute(PaidActionStore store, UUID id, BooleanSupplier operation, BooleanSupplier context) throws IOException {
+        if(!context.getAsBoolean()) throw new IllegalStateException("Неизвестная валюта услуги");
         if (!store.begin(id)) return false;
+        if(!context.getAsBoolean()) throw new IllegalStateException("Контекст услуги изменился после EXECUTING");
         boolean success=operation.getAsBoolean();
+        if(!context.getAsBoolean()) throw new IllegalStateException("Контекст услуги изменился после native вызова");
         if (!store.finish(id,success)) throw new IllegalStateException("Потерян резерв услуги");
         return success;
     }
