@@ -1116,3 +1116,14 @@ commit не подтверждает закрытия WAL. Java CI будет з
 ошибке старта модуль отключается. Его валютная совместимость и защита при
 отключении не реализованы. Потребуются согласованное владение и комплексные
 испытания, включая другие источники. Никаких реальных данных, сервера и релиза.
+
+На `80624c8c` прошли [Paid actions](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47662063348)
+с обязательными Java-тестами без пропусков, [модель и Python-аудиторы](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47662063353),
+[банковские тесты](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47662063490),
+[Skills](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47662063448),
+[PvP](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47662063410),
+[Web Core](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47662063349) и
+[Build](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47662063408).
+[Combined](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47662063435)
+на момент записи выполняется. Эти результаты не добавляют работающую общую
+защиту при отключённом модуле и не разрешают релиз.
