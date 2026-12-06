@@ -924,8 +924,9 @@ workflow расширен на полный набор Claims. На `65abad70` �
 для расчётов и миграции. Ничего не конвертируется и не изменяется на сервере.
 
 **Проверено:** локально прошли 29 синтетических Python-тестов и `git diff
---check`; дополнительный coin CI запускается после отправки. [Общий Build
-этапа 31](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47603299314)
+--check`; на `72d38315` прошёл [coin CI](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47603817207).
+[Общий Build этапа 32](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47603817224)
+ещё выполняется на момент записи. [Общий Build этапа 31](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47603299314)
 завершился успешно после исправления устаревшего текстового теста.
 
 **Осталось:** runtime-защита `PaidActions` для этих источников и её сквозные
