@@ -1,0 +1,65 @@
+name: Skills payment startup safety
+on:
+  push:
+    branches: [main, 'arena/**']
+    paths: ['src/**', 'skills/src/**', '.github/workflows/skills-finance-safety.yml']
+  pull_request:
+    paths: ['src/**', 'skills/src/**', '.github/workflows/skills-finance-safety.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+      - run: python3 .github/scripts/prepare_papi.py
+      - name: Test skills payment startup and lifecycle
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon --no-configuration-cache -Pchrdk.papiJar=build/dependencies/PlaceholderAPI-2.12.3.jar :skills:test \
+            --tests 'ru.cherdakmd.chrdkskills.SkillXpFinanceStartupTest' \
+            --tests 'ru.cherdakmd.chrdkskills.SkillXpShopTest' 2>&1 | tee skills-finance-gradle.log
+      - name: Verify required cases executed without skips
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          for name, required in {
+              'SkillXpFinanceStartupTest': {'unreadableSourceBlocksOnlineAndAuthenticatingPlayersWithoutReset',
+                  'unreadableWalBlocksAllPlayersAndPreservesBothFiles',
+                  'deferredReadableCashIntentLocksOnlyItsPayerEvenIfAlreadyOnline',
+                  'deferredReadableEmptyJournalDoesNotBlockUnrelatedPlayers',
+                  'startupContinuesAndRegistersAuthListenerAfterFinanceFailure'},
+              'SkillXpShopTest': {'paymentsAreWiredAcrossLifecycle', 'purchaseUsesPaidActionsWithDurableGive'},
+          }.items():
+              report=Path(f'skills/build/test-results/test/TEST-ru.cherdakmd.chrdkskills.{name}.xml')
+              root=ET.parse(report).getroot()
+              if any(int(root.get(k,'0')) for k in ('failures','errors','skipped')):
+                  raise SystemExit(f'{name} failed or skipped')
+              found={case.get('name','').split('(')[0] for case in root.findall('testcase')}
+              if not required.issubset(found): raise SystemExit(f'{name}: missing {sorted(required-found)}')
+              print(f'{name}: {len(found)} cases executed')
+          PY
+      - name: Surface failures
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          def annotate(title, text):
+              text=text[-12000:].replace('%','%25').replace('\n','%0A').replace('\r','%0D')
+              print(f'::error title={title}::{text}')
+          log=Path('skills-finance-gradle.log')
+          if log.exists(): annotate('Gradle output', '\n'.join(log.read_text(errors='replace').splitlines()[-100:]))
+          for path in Path('skills/build/test-results/test').glob('TEST-*.xml'):
+              for case in ET.parse(path).getroot().findall('testcase'):
+                  for failure in case.findall('failure')+case.findall('error'):
+                      annotate(f"{case.get('classname')}.{case.get('name')}", failure.text or failure.get('message','failure'))
+          PY

@@ -629,7 +629,7 @@ public final class SkillListener implements Listener {
     /** Сверка незавершённых покупок зелий после входа и авторизации. */
     @EventHandler(priority = EventPriority.MONITOR)
     public void onAuthenticated(ru.cherdakmd.chrdkregister.api.events.PlayerAuthCompletedEvent event) {
-        if (plugin.xpShop() != null) plugin.xpShop().payments().recover(event.getPlayer());
+        plugin.checkXpFinance(event.getPlayer());
     }
 
     @EventHandler(priority = EventPriority.MONITOR)

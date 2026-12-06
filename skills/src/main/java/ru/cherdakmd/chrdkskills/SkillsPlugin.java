@@ -116,12 +116,7 @@ public final class SkillsPlugin extends JavaPlugin {
             getLogger().info("Кристаллы опыта: работают (дроп, использование, магазин).");
         }
         this.xpItems = new SkillXpItems(this, xpStore);
-        try {
-            this.xpShop = new SkillXpShop(this);
-        } catch (Exception | LinkageError error) {
-            getLogger().log(java.util.logging.Level.SEVERE,
-                    "Покупка зелий в /skills отключена: журнал оплат не открыт", error);
-        }
+        initializeXpShop();
         this.effects = new SkillEffects(this);
         this.listener = new SkillListener(this, service);
         this.gui = new SkillsGui(this, service);
@@ -182,6 +177,30 @@ public final class SkillsPlugin extends JavaPlugin {
         getLogger().info("CHRDK_Skills включён: навыков " + SkillRegistry.size()
                 + ", перков " + (SkillRegistry.size() * SkillRegistry.PERKS_PER_SKILL)
                 + ", кривая 1.." + config.curve().maxLevel() + ".");
+    }
+
+    /** An unreadable shop journal can hide an unfinished historical item payment. */
+    void initializeXpShop() {
+        try {
+            xpShop = new SkillXpShop(this);
+        } catch (Exception | LinkageError error) {
+            xpShop = null;
+            getLogger().log(java.util.logging.Level.SEVERE,
+                    "Покупка кристаллов отключена: журнал оплат не открыт; вход приостановлен до сверки", error);
+        }
+        // Also handle already-online players after a plugin reload. For a readable
+        // pending journal recover() locks only its item-tender payer if necessary.
+        for (Player player : Bukkit.getOnlinePlayers()) checkXpFinance(player);
+    }
+
+    void checkXpFinance(Player player) {
+        if (player == null) return;
+        if (xpShop == null) {
+            player.kick(net.kyori.adventure.text.Component.text(
+                    "Журнал оплаты навыков недоступен: требуется сверка перед входом."));
+        } else {
+            xpShop.payments().recover(player);
+        }
     }
 
     @Override

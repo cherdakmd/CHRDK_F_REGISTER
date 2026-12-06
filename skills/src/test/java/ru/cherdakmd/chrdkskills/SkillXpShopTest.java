@@ -47,8 +47,10 @@ class SkillXpShopTest {
         assertFalse(plugin.contains("ForgeMaterialSource"),
                 "зелья сняты из Кузни: провайдер расходников больше не регистрируется");
         String listener = read("src/main/java/ru/cherdakmd/chrdkskills/SkillListener.java");
-        assertTrue(listener.contains("payments().recover(event.getPlayer())"),
-                "сверка выполняется после входа и авторизации");
+        assertTrue(listener.contains("plugin.checkXpFinance(event.getPlayer())"),
+                "сверка или защитная блокировка выполняется после входа и авторизации");
+        assertTrue(plugin.contains("xpShop.payments().recover(player)"),
+                "доступный журнал передаётся общему движку для сверки");
         String commands = read("src/main/java/ru/cherdakmd/chrdkskills/SkillCommandHandler.java");
         assertTrue(commands.contains("payments().admin(sender, args)"),
                 "админ-диагностика finance/recover доступна через /skillsadmin");
