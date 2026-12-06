@@ -11,26 +11,51 @@ import ru.cherdakmd.chrdkregister.api.*;
 public final class GoalsService {
 
     private final CommonGoalsPlugin plugin;
+    private final GoalsLegacyCurrency currency;
     private ChargeJournal charges;
+    private boolean startupDeferred = true;
+    private boolean startAttempted;
     private final java.util.Random random = new java.util.Random();
 
     public GoalsService(CommonGoalsPlugin plugin) {
         this.plugin = plugin;
+        this.currency = new GoalsLegacyCurrency(plugin::coreApi);
     }
 
     public void startPayments() throws java.io.IOException {
-        charges = new ChargeJournal(plugin.getDataFolder().toPath(), "common-goals", plugin.store().incomeId());
+        if (startAttempted) throw new IllegalStateException("payment startup requires a new service instance");
+        startAttempted = true;
+        var core=currency.current();
+        if (core != null) {
+            plugin.store().enableBank();
+            if (currency.matches(core)) {
+                charges = new ChargeJournal(plugin.getDataFolder().toPath(), "common-goals", plugin.store().incomeId());
+                if (charges.pending() != null && !ChargeInventory.valid(charges.pending())) throw new java.io.IOException("Неверный план взноса целей");
+                startupDeferred = !currency.matches(core);
+            }
+        }
         plugin.store().bindFinance(this::paymentsBusy);
-        if (charges.pending() != null && !ChargeInventory.valid(charges.pending())) throw new java.io.IOException("Неверный план взноса целей");
-        recoverCharge(null);
+        if (startupDeferred) {
+            plugin.getLogger().warning("Общие цели: валюта при запуске не подтверждена; требуется сверка и перезапуск.");
+        } else recoverCharge(null);
     }
-    public boolean paymentsBusy() { return !plugin.store().healthy() || charges != null && (!charges.healthy() || charges.pending() != null); }
+    public boolean paymentsBusy() {
+        return startupDeferred || !plugin.store().healthy() || charges == null || !charges.healthy()
+                || charges.pending() != null || currency.current() == null;
+    }
+    void checkOnlinePayments() {
+        if (startupDeferred || charges == null) {
+            for (var player:Bukkit.getOnlinePlayers()) lockUnknown(player);
+        } else recoverPending();
+    }
+    private void lockUnknown(Player p) { if(p!=null) p.kick(net.kyori.adventure.text.Component.text("Общие цели: платёжный журнал не проверен. Требуется сверка перед входом.")); }
     private void lock(Player p) { p.kick(net.kyori.adventure.text.Component.text("Общие цели: незавершённая предметная оплата. Повторите вход после проверки банка; при конфликте нужен администратор.")); }
     private boolean recoverCharge(Player p) {
         if (charges == null || charges.pending() == null) return !paymentsBusy();
         var pending = charges.pending();
         try {
-            var decision = ChargeInventory.recover(charges, plugin.coreApi(), p, plugin.store());
+            var core=startupDeferred ? null : currency.current();
+            var decision = ChargeInventory.recover(charges, core, p, plugin.store(), () -> !startupDeferred && currency.matches(core));
             if (decision == ChargeRecovery.Decision.WAIT || decision == ChargeRecovery.Decision.CONFLICT) {
                 if (p != null && p.getUniqueId().equals(pending.payment().payer()) && pending.payment().cash() > 0) lock(p);
                 return false;
@@ -49,7 +74,9 @@ public final class GoalsService {
         return pending == null ? !paymentsBusy() : recoverCharge(pending.payment().cash() == 0 ? null : Bukkit.getPlayer(pending.payment().payer()));
     }
     public boolean onAuthPayment(Player p) {
-        var pending = charges == null ? null : charges.pending();
+        if (p == null) return false;
+        if (startupDeferred || charges == null) { lockUnknown(p); return false; }
+        var pending = charges.pending();
         return pending == null || !pending.payment().payer().equals(p.getUniqueId()) || recoverCharge(p);
     }
     public void donate(Player p, int amount) {
@@ -59,22 +86,26 @@ public final class GoalsService {
             plugin.messages().send(p, "bank-mode"); return;
         }
         if (paymentsBusy()) { recoverCharge(p); if (paymentsBusy()) { plugin.messages().send(p, "bank-recovery"); return; } }
-        if (!ensureIncome()) { plugin.messages().send(p, "bank-wait"); return; }
+        var core=currency.current();
+        if (!ensureIncome(core)) { plugin.messages().send(p, "bank-wait"); return; }
         if (amount < 1 || amount > 100_000) { plugin.messages().send(p, "donate-invalid", "max", "100000"); return; }
         var goal = plugin.store().goal("donate-diamonds").filter(g -> !g.done).orElse(null);
         if (goal == null) { plugin.messages().send(p, "donate-no-goal"); return; }
         var before = ChargeInventory.copy(p.getInventory().getStorageContents());
-        var quote = plugin.coreApi().diamondRate();
+        var quote = core.diamondRate();
         long charged = quote.scaleMinor(Math.multiplyExact(amount,100L));
         var plan = ChargeInventory.planMinor(before, charged,
-                plugin.coreApi().auctionBankBalanceMinor(p.getUniqueId()), quote.rateBps());
+                core.auctionBankBalanceMinor(p.getUniqueId()), quote.rateBps());
+        if (!currency.matches(core)) { plugin.messages().send(p, "bank-wait"); return; }
         if (plan == null) { plugin.messages().send(p, "bank-not-enough", "amount", amount); return; }
         try {
             String afterState = plugin.store().previewDonation(p.getName().toLowerCase(java.util.Locale.ROOT), amount, plugin.config().rewardBonusPercent());
+            if (!currency.matches(core)) { plugin.messages().send(p, "bank-wait"); return; }
             var payment = charges.prepareMinor(p.getUniqueId(), charged, plan.debit(), plan.cash(), plan.change(), quote.rateBps(),
                     ChargeInventory.encode(before), ChargeInventory.encode(plan.after()), plugin.store().snapshot(), afterState);
-            plugin.coreApi().commitBankCharge(p, payment, before);
-            var decision = ChargeInventory.recover(charges, plugin.coreApi(), p, plugin.store());
+            if (!currency.matches(core)) { if (plan.cash()>0) lock(p); plugin.messages().send(p,"bank-recovery"); return; }
+            core.commitBankCharge(p, payment, before);
+            var decision = ChargeInventory.recover(charges, core, p, plugin.store(), () -> currency.matches(core));
             if (decision == ChargeRecovery.Decision.ROLLBACK) { plugin.messages().send(p, "bank-refused"); return; }
             if (decision == ChargeRecovery.Decision.WAIT || decision == ChargeRecovery.Decision.CONFLICT) {
                 if (plan.cash() > 0) lock(p); plugin.messages().send(p, "bank-recovery"); return;
@@ -142,46 +173,54 @@ public final class GoalsService {
         }
     }
 
-    private boolean ensureIncome() {
-        if (paymentsBusy() || !plugin.store().healthy() || plugin.coreApi() == null || !plugin.coreApi().personalBankAvailable()) return false;
-        if (plugin.coreApi().incomeSourceAvailable("common-goals", plugin.store().incomeId())) {
-            try { plugin.store().markBankRegistered(); return true; }
-            catch (java.io.IOException error) { plugin.getLogger().log(java.util.logging.Level.SEVERE, "Не записана регистрация доходов целей", error); return false; }
+    private boolean ensureIncome(ChrdkRegisterApi core) {
+        if (paymentsBusy() || !currency.matches(core)) return false;
+        boolean available=core.incomeSourceAvailable("common-goals", plugin.store().incomeId());
+        if (!currency.matches(core)) return false;
+        if (!available) {
+            // Прогресс целей не является банковским обязательством; взносы и награды — являются.
+            if (plugin.store().bankRegistered()&&!GoalRegistration.canRestore(plugin.store(),charges)) return false;
+            if (!currency.matches(core) || !core.registerIncomeSource("common-goals", plugin.store().incomeId()) || !currency.matches(core)) return false;
         }
-        // Прогресс целей не является банковским обязательством; взносы и награды — являются.
-        if (plugin.store().bankRegistered()&&!GoalRegistration.canRestore(plugin.store(),charges)) return false;
-        if (!plugin.coreApi().registerIncomeSource("common-goals", plugin.store().incomeId())) return false;
-        try { plugin.store().markBankRegistered(); return true; }
-        catch (java.io.IOException error) { plugin.getLogger().log(java.util.logging.Level.SEVERE, "Не записана регистрация доходов целей", error); return false; }
+        try { plugin.store().markBankRegistered(); return currency.matches(core); }
+        catch (java.io.IOException | IllegalStateException error) { plugin.getLogger().log(java.util.logging.Level.SEVERE, "Не записана регистрация доходов целей", error); return false; }
     }
     public void settleRewards() {
-        if (!ensureIncome()) return;
+        var core=currency.current();
+        if (!ensureIncome(core)) return;
         try { plugin.store().saveStrict(); }
         catch (java.io.IOException error) { plugin.getLogger().log(java.util.logging.Level.SEVERE, "Источник доходов целей не сохранён", error); return; }
         for (var row : plugin.store().entitlements().entrySet()) {
-            var owner = plugin.coreApi().knownBankPlayer(row.getKey());
-            if (owner != null) plugin.coreApi().creditMarketEntitlement("common-goals", plugin.store().incomeId(), row.getKey(), owner, row.getValue());
+            if (!currency.matches(core)) return;
+            var owner = core.knownBankPlayer(row.getKey());
+            if (!currency.matches(core)) return;
+            if (owner != null) core.creditMarketEntitlement("common-goals", plugin.store().incomeId(), row.getKey(), owner, row.getValue());
+            if (!currency.matches(core)) return;
         }
     }
     public long awaiting(Player player) {
-        if (!ensureIncome()) return -1;
+        var core=currency.current();
+        if (!ensureIncome(core)) return -1;
         long total = plugin.store().entitlementOf(player.getName());
-        long credited = plugin.coreApi().creditedEntitlementBase("common-goals", plugin.store().incomeId(), player.getName().toLowerCase(java.util.Locale.ROOT), player.getUniqueId());
-        return credited < 0 || credited > total ? -1 : total - credited;
+        long credited = core.creditedEntitlementBase("common-goals", plugin.store().incomeId(), player.getName().toLowerCase(java.util.Locale.ROOT), player.getUniqueId());
+        return !currency.matches(core) || credited < 0 || credited > total ? -1 : total - credited;
     }
     public void claimRewards(Player player) {
         if (plugin.coreApi() == null || !plugin.coreApi().isAuthenticated(player)) return;
         long total = plugin.store().entitlementOf(player.getName());
         if (total <= 0) { plugin.messages().send(player, "claim-none"); return; }
         try {
-            if (!ensureIncome()) { plugin.messages().send(player, "bank-wait"); return; }
+            var core=currency.current();
+            if (!ensureIncome(core)) { plugin.messages().send(player, "bank-wait"); return; }
             plugin.store().saveStrict();
             String name = player.getName().toLowerCase(java.util.Locale.ROOT);
             // UUID авторизованного владельца, не вычисленный offline UUID по нику.
-            if (!plugin.coreApi().creditMarketEntitlement("common-goals", plugin.store().incomeId(), name, player.getUniqueId(), total)) {
+            if (!currency.matches(core) || !core.creditMarketEntitlement("common-goals", plugin.store().incomeId(), name, player.getUniqueId(), total) || !currency.matches(core)) {
                 plugin.messages().send(player, "bank-wait"); return;
             }
-            plugin.messages().send(player, "bank-paid", "balance", ru.cherdakmd.chrdkregister.api.DiamondMoney.format(plugin.coreApi().auctionBankBalanceMinor(player.getUniqueId())));
+            long balance=core.auctionBankBalanceMinor(player.getUniqueId());
+            if (!currency.matches(core)) { plugin.messages().send(player, "bank-wait"); return; }
+            plugin.messages().send(player, "bank-paid", "balance", ru.cherdakmd.chrdkregister.api.DiamondMoney.format(balance));
         } catch (java.io.IOException error) { plugin.getLogger().log(java.util.logging.Level.SEVERE, "Не сохранён источник награды", error); plugin.messages().send(player, "bank-wait"); }
     }
 

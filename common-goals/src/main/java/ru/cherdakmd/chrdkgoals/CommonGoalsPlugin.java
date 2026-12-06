@@ -45,7 +45,7 @@ public final class CommonGoalsPlugin extends JavaPlugin implements Listener {
             store.load();
             if (!store.healthy()) throw new IllegalStateException("Источник целей повреждён");
             this.service = new GoalsService(this);
-            store.enableBank(); service.startPayments();
+            service.startPayments();
         } catch (Exception | LinkageError error) {
             getLogger().log(java.util.logging.Level.SEVERE, "Цели остановлены без сброса данных", error);
             Bukkit.getPluginManager().disablePlugin(this); return;
@@ -53,6 +53,7 @@ public final class CommonGoalsPlugin extends JavaPlugin implements Listener {
 
         Bukkit.getPluginManager().registerEvents(new GoalListeners(this), this);
         Bukkit.getPluginManager().registerEvents(this, this);
+        service.checkOnlinePayments();
 
         GoalCommandHandler commands = new GoalCommandHandler(this);
         PluginCommand goals = getCommand("goals");

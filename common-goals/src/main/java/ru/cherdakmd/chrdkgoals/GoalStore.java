@@ -37,6 +37,7 @@ public final class GoalStore implements ru.cherdakmd.chrdkregister.api.ChargeInv
         try {
             var object = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject();
             ru.cherdakmd.chrdkregister.api.FinanceNumbers.requireIntegral(object);
+            if (object.has("currencyEpoch")) throw new IllegalArgumentException("unsupported goals currency epoch");
             for (String key : List.of("goals", "pendingRewards", "rotationEndsAt", "rotationsDone", "lifetimeEarned"))
                 if (!object.has(key)) throw new IllegalArgumentException("missing " + key);
             var loaded = JSON.fromJson(object, Data.class);
@@ -104,6 +105,7 @@ public final class GoalStore implements ru.cherdakmd.chrdkregister.api.ChargeInv
         String current = snapshot(); if (current.equals(after)) return;
         if (!current.equals(before)) throw new IllegalStateException("goals state conflict");
         var object = JsonParser.parseString(after); ru.cherdakmd.chrdkregister.api.FinanceNumbers.requireIntegral(object);
+        if (!object.isJsonObject() || object.getAsJsonObject().has("currencyEpoch")) throw new IllegalArgumentException("unsupported goals currency epoch");
         var next = JSON.fromJson(object, Data.class); validate(next);
         if (next.schema != 2 || !next.bankRegistered || !Objects.equals(data.incomeId, next.incomeId) || !after.equals(JSON.toJson(next)))
             throw new IllegalArgumentException("goals state identity/canonical encoding");
