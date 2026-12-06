@@ -892,7 +892,10 @@ capability не защищены, с последним денежные опе�
 ABA/гонку после проверки или согласованный откат и не превращают долги, цены,
 территории и банк в монетный формат. Мигратор отсутствует.
 
-**Проверено:** `git diff --check` локально прошёл. Java/Gradle и синтетические
-тесты Claims запускаются в CI; итоги будут записаны после выполнения. Предыдущий
-[Build этапа 30](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47588876415)
+**Проверено:** `git diff --check` локально прошёл. На кодовом commit `f9ef3e9a`
+прошли [финансовые тесты Claims](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47602872422)
+(включая хранилище, восстановление и синтетическую смену валюты/сервиса) и
+[PvP и защита территорий](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47602872343).
+[Общий Build](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47602872175)
+на момент записи ещё выполняется. Предыдущий [Build этапа 30](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47588876415)
 прошёл. Реальные данные и сервер не изменялись, релиз не публиковался.
