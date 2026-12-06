@@ -1158,3 +1158,10 @@ save и прямые низкоуровневые вызовы не полнос
 Дополнительно старт проверяет lineage существующего WAL перед переводом
 источника в банковую схему: повреждённый или осиротевший журнал не создаёт
 новый source. Добавлен синтетический тест; эта доработка требует повторного CI.
+
+На `e29ed942` прошли [Common Goals CI](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47665363390)
+с обязательными тестами без пропусков, [монетная модель](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47665362758),
+[PvP](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47665362767) и
+[общий Build](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47665362831).
+Проверки синтетические: они не подтверждают работу на установленном сервере,
+не доказывают происхождение журналов и не разрешают запуск монетного релиза.
