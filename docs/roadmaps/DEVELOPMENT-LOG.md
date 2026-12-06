@@ -822,8 +822,16 @@ PHP WASM отрендерил тестовые новости, custom, отсу�
 проверить совместимость, конфиденциальность и инфраструктуру до встраивания.
 
 **Проверено:** локальная сборка темы из копии NamelessMC 2.2.5 и Smarty 4 на
-PHP WASM прошли, `node --check` и `git diff --check` успешны. CI главной и
-общая сборка на кодовом commit будут записаны после завершения. Итог общей
-сборки этапа 28 [47585881297](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47585881297)
+PHP WASM прошли, `node --check` и `git diff --check` успешны. [CI главной](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47587110807)
+на commit `05826107` прошёл на PHP 8.1/8.3 и Chrome: выравнивание заголовков и
+карточек на ширинах 1440/900/701, кнопка и отсутствие переполнения также на
+390/320, копирование и отказ буфера, шаблонные случаи. Два промежуточных CI
+[47586965483](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47586965483)
+и [47587043055](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47587043055)
+не прошли из-за дробной высоты 67,99998px при проверке порога 68px во время
+анимации; порог теста уточнён, узкий экран дополнительно адаптирован. Общий
+[Build](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47586885311)
+ещё выполняется, [последующий Build](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47587110805)
+ожидает очереди. Итог общей сборки этапа 28 [47585881297](https://github.com/cherdakmd/CHRDK_F_REGISTER/actions/runs/47585881297)
 успешный. Предпросмотр использует только демонстрационный контент; реальный сайт
 и сервер не изменены. Установка, публикация, выпуск и миграция не проводились.
