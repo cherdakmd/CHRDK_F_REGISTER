@@ -1,6 +1,6 @@
 {include file='header.tpl'}
 {include file='navbar.tpl'}
-<link rel="stylesheet" href="{$TEMPLATE.path|escape:'html'}css/chrdk-home.css?v=3">
+<link rel="stylesheet" href="{$TEMPLATE.path|escape:'html'}css/chrdk-home.css?v=4">
 
 {if isset($HOME_SESSION_FLASH)}
 <div class="ui success icon message"><i class="check icon"></i><div class="content"><div class="header">{$SUCCESS_TITLE}</div>{$HOME_SESSION_FLASH}</div></div>
@@ -20,6 +20,11 @@
         </div>
         <div class="chrdk-hero-bottom" aria-hidden="true"><span>ЧЕРДАК / МИР ДЛЯ СВОИХ</span><span>ИССЛЕДУЙ · СОЗДАВАЙ · ОБЩАЙСЯ</span></div>
     </section>
+
+    <nav class="chrdk-discover" aria-label="Быстрые переходы главной">
+        <a class="chrdk-discover-item" href="#chrdk-updates"><span class="chrdk-discover-icon" aria-hidden="true">✦</span><span><small>ЧТО НОВОГО</small><strong>Истории Чердака</strong></span><span class="chrdk-discover-arrow" aria-hidden="true">↗</span></a>
+        {if isset($NAV_LINKS.forum.link)}<a class="chrdk-discover-item" href="{$NAV_LINKS.forum.link|escape:'html'}"><span class="chrdk-discover-icon" aria-hidden="true">⌘</span><span><small>ВМЕСТЕ ИНТЕРЕСНЕЕ</small><strong>Наше сообщество</strong></span><span class="chrdk-discover-arrow" aria-hidden="true">↗</span></a>{/if}
+    </nav>
 
     <div class="chrdk-home-grid{if !count($WIDGETS_RIGHT)} chrdk-home-grid-full{/if}" id="chrdk-updates">
         <section class="chrdk-main-column" aria-labelledby="chrdk-community-title">

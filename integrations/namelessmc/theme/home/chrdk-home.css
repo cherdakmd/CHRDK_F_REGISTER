@@ -59,3 +59,52 @@ body.dark .chrdk-home .chrdk-releases p { color: #bdcdb8; line-height: 1.55; fon
 .chrdk-home .chrdk-button, .chrdk-copy-address, .chrdk-home .chrdk-sidebar .ui.card { transition: transform .2s ease, border-color .2s ease, background-color .2s ease; }
 @media (hover: hover) { .chrdk-home .chrdk-button:hover, .chrdk-home button.chrdk-copy-address:hover { transform: translateY(-2px); } .chrdk-home .chrdk-sidebar .ui.card:hover { border-color: #718b69; } }
 @media (prefers-reduced-motion: reduce) { .chrdk-hero-inner, .chrdk-intro, .chrdk-home-grid, .chrdk-dot { animation: none; } .chrdk-home .chrdk-button, .chrdk-copy-address, .chrdk-home .chrdk-sidebar .ui.card { transition: none; } .chrdk-home .chrdk-button:hover, .chrdk-home button.chrdk-copy-address:hover { transform: none; } }
+
+/* Editorial homepage: use NamelessMC content and navigation, not demo data. */
+.chrdk-home { padding-top: 16px; }
+.chrdk-hero {
+    min-height: 320px;
+    border-color: #536b4a;
+    border-radius: 12px;
+    box-shadow: 0 18px 50px rgba(0, 0, 0, .2), inset 0 1px rgba(255, 255, 255, .08);
+    background-image: linear-gradient(90deg, rgba(7, 17, 11, .97) 0%, rgba(8, 20, 12, .87) 33%, rgba(10, 20, 13, .17) 100%), linear-gradient(0deg, rgba(7, 17, 11, .78), transparent 50%), url('../img/chrdk-hero.png');
+}
+.chrdk-hero::after { content: ''; position: absolute; inset: 0; pointer-events: none; border: 1px solid rgba(207, 224, 176, .08); border-radius: inherit; }
+.chrdk-hero-inner { z-index: 1; padding: 30px 5% 48px; }
+.chrdk-hero-inner > .chrdk-eyebrow { color: #deebc8; }
+.chrdk-home .chrdk-hero h1 { font-size: clamp(40px, 4.4vw, 54px); }
+.chrdk-home .chrdk-hero h1 span { color: #d4e8ab; }
+.chrdk-hero p { color: #d5dfd0; font-size: 16px; }
+.chrdk-hero-bottom { z-index: 1; }
+.chrdk-discover { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 14px; }
+.chrdk-home .chrdk-discover-item { display: flex; align-items: center; gap: 13px; min-width: 0; min-height: 76px; padding: 14px 17px; color: #edf2e4; text-decoration: none; background: linear-gradient(110deg, #1b2e21, #14231a); border: 1px solid #3b513c; border-radius: 9px; transition: border-color .2s ease, background-color .2s ease; }
+.chrdk-home .chrdk-discover-item:hover { color: #fff; border-color: #9bb879; background: #243b29; }
+.chrdk-discover-icon { display: grid; place-items: center; flex: 0 0 40px; width: 40px; height: 40px; border: 1px solid #506c49; border-radius: 8px; background: #2b432b; color: #d6e9b3; font-size: 19px; }
+.chrdk-discover-item small, .chrdk-discover-item strong { display: block; }
+.chrdk-discover-item small { margin-bottom: 3px; color: #aebfa5; font-size: 9px; font-weight: 800; letter-spacing: .12em; }
+.chrdk-discover-item strong { color: #f0f3e8; font-size: 14px; }
+.chrdk-discover-arrow { margin-left: auto; color: #c5dba7; font-size: 19px; }
+.chrdk-home-grid { gap: 24px; padding-top: 36px; }
+.chrdk-section-heading { align-items: end; padding-bottom: 17px; border-bottom: 1px solid #3b503c; }
+.chrdk-section-heading h2 { margin-top: 8px; font-size: clamp(27px, 3vw, 34px); }
+.chrdk-section-heading a { padding-bottom: 4px; }
+body.dark .chrdk-home .chrdk-forum-post { border: 1px solid #405943; border-radius: 9px; box-shadow: 0 10px 28px rgba(0, 0, 0, .12); }
+.chrdk-forum-post > .content { padding: 24px !important; }
+.chrdk-forum-post > .content > .header { line-height: 1.35; }
+.chrdk-forum-post .description img, .chrdk-forum-post .description video, .chrdk-forum-post .description iframe { max-width: 100%; }
+.chrdk-forum-post .description { color: #d7e0d2; }
+body.dark .chrdk-home .chrdk-forum-post > .extra.content { border-color: #3b503e; }
+.chrdk-invitation { border-radius: 9px; background: linear-gradient(120deg, #1d3021, #16251b); }
+body.dark .chrdk-home .chrdk-sidebar .ui.card { border-radius: 9px; overflow: hidden; }
+.chrdk-sidebar > .chrdk-eyebrow { border-bottom: 1px solid #3b503c; padding-bottom: 16px; }
+@media (max-width: 700px) {
+    .chrdk-home { padding-top: 8px; }
+    .chrdk-hero { min-height: 300px; }
+    .chrdk-hero-inner { padding: 26px 7% 48px; }
+    .chrdk-home .chrdk-hero h1 { font-size: clamp(36px, 10vw, 46px); }
+    .chrdk-discover { grid-template-columns: 1fr; gap: 8px; }
+    .chrdk-home .chrdk-discover-item { min-height: 64px; padding: 10px 14px; }
+    .chrdk-home-grid { padding-top: 28px; }
+    .chrdk-forum-post > .content { padding: 18px !important; }
+}
+@media (prefers-reduced-motion: reduce) { .chrdk-home .chrdk-discover-item { transition: none; } }

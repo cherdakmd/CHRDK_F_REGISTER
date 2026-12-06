@@ -24,6 +24,7 @@ $smarty->assign([
     'TEMPLATE' => ['path' => '/custom/templates/CHRDKDark/'],
     'NAV_LINKS' => ['forum' => ['link' => '/forum?foo=1&bar=2']],
     'HOME_TYPE' => 'news', 'BY' => 'by', 'USER_INFO_URL' => '/user/', 'READ_FULL_POST' => 'Открыть',
+    'HOME_SESSION_FLASH' => 'Системное уведомление', 'SUCCESS_TITLE' => 'Успех',
     'NO_NEWS' => 'Пока нет постов',
     'NEWS' => [[
         'url' => '/forum/topic/1', 'title' => 'Пост сообщества', 'author_style' => '',
@@ -35,7 +36,7 @@ $smarty->assign([
     'WIDGETS_RIGHT' => ['<div>Новости GitHub</div>'],
 ]);
 $html = $smarty->fetch('index.tpl');
-foreach (['Твой мир.', 'mc.chrdk.space', 'chrdk-copy-address', 'Пост сообщества', 'Содержимое форума', 'Левый виджет', 'Новости GitHub', '/forum?foo=1&amp;bar=2', 'chrdk-home.css?v=3', 'chrdk-home.js?v=1'] as $expected) {
+foreach (['Твой мир.', 'mc.chrdk.space', 'chrdk-copy-address', 'Пост сообщества', 'Содержимое форума', 'Левый виджет', 'Новости GitHub', 'Системное уведомление', 'href="#chrdk-updates"', 'Наше сообщество', '/forum?foo=1&amp;bar=2', 'chrdk-home.css?v=4', 'chrdk-home.js?v=1'] as $expected) {
     if (!str_contains($html, $expected)) throw new RuntimeException('Missing: ' . $expected);
 }
 if (substr_count($html, 'Новости GitHub') !== 1) throw new RuntimeException('Widget rendered more than once');
@@ -47,6 +48,10 @@ $smarty->assign('NAV_LINKS', []);
 $smarty->assign('WIDGETS_LEFT', []);
 $smarty->assign('WIDGETS_RIGHT', []);
 $custom = $smarty->fetch('index.tpl');
-if (!str_contains($custom, 'Собственное содержание') || str_contains($custom, 'Новости GitHub') || str_contains($custom, 'Открыть форум')) throw new RuntimeException('Custom-home or missing-forum behavior');
+if (!str_contains($custom, 'Собственное содержание') || str_contains($custom, 'Новости GitHub') || str_contains($custom, 'Открыть форум') || str_contains($custom, 'Наше сообщество') || str_contains($custom, 'chrdk-sidebar')) throw new RuntimeException('Custom-home or missing-forum behavior');
+$smarty->assign('HOME_TYPE', 'news');
+$smarty->assign('NEWS', []);
+$empty = $smarty->fetch('index.tpl');
+if (!str_contains($empty, 'Пока нет постов') || str_contains($empty, 'Пост сообщества')) throw new RuntimeException('Empty news behavior');
 if (isset($argv[2])) file_put_contents($argv[2], $html);
 echo "Smarty 4 homepage render: news/custom/widgets/navigation passed\n";
