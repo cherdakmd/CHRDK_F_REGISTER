@@ -9,6 +9,10 @@ on:
       # Reward-only changes have their own focused workflow; do not rerun
       # unrelated profile/skin checks. Mixed changes still run this workflow.
       - '!integrations/namelessmc/site-rewards/**'
+      # Homepage-only work has a focused workflow and must not rerun profile/skin checks.
+      - '!integrations/namelessmc/theme/home/**'
+      - '!integrations/namelessmc/tests/home-smarty.php'
+      - '!integrations/namelessmc/tests/home-browser.cjs'
   workflow_dispatch:
 permissions:
   contents: read

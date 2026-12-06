@@ -1,0 +1,46 @@
+name: NamelessMC homepage checks
+on:
+  push:
+    branches: ['arena/**']
+    paths:
+      - 'integrations/namelessmc/theme/home/**'
+      - 'integrations/namelessmc/tests/home-smarty.php'
+      - 'integrations/namelessmc/tests/home-browser.cjs'
+      - '.github/workflows/nameless-home.yml'
+  pull_request:
+    paths:
+      - 'integrations/namelessmc/theme/home/**'
+      - 'integrations/namelessmc/tests/home-smarty.php'
+      - 'integrations/namelessmc/tests/home-browser.cjs'
+      - '.github/workflows/nameless-home.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  homepage:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.1', '8.3']
+    steps:
+      - uses: actions/checkout@v5
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '${{ matrix.php }}'
+          coverage: none
+      - name: Fetch pinned Smarty 4
+        run: |
+          curl --fail --silent --show-error --location --retry 3 -o /tmp/smarty.tar.gz https://codeload.github.com/smarty-php/smarty/tar.gz/refs/tags/v4.5.5
+          echo 'cd76029714e03d136fa2c4d98a4e43b919d3bded83c6922bdc38187ed4444450  /tmp/smarty.tar.gz' | sha256sum -c -
+          tar -xzf /tmp/smarty.tar.gz -C /tmp
+      - name: Render homepage with Smarty security policy
+        run: php integrations/namelessmc/tests/home-smarty.php /tmp/smarty-4.5.5 /tmp/chrdk-home-fixture.html
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Browser fixture desktop and mobile
+        run: |
+          npm ci --prefix web --ignore-scripts
+          export CHROME_BIN="$(command -v google-chrome || command -v google-chrome-stable)"
+          node integrations/namelessmc/tests/home-browser.cjs /tmp/chrdk-home-fixture.html
